@@ -4,7 +4,7 @@ import { renderHook, act, waitFor } from '@testing-library/react';
 
 import { ImportProvider, useImport } from '../frontend/src/contexts/ImportContext.jsx';
 import { getMockData, mockSupabase } from '../frontend/src/lib/mockSupabaseClient.js';
-import { MOCK_ORG_ID } from '../frontend/src/lib/mockSeedIds.js';
+import { MOCK_ORG_ID, MOCK_SEASON_ID } from '../frontend/src/lib/mockSeedIds.js';
 
 /**
  * **A refused rollback record reaches the operator, or it reaches nobody.**
@@ -24,7 +24,7 @@ import { MOCK_ORG_ID } from '../frontend/src/lib/mockSeedIds.js';
  * Driven against the real mock Supabase client rather than `vi.fn()` stubs, so
  * the refusal under test is produced by the code under test.
  */
-const mocks = vi.hoisted(() => ({ parse: vi.fn() }));
+const mocks = vi.hoisted(() => ({ parse: vi.fn(), role: undefined, seasonId: '' }));
 
 vi.mock('papaparse', () => ({
   default: { parse: mocks.parse },
@@ -33,7 +33,8 @@ vi.mock('papaparse', () => ({
 vi.mock('../frontend/src/contexts/OrganizationContext.jsx', () => ({
   useOrganization: () => ({
     currentOrganization: { id: MOCK_ORG_ID },
-    orgMember: { id: 'member-1' },
+    currentSeasonSetting: { id: mocks.seasonId || MOCK_SEASON_ID, status: 'active' },
+    orgMember: { id: 'member-1', role: mocks.role },
   }),
 }));
 
@@ -77,6 +78,8 @@ const importOneField = async (result) => {
 
 describe('ImportContext rollback :: a refused record reaches the operator', () => {
   beforeEach(async () => {
+    mocks.role = undefined;
+    mocks.seasonId = '';
     sessionStorage.clear();
     window.__MOCK_DB__ = undefined;
     mocks.parse.mockReset();
@@ -86,6 +89,124 @@ describe('ImportContext rollback :: a refused record reaches the operator', () =
       email: 'admin@example.com',
       password: 'test-password-123',
     });
+  });
+
+  it('rolls back the selected saved job through its existing RPC while preserving a separate current workflow', async () => {
+    mocks.role = 'admin';
+    const first = renderImport();
+    const field = await importOneField(first.result);
+    const originalId = first.result.current.importedFields.importJobId;
+    first.unmount();
+    localStorage.removeItem('importStatus');
+    const next = renderImport();
+    const historic = {
+      id: originalId,
+      type: 'fields',
+      organizationId: MOCK_ORG_ID,
+      seasonId: MOCK_SEASON_ID,
+      canRollBack: true,
+    };
+    await expect(
+      next.result.current.rollbackImport('fields', { ...historic, seasonId: 'another-season' })
+    ).rejects.toThrow('selected organization and season');
+    expect(getMockData('fields').some((row) => row.id === field.id)).toBe(true);
+    await act(async () => {
+      expect(await next.result.current.rollbackImport('fields', historic)).toMatchObject({
+        status: 'rolled_back',
+        deleted_fields: 1,
+      });
+    });
+    expect(getMockData('fields').some((row) => row.id === field.id)).toBe(false);
+    expect(next.result.current.importStatus).toBe('idle');
+  });
+
+  it.each(['success', 'refusal'])(
+    'a late historical %s leaves the replacement import intact',
+    async (outcome) => {
+      mocks.role = 'admin';
+      const { result } = renderImport();
+      await importOneField(result);
+      const oldId = result.current.importedFields.importJobId;
+      const historic = {
+        id: oldId,
+        type: 'fields',
+        organizationId: MOCK_ORG_ID,
+        seasonId: MOCK_SEASON_ID,
+        canRollBack: true,
+      };
+      const originalRpc = mockSupabase.rpc.bind(mockSupabase);
+      const started = Promise.withResolvers();
+      const reply = Promise.withResolvers();
+      const rpc = vi.spyOn(mockSupabase, 'rpc').mockImplementation(async (name, args) => {
+        if (name !== 'rollback_field_import_job') return originalRpc(name, args);
+        const response =
+          outcome === 'success'
+            ? await originalRpc(name, args)
+            : { data: null, error: { message: 'Saved job could not be rolled back' } };
+        started.resolve();
+        await reply.promise;
+        return response;
+      });
+      try {
+        let pending;
+        await act(async () => {
+          pending = result.current.rollbackImport('fields', historic).then(
+            (value) => ({ value }),
+            (error) => ({ error })
+          );
+          await started.promise;
+        });
+        expect(result.current.isImporting).toBe(false);
+        await act(async () => {
+          await result.current.resetImport('all');
+        });
+        await importOneField(result);
+        const newestId = result.current.importedFields.importJobId;
+        expect(newestId).not.toBe(oldId);
+        await act(async () => {
+          reply.resolve();
+          await pending;
+        });
+        expect(result.current.importStatus).toBe('completed');
+        expect(result.current.activeJob?.id).toBe(newestId);
+        expect(result.current.importedFields?.importJobId).toBe(newestId);
+      } finally {
+        reply.resolve();
+        rpc.mockRestore();
+      }
+    }
+  );
+
+  it('keeps the newly selected season out of an outstanding confirmation', async () => {
+    mocks.role = 'admin';
+    const { result, rerender } = renderImport();
+    await importOneField(result);
+    const id = result.current.importedFields.importJobId;
+    const wait = Promise.withResolvers();
+    const rpc = vi.spyOn(mockSupabase, 'rpc').mockImplementationOnce(() => wait.promise);
+    try {
+      let pending;
+      await act(async () => {
+        pending = result.current.rollbackImport('fields', {
+          id,
+          type: 'fields',
+          organizationId: MOCK_ORG_ID,
+          seasonId: MOCK_SEASON_ID,
+          canRollBack: true,
+        });
+      });
+      mocks.seasonId = 'another-season';
+      rerender();
+      await act(async () => {
+        wait.resolve({ data: { status: 'rolled_back' }, error: null });
+        await pending;
+      });
+      expect(result.current.importStatus).toBe('completed');
+      expect(result.current.isImporting).toBe(false);
+    } finally {
+      wait.resolve({ data: null, error: null });
+      rpc.mockRestore();
+    }
   });
 
   it('names the blocked record, its reason and what holds it', async () => {

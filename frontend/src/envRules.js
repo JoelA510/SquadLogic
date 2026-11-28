@@ -144,8 +144,8 @@ const schema = z.object({
  * @property {string} apiBaseUrl The persistence Edge Functions base, without a trailing slash.
  * @property {string | undefined} sentryDsn Unset: Sentry is off.
  * @property {boolean} demoEnabled `VITE_DEMO_ENABLED=true`: the sign-in page offers the demo.
- * @property {string | undefined} officialSiteUrl The official hosted deployment, named by the demo's
- *   import notice on any other origin. Unset anywhere that is not that deployment's own project.
+ * @property {string | undefined} officialSiteUrl The hosted site named by the demo's import
+ *   notice and used by Windows packages for links shared with a browser.
  * @property {string | undefined} turnstileSiteKey Unset: no Turnstile widget renders and no
  *   captcha token is sent.
  */

@@ -1,0 +1,104 @@
+name: Windows desktop pilot
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/windows-desktop.yml'
+      - 'src-tauri/**'
+      - 'scripts/desktop/**'
+      - 'frontend/**'
+      - 'packages/core/**'
+      - 'package*.json'
+      - '.nvmrc'
+      - 'vite.config.js'
+  workflow_dispatch:
+    inputs:
+      recipient_cert_b64:
+        description: Base64 of the one-run recipient's public PEM certificate
+        required: true
+        type: string
+      turnstile_site_key:
+        description: Public Turnstile site key configured for the hosted pilot
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: windows-desktop-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  windows-pilot:
+    name: Install, upgrade and remove SquadLogic (Windows x64)
+    runs-on: windows-2025
+    permissions:
+      contents: read
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      VITE_USE_MOCK_SUPABASE: 'false'
+      VITE_OFFICIAL_SITE_URL: https://squadlogic.secureyour.tech
+    steps:
+      - name: Require the reviewed default branch for private handoff
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        run: throw 'Dispatch from main.'
+
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Install locked dependencies
+        run: |
+          $manager = (Get-Content package.json -Raw | ConvertFrom-Json).packageManager
+          if ($manager -notmatch '^npm@(\d+\.\d+\.\d+)$') { throw 'Expected an exact npm version.' }
+          if ((npm --version) -ne $Matches[1]) {
+            npm install --global $manager --ignore-scripts --no-audit
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          npm ci
+
+      - name: Build and exercise an uncredentialed pull request
+        if: github.event_name == 'pull_request'
+        env:
+          VITE_SUPABASE_URL: https://project-ref.supabase.co
+          VITE_SUPABASE_ANON_KEY: sb_publishable_ci-build-stand-in
+        run: ./scripts/desktop/windows-pilot.ps1 -BundleDirectory "$env:RUNNER_TEMP/pilot/files" -CiSmoke
+
+      - name: Build and exercise the private hosted candidate
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_TURNSTILE_SITE_KEY: ${{ inputs.turnstile_site_key }}
+        run: ./scripts/desktop/windows-pilot.ps1 -BundleDirectory "$env:RUNNER_TEMP/pilot/files"
+
+      - name: Exercise the native shell
+        working-directory: src-tauri
+        run: cargo test --locked --release
+
+      - name: Encrypt only the tested files for the private recipient
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        env:
+          PILOT_PUBLIC_CERT_B64: ${{ inputs.recipient_cert_b64 }}
+        run: ./scripts/desktop/encrypt-pilot.ps1 -BundleDirectory "$env:RUNNER_TEMP/pilot/files" -Destination "$env:RUNNER_TEMP/pilot/windows-pilot.zip.cms"
+
+      - name: Transfer the encrypted pilot
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-pilot-encrypted
+          path: ${{ runner.temp }}/pilot/windows-pilot.zip.cms
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0

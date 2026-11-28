@@ -8,6 +8,7 @@ import PageHeader from '../frontend/src/components/chrome/PageHeader.jsx';
 import { expectVisibleTextInName } from './helpers/index.js';
 
 const mocks = vi.hoisted(() => ({
+  desktopRevision: '',
   signOut: vi.fn(),
   switchOrganization: vi.fn(),
   switchSeason: vi.fn(),
@@ -18,6 +19,14 @@ const mocks = vi.hoisted(() => ({
   auth: {},
   org: {},
   permission: {},
+}));
+
+vi.mock('../frontend/src/env.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  APP_VERSION: '1.2.3',
+  get DESKTOP_REVISION() {
+    return mocks.desktopRevision;
+  },
 }));
 
 vi.mock('../frontend/src/components/ui/ToastHost.jsx', () => ({
@@ -74,6 +83,7 @@ function configureRole(role) {
 }
 
 beforeEach(() => {
+  mocks.desktopRevision = '';
   vi.clearAllMocks();
   mocks.rpc.mockImplementation(async (name) => ({
     data: null,
@@ -102,6 +112,16 @@ beforeEach(() => {
 });
 
 describe('TopBar', () => {
+  it('identifies the installed build on the authenticated dashboard', () => {
+    mocks.desktopRevision = '12abcd34';
+    render(
+      <MemoryRouter>
+        <TopBar />
+      </MemoryRouter>
+    );
+    expect(screen.getByText('Desktop 1.2.3 (12abcd34)')).toBeVisible();
+  });
+
   it('switches organizations from the Organization context switcher', () => {
     render(
       <MemoryRouter>

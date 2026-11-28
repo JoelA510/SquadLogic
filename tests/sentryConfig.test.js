@@ -190,19 +190,25 @@ describe('Sentry environment', () => {
     expect(sentryEnvironment({ dev: false, deployEnv: 'staging-ish' })).toBe('production');
   });
 
-  it('vite.config.js defines exactly VERCEL_ENV, by name, and no other process.env', () => {
+  it('vite.config.js exposes only the named deployment and build identifiers', () => {
     const define = /** @type {Record<string, string>} */ (viteConfig.define);
     expect(define['import.meta.env.VITE_VERCEL_ENV']).toBe(
       JSON.stringify(process.env.VERCEL_ENV ?? '')
     );
-    // Only the two keys this file pins, and nothing that exposes process.env
+    // Only the keys this file pins, and nothing that exposes process.env
     // as a whole (a `define` of `process.env` would inline every build secret).
     expect(Object.keys(define).sort()).toEqual([
       'import.meta.env.VITE_APP_VERSION',
+      'import.meta.env.VITE_DESKTOP_HOSTED_WORKSPACE',
+      'import.meta.env.VITE_DESKTOP_REVISION',
       'import.meta.env.VITE_VERCEL_ENV',
     ]);
     const config = readFileSync(path.join(ROOT, 'vite.config.js'), 'utf8');
-    expect(config.match(/process\.env\b(?!\.VERCEL_ENV\b)/g) ?? []).toEqual([]);
+    expect(
+      config.match(
+        /process\.env\b(?!\.(?:VERCEL_ENV|SQUADLOGIC_DESKTOP_VERSION|SQUADLOGIC_DESKTOP_REVISION|SQUADLOGIC_HOSTED_WORKSPACE)\b)/g
+      ) ?? []
+    ).toEqual([]);
   });
 
   it('main.jsx passes VITE_VERCEL_ENV (via env.js) as the deploy environment', () => {

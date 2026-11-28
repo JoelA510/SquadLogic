@@ -326,7 +326,7 @@ function scanJs() {
   const found = new Map();
   for (const root of JS_ROOTS) {
     for (const file of walk(path.join(REPO, root))) {
-      const rel = path.relative(REPO, file);
+      const rel = path.relative(REPO, file).split(path.sep).join('/');
       if (NOT_PRODUCTION.test(rel)) continue;
       const source = readFileSync(file, 'utf8');
       const kinds = jsTeamReads(source);

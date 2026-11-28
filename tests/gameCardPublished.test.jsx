@@ -12,6 +12,7 @@
 import React from 'react';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { DndContext } from '@dnd-kit/core';
@@ -252,7 +253,7 @@ describe('both themes: tokens only', () => {
     'frontend/src/components/scheduling/GameHistoryDialog.jsx',
     'frontend/src/utils/gamePublishedText.js',
   ];
-  const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
   it('finds the files and recognises a literal colour (the scan is not matching nothing)', () => {
     expect(readFileSync(path.join(root, FILES[0]), 'utf8').length).toBeGreaterThan(500);

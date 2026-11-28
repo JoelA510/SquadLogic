@@ -121,7 +121,7 @@ function codeLists() {
   const naming = new RegExp(`['"\`]${NEWEST}['"\`]|\\bEVALUATION_IMPORT_KEYS\\b`);
   for (const root of JS_ROOTS) {
     for (const file of walk(path.join(REPO, root))) {
-      const rel = path.relative(REPO, file);
+      const rel = path.relative(REPO, file).split(path.sep).join('/');
       if (NOT_PRODUCTION.test(rel)) continue;
       const source = readFileSync(file, 'utf8');
       if (naming.test(source)) found.set(rel, source);

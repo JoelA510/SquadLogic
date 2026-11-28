@@ -102,6 +102,9 @@ surface in both themes. New colors go into `index.css` (light **and** dark block
   `tests/*.test.{js,jsx}`. Coverage of `packages/core/src/**` and `frontend/src/hooks/**`, enforced
   in CI: 90/81/92/91 (statements/branches/functions/lines), hooks 62/52/64/66. Import
   factories and helpers through their barrels: `import { makeOrganization } from '../factories/index.js';`
+- On native Windows, use Git for Windows Bash and Python 3 for the shell-backed Vitest checks.
+  Check `bash --version` and `python --version` in the shell running the suite. Linux and WSL use
+  `python3`. Set `PYTHON` to a Python 3 executable if it has another name or location.
 - **E2E (Playwright-BDD):** `npm run test:e2e` (`bddgen && playwright test`;
   `playwright.config.ts`); features `tests/e2e/features/**/*.feature`, steps
   `tests/e2e/steps/**/*.ts`; generated specs in `.features-gen-local/` (gitignored; never commit

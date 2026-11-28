@@ -199,7 +199,10 @@ const scanDirectDbWrites = () => {
           const assigns = /__MOCK_DB__\s*=(?!=)/.test(line) && !/=\s*undefined/.test(line);
           const stores = /setItem\(\s*'__MOCK_DB__'/.test(line);
           if (assigns || stores) {
-            found.push({ file: path.relative(REPO, full), line: index + 1 });
+            found.push({
+              file: path.relative(REPO, full).split(path.sep).join('/'),
+              line: index + 1,
+            });
           }
         });
     }

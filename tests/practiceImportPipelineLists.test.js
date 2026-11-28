@@ -136,6 +136,10 @@ const CODE_REGISTRY = {
     class: 'ready',
     why: "PR 11 (L2): the Practices tab is a kind of PR 6's panel",
   },
+  'frontend/src/components/ColumnMapper.jsx': {
+    class: 'not-a-list',
+    why: 'type-specific mapping guidance for evaluations; practice imports have their own schedule mapper',
+  },
   'frontend/src/contexts/ImportContext.jsx': {
     class: 'ready',
     why: 'PR 11 (L2): a practice job is left to its own panel, as a games job is',

@@ -23,6 +23,34 @@ describe('ColumnMapper', () => {
     localStorage.clear();
   });
 
+  it.each(['players', 'coaches', 'evaluations', 'fields', 'field_availability'])(
+    'describes the columns that the %s import accepts',
+    (importType) => {
+      render(
+        <ColumnMapper
+          importType={importType}
+          rawHeaders={rawHeaders}
+          sampleRows={sampleRows}
+          autoMatches={autoMatches}
+          onConfirm={vi.fn()}
+          onCancel={vi.fn()}
+        />
+      );
+      expect(screen.getByRole('heading', { name: 'Map your columns' })).toBeVisible();
+      expect(screen.queryByText(/unmapped columns are preserved/i)).toBeNull();
+      const registration = screen.queryByText(/supported registration columns/i);
+      const evaluations = screen.queryByText(/only the columns you map here/i);
+      if (importType === 'players' || importType === 'coaches') {
+        expect(registration).toHaveTextContent(/custom fields defined in Settings/);
+        expect(registration).toHaveTextContent(/other columns are discarded/i);
+      } else {
+        expect(registration).toBeNull();
+      }
+      if (importType === 'evaluations') expect(evaluations).toBeVisible();
+      else expect(evaluations).toBeNull();
+    }
+  );
+
   it('exposes composite mapping mode as a pressed segmented control', () => {
     render(
       <ColumnMapper

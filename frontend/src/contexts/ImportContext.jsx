@@ -213,10 +213,15 @@ const STALE_LOAD = Symbol('stale import load');
 export function ImportProvider({ children }) {
   const { currentOrganization, orgMember, currentSeasonSetting } = useOrganization();
   const [isImporting, setIsImporting] = useState(false);
-  const [progress, setProgress] = useState(0);
+  const [processingProgress, setProgress] = useState(0);
   const [importStatus, setImportStatus] = useState(() => {
     return localStorage.getItem('importStatus') || 'idle';
   }); // idle, importing, ready_to_apply, completed, completed_with_warnings, error
+  // A restored result or a final realtime update may have no last progress event.
+  const progress =
+    importStatus === 'completed' || importStatus === 'completed_with_warnings'
+      ? 100
+      : processingProgress;
   const [importLogs, setImportLogs] = useState([]);
   const [notifyOnComplete, setNotifyOnComplete] = useState(false);
   const [telemetryLogs, setTelemetryLogs] = useState([]);

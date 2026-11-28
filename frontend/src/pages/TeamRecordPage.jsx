@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import PropTypes from 'prop-types';
 import { PRACTICE_CHANGES_UNREAD_TEXT, useTeamPortal } from '../hooks/useTeamPortal.js';
@@ -18,6 +18,7 @@ import { skillTierLabel } from '../constants/skillTier.js';
 import { divisionDisplayName } from '../utils/divisions.js';
 import { supabase } from '../lib/supabaseClient.js';
 import { logger } from '../lib/logger.js';
+import { API_BASE_URL } from '../env.js';
 
 /** `practice_slots.day_of_week` in words, for the "Moved from" line. */
 const WEEKDAY_NAMES = Object.freeze({
@@ -509,6 +510,7 @@ export default function TeamRecordPage() {
 
       {calendarModalOpen && (
         <CalendarModal
+          key={team.id}
           team={team}
           canRotate={can(PERMISSIONS.MANAGE_ALL_TEAMS)}
           onClose={() => setCalendarModalOpen(false)}
@@ -533,6 +535,8 @@ export function CalendarModal({ team, canRotate = false, onClose }) {
   );
   const [isRotating, setIsRotating] = useState(false);
   const [rotateMessage, setRotateMessage] = useState('');
+  const [copyMessage, setCopyMessage] = useState('');
+  const linkInput = useRef(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -565,13 +569,32 @@ export function CalendarModal({ team, canRotate = false, onClose }) {
     };
   }, [team?.id]);
 
-  const calendarUrl = calendarToken
-    ? `webcal://${window.location.host}/functions/v1/calendar-feed?token=${calendarToken}`
-    : '';
+  // A calendar client requests the Edge Function directly. The application host serves the SPA.
+  // Desktop calendar receivers use HTTPS for webcal links; preserve HTTP for a local Functions server.
+  const calendarUrl =
+    tokenState === 'ready' && calendarToken
+      ? `${API_BASE_URL.replace(/^https:/, 'webcal:')}/calendar-feed?${new URLSearchParams({ token: calendarToken })}`
+      : '';
+
+  const copyLink = async () => {
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(calendarUrl);
+        setCopyMessage('Calendar link copied.');
+        return;
+      } catch {
+        // The system clipboard can be unavailable or denied. Offer the existing field for manual copying.
+      }
+    }
+    linkInput.current?.focus();
+    linkInput.current?.select();
+    setCopyMessage('Link selected. Copy it manually to use it in your calendar app.');
+  };
 
   const handleRotateToken = async () => {
     if (!team?.id) return;
     setIsRotating(true);
+    setCopyMessage('');
     setRotateMessage('');
     try {
       const { data, error } = await supabase.rpc('rotate_calendar_token', {
@@ -602,6 +625,7 @@ export function CalendarModal({ team, canRotate = false, onClose }) {
           Copy this link to your calendar app:
         </label>
         <input
+          ref={linkInput}
           id="team-calendar-subscription-link"
           type="text"
           readOnly
@@ -619,6 +643,11 @@ export function CalendarModal({ team, canRotate = false, onClose }) {
         {tokenState === 'failed' && (
           <p className="text-sm text-status-warning-text mb-3" role="alert">
             The calendar link could not be loaded. Try again shortly.
+          </p>
+        )}
+        {copyMessage && (
+          <p role="status" className="text-sm text-text-secondary mb-3">
+            {copyMessage}
           </p>
         )}
         {rotateMessage && (
@@ -651,13 +680,7 @@ export function CalendarModal({ team, canRotate = false, onClose }) {
             <Button variant="secondary" onClick={onClose}>
               Close
             </Button>
-            <Button
-              variant="primary"
-              disabled={!calendarToken}
-              onClick={() => {
-                if (calendarUrl) navigator.clipboard?.writeText(calendarUrl).catch(() => {});
-              }}
-            >
+            <Button variant="primary" disabled={!calendarUrl} onClick={copyLink}>
               Copy Link
             </Button>
           </div>

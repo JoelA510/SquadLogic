@@ -30,4 +30,16 @@ Then('I should be able to click a button to copy the link to my clipboard', asyn
   const copyBtn = page.getByRole('button', { name: /Copy Link/i }).first();
   await expect(copyBtn).toBeVisible();
   await expect(copyBtn).toBeEnabled();
+  const context = page.context();
+  const origin = new URL(page.url()).origin;
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+  await copyBtn.click();
+  await expect(page.getByRole('status').filter({ hasText: 'Calendar link copied.' })).toBeVisible();
+  const matches = await page
+    .getByLabel('Copy this link to your calendar app:')
+    .evaluate(async (field: HTMLInputElement) => {
+      const copied = await navigator.clipboard.readText();
+      return copied === field.value && new URL(copied).host !== window.location.host;
+    });
+  expect(matches).toBe(true);
 });

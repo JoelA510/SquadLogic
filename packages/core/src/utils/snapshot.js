@@ -210,25 +210,49 @@ export function evaluateOverrides(overrides = []) {
  * @param {Array<any>} rows
  * @param {Map<string, string> | Record<string, string> | undefined} teamIdMap
  * @param {Array<any>} overrides
+ * @returns {{teamRows: Array<any>, error?: undefined} | {teamRows?: undefined, error: string}}
  */
 export function rosterRowsWithNameIntent(rows, teamIdMap, overrides) {
   const ids = new Set(rows.map((row) => row.id));
   const renamed = new Map();
+  let lostHistoricalMapping = false;
   for (const entry of overrides) {
     if (entry?.field !== 'name' || String(entry.status).trim().toLowerCase() !== 'applied')
       continue;
     const key = entry.teamId ?? entry.team_id;
+    if (typeof key !== 'string' || !key.trim())
+      return { error: 'An applied name override must identify a team.' };
+    if (typeof entry.value !== 'string' || !entry.value.trim())
+      return { error: 'An applied team name override needs a non-empty name.' };
     const id = ids.has(key)
       ? key
       : teamIdMap instanceof Map
         ? teamIdMap.get(key)
         : teamIdMap?.[key];
-    if (!ids.has(id) || typeof entry.value !== 'string' || !entry.value.trim()) return rows;
-    renamed.set(id, entry.value);
+    if (ids.has(id)) {
+      renamed.set(id, entry.value.trim());
+    } else if (
+      teamIdMap == null ||
+      (typeof teamIdMap === 'object' &&
+        !(teamIdMap instanceof Map) &&
+        !Array.isArray(teamIdMap) &&
+        Object.keys(teamIdMap).length === 0)
+    ) {
+      // A Map stringified by a historical sender arrives as {}. Validate all remaining overrides
+      // before retaining those rows so a malformed later entry cannot silently bypass the refusal.
+      lostHistoricalMapping = true;
+    } else {
+      return {
+        error:
+          'An applied name override does not identify a team in this roster. Review the team selection before saving.',
+      };
+    }
   }
-  return rows.map((row) =>
+  if (lostHistoricalMapping) return { teamRows: rows };
+  const teamRows = rows.map((row) =>
     renamed.has(row.id)
       ? { ...row, name: renamed.get(row.id), preserve_existing_name: false }
       : { ...row, preserve_existing_name: true }
   );
+  return { teamRows };
 }

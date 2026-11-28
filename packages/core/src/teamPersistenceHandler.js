@@ -161,6 +161,8 @@ export async function persistTeamSnapshotTransactional({
   now = new Date(),
 }) {
   const { teamRows, teamPlayerRows, runId: snapshotRunId } = normalizeSnapshot(snapshot);
+  const names = rosterRowsWithNameIntent(teamRows, snapshot.payload.teamIdMap, overrides);
+  if (names.error) return { status: 'error', message: names.error };
   const effectiveRunId = runMetadata.runId ?? snapshotRunId;
   const effectiveRunMetadata = { ...runMetadata, runId: effectiveRunId };
 
@@ -181,7 +183,7 @@ export async function persistTeamSnapshotTransactional({
 
       return {
         run_data: runData,
-        teams: rosterRowsWithNameIntent(teamRows, snapshot.payload.teamIdMap, overrides),
+        teams: names.teamRows,
         team_players: teamPlayerRows,
       };
     },

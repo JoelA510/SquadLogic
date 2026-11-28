@@ -11,8 +11,11 @@ the row UUID or the snapshot's generator-ID mapping before sending JSON. The dat
 the existing or submitted name inside its team upsert. The roster, coaching assignments and
 audit remain in the same transaction. An unmarked legacy caller retains the historical
 replacement behavior. During a mixed deployment, both the new caller and the migration are
-required for protection. A historical override whose generator ID cannot be resolved keeps
-the legacy write behavior for that request.
+required for protection. A historical override whose generator mapping is absent or was lost
+in JSON keeps the legacy write behavior for that request. A current mapping that cannot bind
+an applied name causes the save to be refused. Each applied rename needs a team and a
+nonblank name. The submitted name is trimmed. Omitting the overrides list uses the snapshot’s
+list, and passing an empty list requests an ordinary roster save.
 
 Verify both save orders, the exact team UUIDs, a new team, an explicit override, an unmarked
 legacy write and a malformed marker. Repeat the migration, smoke and revert on an isolated

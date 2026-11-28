@@ -35,7 +35,7 @@ function resolvePendingOverrides(overrides = []) {
  */
 export async function triggerTeamPersistence({
   snapshot,
-  overrides = [],
+  overrides = snapshot?.manualOverrides ?? [],
   endpoint: providedEndpoint, // Allow overriding endpoint for testing
   accessToken,
   runMetadata,
@@ -46,13 +46,10 @@ export async function triggerTeamPersistence({
   if (!snapshot || typeof snapshot !== 'object') {
     return { status: 'error', message: 'Snapshot data unavailable' };
   }
-  const requestedOverrides = overrides?.length
-    ? overrides
-    : (snapshot.manualOverrides ?? overrides);
-  if (!Array.isArray(requestedOverrides)) {
+  if (!Array.isArray(overrides)) {
     return { status: 'error', message: 'Team roster overrides must be an array.' };
   }
-  const pendingResult = resolvePendingOverrides(requestedOverrides);
+  const pendingResult = resolvePendingOverrides(overrides);
   if (pendingResult) return pendingResult;
 
   // 2. Resolve Configuration
@@ -80,7 +77,7 @@ export async function triggerTeamPersistence({
     !Array.isArray(snapshot.runMetadata)
       ? snapshot.runMetadata
       : undefined);
-  const body = { snapshot, overrides: requestedOverrides, runMetadata: effectiveRunMetadata };
+  const body = { snapshot, overrides, runMetadata: effectiveRunMetadata };
 
   // 4. Validate the body against the Edge Function's own schema (plan M4.4)
   // before it leaves the client. Refused in this client's contract, a returned
@@ -101,11 +98,12 @@ export async function triggerTeamPersistence({
   );
 
   const { payload } = snapshot;
-  const teamRows = rosterRowsWithNameIntent(
+  const { teamRows, error } = rosterRowsWithNameIntent(
     payload.teamRows,
     payload.teamIdMap,
-    requestedOverrides
+    overrides
   );
+  if (error) return { status: 'error', code: PERSISTENCE_INVALID_PAYLOAD, message: error };
   const result = await client.post(
     'team-persistence',
     { ...body, snapshot: { ...snapshot, payload: { ...payload, teamRows } } },

@@ -118,7 +118,7 @@ const ImportContext = createContext({
   setImportedFields: (_data) => {},
   importedFieldAvailability: null,
   setImportedFieldAvailability: (_data) => {},
-  rollbackImport: async (_type) => {},
+  rollbackImport: async (_type, _historyJob = null) => {},
   telemetryLogs: [],
   organizationSchemas: {},
   activeJobId: null,
@@ -377,6 +377,8 @@ export function ImportProvider({ children }) {
   const scopeOrgId = currentOrganization?.id ?? null;
   const currentOrgRef = useRef(scopeOrgId);
   currentOrgRef.current = scopeOrgId;
+  const currentSeasonRef = useRef(currentSeasonSetting?.id);
+  currentSeasonRef.current = currentSeasonSetting?.id;
   const lastOrgRef = useRef(scopeOrgId);
   useEffect(() => {
     if (scopeOrgId === null) return;
@@ -1257,9 +1259,20 @@ export function ImportProvider({ children }) {
   );
 
   const rollbackImport = useCallback(
-    async (type = 'coaches') => {
+    async (type = 'coaches', historyJob = null) => {
       if (!['coaches', 'fields', 'field_availability'].includes(type)) {
         throw new Error(`Rollback is not available for ${type} imports yet`);
+      }
+      if (
+        historyJob &&
+        (!isAdminRole(orgMember?.role) ||
+          !historyJob.canRollBack ||
+          historyJob.organizationId !== currentOrganization?.id ||
+          historyJob.seasonId !== currentSeasonSetting?.id ||
+          historyJob.type !== type ||
+          !historyJob.id)
+      ) {
+        throw new Error('This import is unavailable in the selected organization and season.');
       }
       const rollbackState =
         type === 'coaches'
@@ -1267,14 +1280,18 @@ export function ImportProvider({ children }) {
           : type === 'field_availability'
             ? importedFieldAvailability
             : importedFields;
-      const rollbackJobId = rollbackState?.importJobId;
+      const rollbackJobId = historyJob?.id ?? rollbackState?.importJobId;
       if (!rollbackJobId) {
         throw new Error(`No completed ${type} import job is available to roll back`);
       }
 
-      setIsImporting(true);
-      setImportStatus('importing');
-      addLog(`Rolling back ${type} import...`);
+      // The history dialog owns its pending state, failure message and receipt. The import panel
+      // only consumes a successful history result if it is still displaying that very job.
+      if (!historyJob) {
+        setIsImporting(true);
+        setImportStatus('importing');
+        addLog(`Rolling back ${type} import...`);
+      }
 
       try {
         const rpcName =
@@ -1289,6 +1306,15 @@ export function ImportProvider({ children }) {
 
         if (rollbackError) {
           throw new Error(rollbackError.message || `${type} import rollback failed`);
+        }
+        if (
+          historyJob &&
+          (currentOrgRef.current !== historyJob.organizationId ||
+            currentSeasonRef.current !== historyJob.seasonId ||
+            activeJobIdRef.current !== rollbackJobId ||
+            rollbackState?.importJobId !== rollbackJobId)
+        ) {
+          return rollbackResult;
         }
 
         const rollbackData = {
@@ -1328,6 +1354,7 @@ export function ImportProvider({ children }) {
         );
         return rollbackResult;
       } catch (err) {
+        if (historyJob) throw err;
         logger.error('Import rollback failed:', err);
         addLog(`Rollback failed: ${err.message}`);
         setImportStatus('error');
@@ -1335,7 +1362,15 @@ export function ImportProvider({ children }) {
         throw err;
       }
     },
-    [addLog, importedCoaches, importedFieldAvailability, importedFields]
+    [
+      addLog,
+      importedCoaches,
+      importedFieldAvailability,
+      importedFields,
+      orgMember?.role,
+      currentOrganization?.id,
+      currentSeasonSetting?.id,
+    ]
   );
 
   const resetImport = useCallback(async (type = 'all') => {

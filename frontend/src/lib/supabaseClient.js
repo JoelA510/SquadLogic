@@ -30,6 +30,7 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY, IS_MOCK_MODE } from '../config.js';
 // rather than letting the app run without a client.
 import { MOCK_CAPABLE_BUILD } from '../env.js';
 import { logger } from './logger.js';
+import { routeRecoveryLanding } from './recoveryLanding.js';
 
 if (IS_MOCK_MODE) {
   logger.log('[Supabase] Initializing MOCK client');
@@ -37,6 +38,8 @@ if (IS_MOCK_MODE) {
 } else {
   logger.log('[Supabase] Initializing REAL client', SUPABASE_URL);
 }
+
+if (!IS_MOCK_MODE && typeof window !== 'undefined') routeRecoveryLanding(window);
 
 /**
  * The Supabase client instance — real or mock depending on environment.

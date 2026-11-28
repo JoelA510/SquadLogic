@@ -49,6 +49,7 @@ import {
 } from './icsFeed.ts';
 import type { PracticeExceptionsResult } from './practiceExceptions.ts';
 import { readSeasonTimezone, type SeasonSettingsReader } from '../timing/seasonSettings.ts';
+import { withGameOpponents, readTeamGameShortages, TeamCalendarReadError } from './teamGames.ts';
 
 /** The team row `index.ts` has already validated against the token. */
 export interface FeedTeam {
@@ -92,7 +93,7 @@ export const PRACTICE_EXCEPTIONS_SELECT =
  * foreign keys to `game_slots`) for the ground and the wall reading.
  */
 export const SAVED_GAMES_SELECT =
-  'id, start, end, ' +
+  'id, home_team_id, away_team_id, start, end, ' +
   'game_slots!game_slot_id ( slot_date, start_time, end_time, start, end, fields(name, locations(name)) )';
 
 /** The most games one read asks for: PostgREST's `max_rows`, as {@link PRACTICE_EXCEPTIONS_READ_CAP}. */
@@ -214,6 +215,35 @@ export async function composeTeamFeed(input: {
           }
         }
       }
+    }
+  }
+
+  if (organizationId && team.season_settings_id) {
+    try {
+      const shortages = await readTeamGameShortages(
+        client,
+        teamId,
+        organizationId,
+        team.season_settings_id
+      );
+      games = games.concat(shortages);
+    } catch (error) {
+      if (!(error instanceof TeamCalendarReadError)) throw error;
+      log('calendar-feed: unplaced games read failed', { teamId, message: error.message });
+      readFailures.push('unplaced games');
+    }
+    try {
+      games = await withGameOpponents(
+        client,
+        teamId,
+        organizationId,
+        team.season_settings_id,
+        games
+      );
+    } catch (error) {
+      if (!(error instanceof TeamCalendarReadError)) throw error;
+      log('calendar-feed: opponent names read failed', { teamId, message: error.message });
+      readFailures.push('opponent names');
     }
   }
 

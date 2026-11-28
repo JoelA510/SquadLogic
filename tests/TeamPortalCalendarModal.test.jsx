@@ -23,8 +23,14 @@ vi.mock('../frontend/src/lib/supabaseClient.js', () => ({
   },
 }));
 
+vi.mock('../frontend/src/env.js', async (load) => ({
+  ...(await load()),
+  API_BASE_URL: 'https://calendar.example.test/functions/v1',
+}));
+
 const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
-const LINK = 'webcal://localhost:3000/functions/v1/calendar-feed?token=secure-calendar-token';
+const LINK =
+  'webcal://calendar.example.test/functions/v1/calendar-feed?token=secure-calendar-token';
 
 describe('CalendarModal', () => {
   beforeEach(() => {
@@ -160,5 +166,7 @@ describe('CalendarModal', () => {
 
     expect(writeText).toHaveBeenCalledWith(LINK);
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(/link selected.*copy it manually/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/copy this link to your calendar app/i)).toHaveFocus();
   });
 });

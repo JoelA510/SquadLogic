@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabaseClient.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
-import { DEMO_ENABLED } from '../env.js';
+import { DEMO_ENABLED, DESKTOP_REVISION } from '../env.js';
+import DesktopBuildInfo from './chrome/DesktopBuildInfo.jsx';
 import Turnstile, { useCaptcha } from './auth/Turnstile.jsx';
 import logo from '../assets/SL-Logo.png';
 
@@ -351,6 +352,11 @@ export default function Login() {
             </>
           )}
         </div>
+        {DESKTOP_REVISION && (
+          <footer className="mt-4 text-center">
+            <DesktopBuildInfo />
+          </footer>
+        )}
       </div>
     </div>
   );

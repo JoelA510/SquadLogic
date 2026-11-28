@@ -358,58 +358,6 @@ Then('a dark-themed tooltip should appear showing exact counts', async ({ page }
     });
 });
 
-Given('I have generated a new set of teams', async ({ page }) => {
-  // Seed the DB with a completed team run so the persistence panel is visible
-  await waitForMockClient(page);
-  await page.evaluate((mockOrgId) => {
-    const db = JSON.parse(sessionStorage.getItem('__MOCK_DB__') || '{}');
-    const orgId = localStorage.getItem('squadlogic_active_org') || mockOrgId;
-    const now = new Date().toISOString();
-    db.scheduler_runs = db.scheduler_runs || [];
-    const completedRun = {
-      id: 'mock-run-team-sync',
-      organization_id: orgId,
-      run_type: 'team',
-      status: 'completed',
-      created_at: now,
-      completed_at: now,
-      results: {
-        teamsByDivision: {
-          U10: [
-            {
-              id: 't1',
-              name: 'Tigers',
-              division_id: 'U10',
-              headCoach: 'Coach Smith',
-              coachEmail: 'smith@example.com',
-            },
-          ],
-        },
-        rosterBalanceByDivision: {
-          U10: {
-            summary: { totalPlayers: 10, totalCapacity: 12, averageFillRate: 0.83 },
-            teamStats: [{ teamId: 't1', slotsRemaining: 2 }],
-          },
-        },
-        coachCoverageByDivision: {
-          U10: { totalTeams: 1, teamsWithCoach: 1, coverageRate: 1 },
-        },
-        teams: [{ id: 't1', name: 'Tigers', division: 'U10' }],
-        team_players: [],
-      },
-    };
-    db.scheduler_runs = db.scheduler_runs.filter(
-      (r: Record<string, unknown>) => r.id !== completedRun.id
-    );
-    db.scheduler_runs.push(completedRun);
-    sessionStorage.setItem('__MOCK_DB__', JSON.stringify(db));
-  }, MOCK_ORG_ID);
-  await page.goto('/teams');
-  await expect(page.getByRole('heading', { name: 'Teaming Overview' })).toBeVisible({
-    timeout: 15000,
-  });
-});
-
 Then('the button should disable and show {string}', async ({ page }, _text: string) => {
   // In mock mode, generation is nearly instant (50ms). We might miss the "Generating..." state.
   // We verify the pipeline advanced by checking for the Upload button instead.

@@ -31,7 +31,7 @@ const makeSnapshot = (manualOverrides = []) => ({
 });
 
 const renderPanel = (snapshot = makeSnapshot()) =>
-  render(<TeamPersistencePanel teamPersistenceSnapshot={snapshot} />);
+  render(<TeamPersistencePanel teamPersistenceSnapshot={snapshot} canSync />);
 
 const statusRegion = () => screen.getByTestId('persistence-status');
 
@@ -139,6 +139,21 @@ afterEach(() => {
 });
 
 describe('PersistencePanel status display (via TeamPersistencePanel)', () => {
+  it('shows a completed team run as history without offering to send its payload again', () => {
+    const { rerender } = render(
+      <TeamPersistencePanel teamPersistenceSnapshot={{ ...makeSnapshot(), lastRunId: null }} />
+    );
+    expect(screen.getByText('Never')).toBeVisible();
+    rerender(
+      <TeamPersistencePanel
+        teamPersistenceSnapshot={{ ...makeSnapshot(), lastSyncedAt: '2026-11-28T12:00:00Z' }}
+      />
+    );
+    expect(screen.queryByRole('button', { name: SYNC_BUTTON })).not.toBeInTheDocument();
+    expect(screen.getByText('Saved team run')).toBeVisible();
+    expect(screen.queryByText('Never')).toBeNull();
+    expect(triggerTeamPersistence).not.toHaveBeenCalled();
+  });
   it('has a scenario for every state the caller can set', () => {
     // Meta-assertion: the extraction must have found the caller's states.
     expect(CALLER_STATES.length).toBeGreaterThanOrEqual(5);

@@ -580,16 +580,25 @@ describe('accessibility: keyboard, names, and no state by colour alone', () => {
     const input = screen.getByLabelText('Choose a CSV file');
     expect(input.getAttribute('type')).toBe('file');
     expect(input.getAttribute('accept')).toBe('.csv');
+    input.focus();
+    expect(input).toHaveFocus();
     await toMapping();
-    expect(document.activeElement).toBe(screen.getByTestId('schedule-import-step'));
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: /^Step 2 of 4:/ })).toHaveFocus()
+    );
     // every select is named by the label it decides; every table header is a header
     for (const select of screen.getAllByRole('combobox')) {
       expect(select.getAttribute('aria-label')).toMatch(/^What .+ is$/);
     }
     expect(screen.getAllByRole('columnheader').length).toBeGreaterThanOrEqual(3);
     expect(screen.getAllByRole('rowheader').length).toBeGreaterThanOrEqual(8);
+    const preview = button('Preview the import');
+    preview.focus();
+    expect(preview).toHaveFocus();
     await toPreview();
-    expect(document.activeElement).toBe(screen.getByTestId('schedule-import-step'));
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: /^Step 3 of 4:/ })).toHaveFocus()
+    );
     // both checkboxes are labelled by their text
     expect(screen.getByLabelText(/Games arrive Published/)).toBeTruthy();
   });

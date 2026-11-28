@@ -92,8 +92,8 @@ numbers are as of `7405db3` and will move: search by name.
 | C7  | Paired practice days (PR 12)                                                              | done                     | #751         | 2026-11-24 |
 | C10 | Manual QA workbook                                                                        | done                     | #752         | 2026-11-24 |
 | C11 | Registration state (B5.10): plan only                                                     | done                     | this change  | 2026-11-24 |
-| O1  | Owner: manual testing and the owner-only items                                            | owner                    |              |            |
-| C12 | Fixes from manual testing                                                                 | scoped QA repairs active  | this change  | 2026-11-26 |
+| O1  | Hosted manual testing and owner-only operational items                                    | hosted QA accepted; operational items open | owner | 2026-11-28 |
+| C12 | Fixes from hosted manual testing                                                          | complete through #769    | #769         | 2026-11-28 |
 | C12a | Compact navigation keyboard access                                                        | done                     | this change  | 2026-11-27 |
 | C12b | Read current practice rules on each explicit scheduling run                               | done                     | this change  | 2026-11-27 |
 | C12c | Show row numbers and reasons for field-import refusals                                    | done                     | this change  | 2026-11-27 |
@@ -103,17 +103,15 @@ numbers are as of `7405db3` and will move: search by name.
 | C12g | Show saved roster capacity on the dashboard and in both teaming overviews | fixed | this change | 2026-11-27 |
 | C12h | Games can reopen a saved schedule with a week that has no available slot                 | fixed in this change     | this change  | 2026-11-27 |
 | C12i | Show archived player and coach records as read-only                                       | done                     | this change  | 2026-11-27 |
-| C13 | Test-suite audit                                                                          | gated on O1; plan first  |              |            |
+| C13 | Test-suite audit                                                                          | done                     | this change  | 2026-11-28 |
 | C14 | Cut a release                                                                             | gated on C12             |              |            |
-| C16 | Desktop build                                                                             | gated on C13; plan first |              |            |
+| C16 | Desktop build                                                                             | formal plan next         |              |            |
 | -   | PR 14, a stored slot hold                                                                 | held                     |              |            |
 
 ## Gates
 
-- **Phase 2 (C12, C13, C14) starts only when the owner writes here that manual testing passed.**
-  Manual testing: _not yet recorded._
-- **C13 starts with a plan** (`plan-change`), opened as a pull request. The audit itself starts when the owner
-  approves that plan here. [Test-suite audit plan](2026-11-28-test-suite-audit.md): _proposed, awaiting owner approval._
+- **Hosted QA accepted.** On November 28 the owner accepted the hosted manual QA and its scoped fixes through #769 as satisfying the O1 testing gate. The owner-only operational items below remain open.
+- **C13 complete.** On November 28 the owner approved the audit plan in #770 and directed completion before the private Windows build. The results include the collected suites, dispositions and failing controls. [Approved plan and audit results](2026-11-28-test-suite-audit.md#results)
 - **C16 starts with a plan**, after C13 is complete, and the build starts when the owner approves it here.
   Desktop build plan: _not yet approved._
 

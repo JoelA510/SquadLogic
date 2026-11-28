@@ -3,6 +3,7 @@ import { Lock, Trash2, Unlock } from 'lucide-react';
 
 export default function PracticeAssignmentList({
   assignments = [],
+  currentTeamNames = undefined,
   onToggleLock = undefined,
   onCancelAssignment = undefined,
   loading = false,
@@ -53,7 +54,8 @@ export default function PracticeAssignmentList({
             {assignments.map((assignment) => {
               const isLocked = assignment.source === 'manual';
               const team = assignment.teams || {};
-              const teamName = team.name || 'Unknown Team';
+              const teamId = assignment.teamId ?? assignment.team_id ?? team.id;
+              const teamName = currentTeamNames?.get(teamId) ?? (team.name || 'Unknown Team');
               const division = team.divisions || {};
               const slot = assignment.practiceSlots || {};
               const field = slot.fields || {};

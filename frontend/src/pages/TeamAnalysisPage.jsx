@@ -1059,6 +1059,7 @@ export default function TeamAnalysisPage() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [manualTeams, setManualTeams] = useState(null);
   const [manualSaveState, setManualSaveState] = useState('idle');
+  const pendingManualSave = useRef(null);
   const [manualSaveMessage, setManualSaveMessage] = useState('');
   const [selectedProgramId, setSelectedProgramId] = useState(null);
   const [configs, setConfigs] = useState({});
@@ -1251,6 +1252,12 @@ export default function TeamAnalysisPage() {
     () => getTeamReviewStorageKey(currentOrganization?.id, currentSeasonSetting?.id),
     [currentOrganization?.id, currentSeasonSetting?.id]
   );
+  useEffect(() => {
+    setManualSaveState('idle');
+    return () => {
+      pendingManualSave.current = null;
+    };
+  }, [reviewStorageKey, stagedReview]);
   const programs = useMemo(
     () =>
       basePrograms.map((program) =>
@@ -2229,6 +2236,7 @@ export default function TeamAnalysisPage() {
   );
 
   const handleDiscardReview = useCallback(() => {
+    pendingManualSave.current = null;
     setStagedReview(null);
     setPlacementAnnouncement('');
     setManualTeams(null);
@@ -2247,6 +2255,9 @@ export default function TeamAnalysisPage() {
       return;
     }
 
+    const request = Symbol('manual roster save');
+    pendingManualSave.current = request;
+    const isCurrent = () => pendingManualSave.current === request;
     setManualSaveState('saving');
     setManualSaveMessage('');
 
@@ -2261,6 +2272,7 @@ export default function TeamAnalysisPage() {
         currentOrganization.id,
         currentSeasonSetting.id
       );
+      if (!isCurrent()) return;
       const snapshot = buildManualRosterSnapshot({
         baseSnapshot: displayPersistenceSnapshot,
         teams: manualTeams.map((team) => ({
@@ -2285,11 +2297,9 @@ export default function TeamAnalysisPage() {
           created_at: new Date().toISOString(),
           completed_at: new Date().toISOString(),
         });
-        setStagedReview((current) => ({
-          ...(current || {}),
-          snapshot,
-          summary,
-        }));
+        setStagedReview((current) =>
+          current === stagedReview ? { ...current, snapshot, summary } : current
+        );
         setManualSaveMessage('Roster changes staged for review.');
       } else {
         const result = await triggerTeamPersistence({
@@ -2298,7 +2308,7 @@ export default function TeamAnalysisPage() {
           endpoint: getPersistenceEndpoint(),
           accessToken: session?.access_token,
         });
-
+        if (!isCurrent()) return;
         if (result.status !== 'success') {
           throw new Error(result.message || 'Roster persistence failed.');
         }
@@ -2308,9 +2318,12 @@ export default function TeamAnalysisPage() {
 
       setIsEditMode(false);
     } catch (err) {
-      setManualSaveMessage(err?.message || 'Roster changes could not be saved.');
+      if (isCurrent()) setManualSaveMessage(err?.message || 'Roster changes could not be saved.');
     } finally {
-      setManualSaveState('idle');
+      if (isCurrent()) {
+        pendingManualSave.current = null;
+        setManualSaveState('idle');
+      }
     }
   }, [
     canManageTeams,

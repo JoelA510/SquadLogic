@@ -53,6 +53,8 @@ See also: [`team-generation.md`](team-generation.md) (current algorithm design),
    is pending, including a review restored after a reload. Teams reads current names from the
    selected season's team directory by UUID. When an administrator starts a new incremental
    review, it reads that directory again so the subsequent save retains any earlier team renames.
+   Practice previews and manual team pickers also display the current names for roster UUIDs.
+   The practice scheduler continues to receive only teams from the saved team run.
 
 **Key seam:** today the persistence layer already understands team UUIDs and
 `assignment_source`, but **the generator never receives them back** — there is no

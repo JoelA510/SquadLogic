@@ -637,6 +637,10 @@ describe("the rows read are only the pair's, and none is cut (Codex C3 on #737)"
       { pageSize: CAP }
     );
     expect(rows.filter((r) => many.includes(r.division_id))).toHaveLength(1001);
+    expect(rows.find((row) => row.division_id === 'd-many-1000')).toMatchObject({
+      id: 'row-d-many-1000',
+      value: true,
+    });
     expect(new Set(rows.map((r) => r.id)).size).toBe(rows.length);
     // the organization's own row, once
     expect(rows.filter((r) => !r.program_id && !r.division_id)).toHaveLength(1);

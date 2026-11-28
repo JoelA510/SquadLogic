@@ -113,6 +113,9 @@ export function feedRowsOf(rows) {
     // A saved game's own instants go with it: the feed places them before its slot's wall reading.
     games: (rows?.games ?? []).map((g) => ({
       id: g.id,
+      opponent: g.opponent,
+      role: g.role,
+      shortage: g.shortage,
       start: g.start ?? null,
       end: g.end ?? null,
       game_slots: feedSlot(g.game_slot),

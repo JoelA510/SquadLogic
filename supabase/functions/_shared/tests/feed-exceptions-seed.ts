@@ -48,6 +48,8 @@ export interface FeedSeed {
   exceptions: Rec[];
   /** Rows of `game_assignments` as the feed's select returns them, with the columns its filters read (F11-3). */
   games?: Rec[];
+  shortages?: Rec[];
+  opponents?: Rec[];
   /** Rows of `current_game_runs`: per organization and season, the run whose games are the schedule. */
   currentRuns?: Rec[];
 }
@@ -106,6 +108,46 @@ export const CURRENT_RUNS: Rec[] = [
   },
   { organization_id: 'org-o2', season_settings_id: 'season-9', run_id: 'run-other-org' },
 ];
+const shortage = {
+  organization_id: TEAM.organization_id,
+  season_settings_id: 'season-1',
+  kind: 'game',
+  home_team_id: TEAM.id,
+  away_team_id: 'team-t2',
+  reason: 'no-slot-available',
+  game_date: null,
+};
+export const CALENDAR_GAMES = {
+  shortages: [
+    { ...shortage, id: 'undated' },
+    {
+      ...shortage,
+      id: 'dated',
+      home_team_id: 'team-t3',
+      away_team_id: TEAM.id,
+      game_date: '2026-12-12',
+      reason: 'imported-without-time',
+    },
+    { ...shortage, id: 'another-season', season_settings_id: 'season-0' },
+    { ...shortage, id: 'another-org', organization_id: 'org-o2' },
+    { ...shortage, id: 'practice', kind: 'practice', home_team_id: null, away_team_id: null },
+    { ...shortage, id: 'other-team', home_team_id: 'team-t4' },
+  ],
+  opponents: [
+    {
+      id: 'team-t2',
+      name: 'Example Owls',
+      organization_id: TEAM.organization_id,
+      divisions: { organization_id: TEAM.organization_id, season_settings_id: 'season-1' },
+    },
+    {
+      id: 'team-t3',
+      name: 'Example Visitors',
+      organization_id: TEAM.organization_id,
+      divisions: { organization_id: TEAM.organization_id, season_settings_id: 'season-1' },
+    },
+  ],
+};
 /** The ids of {@link SAVED_GAMES} that are the team's schedule, from the seed alone. */
 export const savedGameIdsOf = (seed: FeedSeed): string[] => {
   const runs = new Set(
@@ -563,6 +605,8 @@ export function fakeClient(
     ],
     current_game_runs: seed.currentRuns ?? [],
     game_assignments: seed.games ?? [],
+    schedule_tbd: seed.shortages ?? [],
+    teams: seed.opponents ?? [],
     practice_assignments: seed.practices,
     practice_exceptions: seed.exceptions,
   };
@@ -574,6 +618,8 @@ export function fakeClient(
     in: Array<[string, unknown[]]>;
     or: string[];
     limit: number | null;
+    range?: [number, number];
+    order?: string;
   }
   const calls: Call[] = [];
   return {
@@ -586,7 +632,9 @@ export function fakeClient(
           return { data: null, error: { message: `${table}: synthetic read failure` } };
         }
         const rows = (tables[table] ?? [])
-          .filter((r) => call.eq.every(([c, v]) => r[c] === v))
+          .filter((r) =>
+            call.eq.every(([c, v]) => c.split('.').reduce((value, part) => value?.[part], r) === v)
+          )
           // PostgREST `is.null` matches SQL NULL; an absent key reads as NULL.
           .filter((r) => call.is.every(([c, v]) => (v === null ? r[c] == null : r[c] === v)))
           .filter((r) => call.in.every(([c, values]) => values.includes(r[c])))
@@ -599,7 +647,7 @@ export function fakeClient(
               })
             )
           )
-          .slice(0, call.limit ?? undefined);
+          .slice(call.range?.[0] ?? 0, call.range ? call.range[1] + 1 : (call.limit ?? undefined));
         return single ? { data: rows[0] ?? null, error: null } : { data: rows, error: null };
       };
       const builder: Rec = {
@@ -623,11 +671,16 @@ export function fakeClient(
           call.or.push(condition);
           return builder;
         },
-        order() {
+        order(column: string) {
+          call.order = column;
           return builder;
         },
         limit(count: number) {
           call.limit = count;
+          return builder;
+        },
+        range(from: number, to: number) {
+          call.range = [from, to];
           return builder;
         },
         maybeSingle() {

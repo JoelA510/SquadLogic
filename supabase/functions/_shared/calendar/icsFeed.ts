@@ -128,6 +128,13 @@ export const PRACTICE_CHANGES_READ = 'practice changes';
  * sentence that is true of the whole bucket.
  */
 export const UNPLACEABLE_CAUSES: Record<string, string> = {
+  'unknown-team': 'a team in the matchup is not on the roster',
+  'division-mismatch': 'the teams are not in the division',
+  'duplicate-matchup': 'a team already plays that week',
+  'coach-coaches-both-teams': 'one coach coaches both teams',
+  'coach-scheduling-conflict': "a coach's other games leave no free time",
+  'no-slot-available': 'no game slot was free for it',
+  'imported-without-time': 'the imported file gave it no time or no field',
   [TIMING_REASON.SEASON_TIMEZONE_MISSING]:
     'this season has no timezone set, so no event can be placed on a clock - an admin can set it in Settings then Season',
   [TIMING_REASON.SEASON_TIMEZONE_UNKNOWN]:
@@ -306,6 +313,11 @@ export function gameSlotMinutes(slot: GameRow['game_slots']): number | null {
 
 export interface GameRow {
   id: string;
+  home_team_id?: string | null;
+  away_team_id?: string | null;
+  opponent?: string | null;
+  role?: string | null;
+  shortage?: { date: string | null; reason: string } | null;
   /**
    * The saved game's own instants (`game_assignments.start` and `"end"`). They are when the game is played: an
    * imported game can end at another time than its slot, so they are placed before the slot's.
@@ -619,7 +631,20 @@ export function buildFeedEvents(input: {
   games?.forEach((g) => {
     const slot = g.game_slots;
     const location = locationOf(slot?.fields);
-    const title = `Game: ${teamName}`;
+    const opponent = g.opponent?.trim();
+    const title = opponent ? `Game: ${teamName} vs ${opponent}` : `Game: ${teamName}`;
+    if (g.shortage) {
+      events.push({
+        kind: 'unplaceable',
+        uid: g.id,
+        title,
+        date: g.shortage.date,
+        code: g.shortage.reason,
+        reason: causeFor(g.shortage.reason),
+        location,
+      });
+      return;
+    }
 
     const hasOwn = (value: unknown) => value !== null && value !== undefined && value !== '';
     if (!slot && !hasOwn(g.start)) {
@@ -680,7 +705,7 @@ export function buildFeedEvents(input: {
         title,
         dtstart: formatIcsDate(start.at),
         dtend: formatIcsDate(end.at),
-        description: `Game matchup`,
+        description: opponent && g.role ? `${g.role} game against ${opponent}` : 'Game matchup',
         location,
         notes: noteCodesOf(findings),
       });
@@ -849,11 +874,16 @@ export function renderIcsCalendar(input: {
   // A failed `practice_exceptions` read is a different claim from a failed
   // schedule read: nothing is missing, but what is shown may be superseded.
   // Q5 of the PR 12 plan fixed its sentence.
-  const schedules = readFailures.filter((source) => source !== PRACTICE_CHANGES_READ);
+  const schedules = readFailures.filter(
+    (source) => source !== PRACTICE_CHANGES_READ && source !== 'opponent names'
+  );
   if (schedules.length > 0) {
     calDesc.push(
       `INCOMPLETE: the ${schedules.join(' and ')} schedule could not be read, so this calendar may be missing ${schedules.join(' and ')}. It is not a sign that none are scheduled.`
     );
+  }
+  if (readFailures.includes('opponent names')) {
+    calDesc.push('INCOMPLETE: opponent names could not be read for some games.');
   }
   if (readFailures.includes(PRACTICE_CHANGES_READ)) {
     calDesc.push(

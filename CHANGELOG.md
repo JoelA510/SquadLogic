@@ -122,6 +122,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Copy the team subscription link again to replace older links that opened the app�s HTML page. New links reach the calendar feed directly. Team schedule downloads and calendar subscriptions name known opponents. Team CSV and Excel files include imported and generated TIME TBD games. Calendars show a tentative all-day entry when the date is known and count games still awaiting a date.
 - Game schedule imports now accept formatted column names and keep their cells. Repeated names are reported before an import is created. The mock assigns new divisions to the default program for their season, which lets rollback remove an unused division.
 
 - Program settings now list the whole season in name order, and the delete and merge dialogs explain

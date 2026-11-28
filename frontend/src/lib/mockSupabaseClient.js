@@ -1756,6 +1756,12 @@ const createMockQuery = (table, data = null) => {
             divisions: byId.has(row.division_id) ? { name: byId.get(row.division_id) } : null,
           }));
         }
+        if (table === 'teams' && queryContent.includes('divisions!inner(season_settings_id)')) {
+          const divisions = new Map(getMockData('divisions').map((row) => [row.id, row]));
+          results = results
+            .filter((row) => divisions.has(row.division_id))
+            .map((row) => ({ ...row, divisions: divisions.get(row.division_id) }));
+        }
         if (table === 'teams' && queryContent.includes('season:season_settings')) {
           // `division:divisions (..., season:season_settings (...))`, as the
           // team portal reads it: the team's division and that division's

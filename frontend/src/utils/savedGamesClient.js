@@ -15,6 +15,10 @@
 import { wallOfInstant } from '@squadlogic/core/reports/wall.js';
 import { supabase } from '../lib/supabaseClient.js';
 import { fetchAllPages } from '../lib/pagedFetch.js';
+import {
+  withGameOpponents,
+  readTeamGameShortages,
+} from '../../../supabase/functions/_shared/calendar/teamGames.ts';
 
 export const SAVED_GAME_SELECT =
   'id, organization_id, run_id, season_settings_id, home_team_id, away_team_id, start, end, ' +
@@ -120,8 +124,9 @@ export async function countCurrentGames({ organizationId, seasonId }) {
  * grow with history. Any read failing throws.
  *
  * @param {string} teamId
+ * @param {{ includeShortages?: boolean }} [options] - Team schedules include their unplaced games and scoped opponent labels.
  */
-export async function fetchTeamSavedGames(teamId) {
+export async function fetchTeamSavedGames(teamId, { includeShortages = false } = {}) {
   const { data: teams, error: teamError } = await supabase
     .from('teams')
     .select('id, organization_id, division_id')
@@ -139,16 +144,23 @@ export async function fetchTeamSavedGames(teamId) {
     seasonId = divisions?.[0]?.season_settings_id ?? null;
   }
   const runIds = await fetchCurrentGameRunIds({ organizationId: team.organization_id, seasonId });
-  if (runIds.length === 0) return [];
-  const rows = await fetchAllPages(() =>
-    supabase
-      .from('game_assignments')
-      .select(SAVED_GAME_SELECT)
-      .eq('organization_id', team.organization_id)
-      .in('run_id', runIds)
-      .or(`home_team_id.eq.${teamId},away_team_id.eq.${teamId}`)
-  );
-  return rows.map(withScore);
+  const rows = runIds.length
+    ? await fetchAllPages(() =>
+        supabase
+          .from('game_assignments')
+          .select(SAVED_GAME_SELECT)
+          .eq('organization_id', team.organization_id)
+          .in('run_id', runIds)
+          .or(`home_team_id.eq.${teamId},away_team_id.eq.${teamId}`)
+      )
+    : [];
+  const games = rows.map(withScore);
+  if (!includeShortages || !seasonId) return games;
+  const shortages = await readTeamGameShortages(supabase, teamId, team.organization_id, seasonId);
+  return withGameOpponents(supabase, teamId, team.organization_id, seasonId, [
+    ...games,
+    ...shortages,
+  ]);
 }
 
 /**

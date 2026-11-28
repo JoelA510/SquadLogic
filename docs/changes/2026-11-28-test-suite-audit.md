@@ -1,6 +1,6 @@
 # C13 test-suite audit
 
-Proposed November 28, 2026 for the owner’s approval. C13 examines what the test suites protect before the Windows build takes them as its baseline. The completion plan records approval and completion. [Completion gates](2026-11-23-completion.md#gates)
+The owner accepted the hosted QA and approved this audit on November 28, 2026. The plan was merged in #770. The audit establishes the test baseline for the private Windows build. [Completion gates](2026-11-23-completion.md#gates)
 
 ## Why
 
@@ -28,3 +28,48 @@ The main risk is deleting a regression guard because it mentions a retired featu
 ## Done when
 
 The report accounts for the runner inventory, gives a disposition for every flagged candidate, records evidence for all three timing suites and lists the verification run for each change. Every repaired assertion has a failing control and the final gates are green. The audit follows the repository’s existing testing and privacy rules and introduces no dependency, public API or migration.
+
+## Results
+
+### Runner inventory
+
+Executed on approved base `251fc560`. Starting from `git ls-tree -r --name-only HEAD`, the inventory counted tracked test sources, Gherkin scenarios and example rows, and SQL files. Vitest's file list and both generated Playwright project lists matched their tracked contracts file by file. Inspection of other tracked JavaScript and TypeScript found no additional test declarations. CI receipts for the base cover identical runner inputs. PR head `77f1a3e9` and main `35a17d2c` had identical trees, and only two documents changed between that main and the approved base.
+
+| Runner                         | Reconciled sources                                                    | Cases exercised in baseline CI                                                                        |
+| ------------------------------ | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Vitest coverage                | 612 files                                                             | 10,231 tests on Linux. Two Unix executable stubs in `checkAudit.test.js` skip on Windows.             |
+| Vitest performance             | One file, intentionally run outside coverage                          | One 1,500-player benchmark                                                                            |
+| Playwright mock                | 52 features, 224 plain scenarios and 38 example rows in four outlines | 262                                                                                                   |
+| Playwright with local Supabase | Six features                                                          | Seven                                                                                                 |
+| Deno                           | 27 files                                                              | 304 in UTC and the same 304 in Los Angeles                                                            |
+| pgTAP                          | 95 SQL files, including three helper files with one assertion each    | 3,000. Separate safeguarded game and practice import runs repeat 234 and 112 assertions respectively. |
+
+The two browser inventories used `bddgen` followed by `playwright test --project=<project> --workers=1 --list --reporter=json`, once in mock mode (`chromium`) and once with the local backend configured (`real-backend`). The pgTAP template's `.sql.txt` suffix excludes it from execution. Of the 641 tracked JavaScript/TypeScript test files, only `tests/e2e/example.spec.ts` was uncollected. Its two assertions opened the Playwright documentation and checked its title and starter link. Removing that example leaves 640 files across coverage, performance and Deno. Executed again on the candidate, the Vitest files and every Playwright scenario name and source file matched the baseline. [Build, Vitest and mock E2E](https://github.com/JoelA510/SquadLogic/actions/runs/46129162058/job/140939440377) · [Real E2E](https://github.com/JoelA510/SquadLogic/actions/runs/46125627173/job/140919470906) · [Deno](https://github.com/JoelA510/SquadLogic/actions/runs/46125627218/job/140919471448) · [pgTAP](https://github.com/JoelA510/SquadLogic/actions/runs/46125627193/job/140919471217)
+
+### Retired functionality
+
+- **Coach sign-in and portal.** Keep the stale-role dashboard and permits checks, the administrator's coach schedule report and the admin team-practice scenario. They cover rejection of a retired membership, an active export, a current schedule and the absence of family controls. The practice-reader census contains a historical comment. [Dashboard](../../tests/dashboardStaleRole.test.jsx) · [Permits](../../tests/e2e/features/permits_page.feature) · [Coach report](../../tests/reportsCoachSchedule.test.js) · [Team schedule](../../tests/e2e/features/team_portal_practice_changes.feature) · [Reader census](../../tests/practiceReaderCensus.test.js)
+- **Family accounts, paperwork, RSVP and team chat.** Keep the SQL removal checks and their mock counterpart. They verify the retired surfaces stay absent while the administrator's registration import remains available. [Guardian removal](../../supabase/tests/guardian_view_removed.sql) · [Registration and paperwork removal](../../supabase/tests/registration_compliance_removed.sql) · [RSVP and chat removal](../../supabase/tests/rsvp_and_team_chat_removed.sql) · [Mock checks](../../tests/mockCrudRpcs.test.js)
+- **Nine retired flags.** Five test files contain a match. The registry census checks the retired keys stay absent and the live accessibility flag stays available. Divisions, feature settings and organization context cover ignored legacy values. The uppercase spelling in the audit-log fixture is arbitrary nested metadata whose preservation the assertion checks. Retain all five. [Retired key list](2026-11-23-completion.md#c6-retire-the-flags-nothing-reads-class-a-the-squadlogic-feature-guardians-skill) · [Registry](../../tests/featureFlagReferences.test.js) · [Divisions](../../tests/divisions.test.js) · [Settings](../../tests/FeatureFlagSettings.test.jsx) · [Organization context](../../tests/organizationContextSeasonDefault.test.jsx) · [Metadata](../../tests/verify_hardening.test.js)
+
+### Timing and failing controls
+
+Executed on WSL Ubuntu with Node 24.22.3, npm 11.19.0, UTC and two Vitest workers. From the repository root, run the command below. Append the shown name filter to repeat the eight targeted cases. The full baseline passed 81/81 in 19.07 s from Vitest's start to the last suite end. The two focused baseline runs passed 8/8 in 3.38 s and 3.33 s by the same measure. The final three suites passed 81/81 in 5.91 s wall time. These are observations on this machine.
+
+```sh
+./node_modules/.bin/vitest run tests/gameImportPanel.test.jsx tests/gameGridScoredGuards.test.jsx tests/scopedSettingsSection.test.jsx --maxWorkers=2
+# Focused repeat, using the same command with this additional argument
+# -t 'moves focus to the step heading|a scored game is not moved|rows read are only the pair|more than 1,000 divisions'
+```
+
+| Case                         | Failing control and disposition                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Game import focus            | Suppressing only the preview handoff left the original assertion green because the reused heading already had focus. Delaying focus by 220 ms made its immediate assertion fail. The revised test starts on the named file input or Preview button, then waits for the new step's named heading to receive focus. It failed separately when either the mapping or preview handoff was suppressed and passed with the delayed handoff.                             |
+| Scored-game grid             | Restricting the move guard to published games made both scored-game refusals fail (keyboard and drag). The same-cell unscored placement control stayed green. The historical timeout did not recur on the unchanged grid. Retain its assertions and waits.                                                                                                                                                                                                        |
+| Scoped settings across pages | Returning only the first page yielded 501 of 1,001 scoped rows and 1,000 of 1,004 displayed divisions. Both suites failed. Keeping every row but dropping the last chunk's setting passed the original direct-reader test. The revised assertion failed on that change and verifies the last stored row's identity and value. The UI already verifies the last division's name, setting and the entire population. Retain both paths and their existing timeouts. |
+
+The controls ran in disposable checkouts. The audit strengthened the focus and settings tests and removed the uncollected example.
+
+### Candidate verification
+
+Fully validated locally with `npm run test:coverage -- --maxWorkers=2`. All 10,231 tests in 612 files passed in 687.56 s. Coverage measured 94.76% statements, 86.68% branches, 96.84% functions and 95.79% lines. The separate performance test passed for 1,500 players. Typecheck, ESLint, knip, advisor lint, the production frontend build with the CI stand-in Sentry DSN, bundle budgets and diff hygiene passed. The results PR carries the reviewed commit’s CI jobs for mock and real-backend browser execution, Deno, pgTAP and the dependency and workflow audits.

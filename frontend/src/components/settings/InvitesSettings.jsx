@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient.js';
 import { logger } from '../../lib/logger.js';
+import { sharedAppOrigin } from '../../lib/sharedAppOrigin.js';
 import { useOrganization } from '../../contexts/OrganizationContext.jsx';
 import Button from '../ui/Button.jsx';
 import { ASSIGNABLE_ROLES } from '../../constants/permissions.js';
@@ -143,7 +144,7 @@ export default function InvitesSettings() {
   };
 
   const inviteUrlFor = useCallback(
-    (code) => `${window.location.origin}/invite/${encodeURIComponent(code)}`,
+    (code) => `${sharedAppOrigin()}/invite/${encodeURIComponent(code)}`,
     []
   );
 

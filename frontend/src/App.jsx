@@ -1,6 +1,8 @@
 import { Suspense, lazy } from 'react';
 import './App.css';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { DESKTOP_HOSTED_WORKSPACE, DESKTOP_REVISION } from './env.js';
+import DesktopWorkspaceStart from './components/chrome/DesktopWorkspaceStart.jsx';
 
 // Auth
 import { AuthProvider, useAuth } from './contexts/AuthContext.jsx';
@@ -385,6 +387,13 @@ function AppContent() {
 }
 
 function App() {
+  if (DESKTOP_REVISION && DESKTOP_HOSTED_WORKSPACE) {
+    return (
+      <ThemeProvider>
+        <DesktopWorkspaceStart />
+      </ThemeProvider>
+    );
+  }
   return (
     <BrowserRouter>
       <AuthProvider>

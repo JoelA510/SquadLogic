@@ -50,6 +50,8 @@ Coach email links and **Open in Mail App** open a draft through the Windows defa
 
 Run workstation acceptance from an unelevated PowerShell. On GitHub's disposable elevated Windows runner, the harness sets a temporary WebView2 policy for the installed SquadLogic executable and removes it after each inspection. [Microsoft's elevated-host guidance](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/security#for-an-elevated-host-app-use-appropriate-override-flags)
 
+The Windows CI workflow runs the same installer pair in a second, standard Windows account. It checks the account's SID and profile directories, compares the profile markers observed by its installed WebView through upgrade and clean installation, and reopens the first account's installation to verify its original marker. The hosted handoff checks the official site's storage as well as the bundled launcher's storage. Account creation is limited to GitHub's disposable hosted runner.
+
 ### Hosted sign-in decision
 
 On Windows 11, the real widget at the bundled origin showed “Unable to connect to website.” In the same installed window, the official site completed verification, accepted the authorized test login and opened the saved QA club. The hosted pilot therefore offers its verified HTTPS workspace immediately on startup. The remote site has no native commands or filesystem capabilities. Credentials and sessions remain on the origin where the user signed in.

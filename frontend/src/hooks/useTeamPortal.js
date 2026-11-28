@@ -4,6 +4,7 @@ import { logger } from '../lib/logger.js';
 import { fetchAllPages } from '../lib/pagedFetch.js';
 import { fetchTeamSavedGames, savedGameWallTimes } from '../utils/savedGamesClient.js';
 import { PRACTICE_TBD_CAUSES } from '@squadlogic/core/utils/practiceOccurrences.js';
+import { describeScheduleTbdReason } from '@squadlogic/core/scheduleTbd.js';
 import { applyPracticeExceptions } from '@squadlogic/core/utils/practiceExceptions.js';
 import {
   PRACTICE_TIME_NOTE_CAUSES,
@@ -195,15 +196,17 @@ export function useTeamPortal(teamId) {
  */
 export async function fetchTeamEvents(teamId, timeZone) {
   // 3. The team's games in the saved schedule (`game_assignments` of its season's current game run; F11-3).
-  const gamesData = await fetchTeamSavedGames(teamId);
+  const gamesData = await fetchTeamSavedGames(teamId, { includeShortages: true });
 
   const mappedGames = gamesData.map((g) => {
     // The game's own start and end on the season clock; its slot's wall reading when there is no clock.
     const when = savedGameWallTimes(g, timeZone);
+    const home = g.home_team_id === teamId;
+    const opponent = g.role ? g.opponent : home ? g.away_team?.name : g.home_team?.name;
     return {
       id: g.id,
       type: 'game',
-      date: when.date,
+      date: g.shortage ? g.shortage.date : when.date,
       startTime: when.startTime,
       endTime: when.endTime,
       // A game with no slot has no ground: null, which the pages show as
@@ -211,13 +214,20 @@ export async function fetchTeamEvents(teamId, timeZone) {
       location: g.game_slot ? locationOf(g.game_slot) : null,
       homeTeam: g.home_team?.name,
       awayTeam: g.away_team?.name,
-      opponent: g.home_team_id === teamId ? g.away_team?.name : g.home_team?.name,
+      opponent,
       // For the schedule export (R7): which side the team is on, and whether the
       // game has a day at all (a saved game has its own start; a row with neither
       // a readable start nor a slot is said as having no slot).
-      role: g.home_team_id === teamId ? 'Home' : 'Away',
+      role: home ? 'Home' : 'Away',
       hasSlot: Boolean(g.game_slot) || when.date !== null,
-      description: `vs ${g.home_team_id === teamId ? g.away_team?.name : g.home_team?.name}`,
+      description: opponent ? `vs ${opponent}` : 'Game matchup',
+      ...(g.shortage
+        ? {
+            timeTbd: true,
+            reason: describeScheduleTbdReason('game', g.shortage.reason),
+            reasonCode: g.shortage.reason,
+          }
+        : {}),
     };
   });
 

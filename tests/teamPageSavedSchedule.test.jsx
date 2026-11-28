@@ -9,7 +9,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { teamScheduleRows } from '../packages/core/src/teamScheduleExport.js';
 import { feedRowsOf, teamCalendarIcs } from '../frontend/src/utils/scheduleDownloads.js';
+import { seedMockDb } from './helpers/seedMockDb.js';
 import {
+  DIVISION,
+  ORG,
+  SEASON,
   TEAMS,
   TEAM_NAMES,
   TZ,
@@ -131,7 +135,81 @@ describe('the per-team files follow', () => {
     ]);
   });
 
-  it('the calendar download places the game at its own instants', async () => {
+  it('exports each team’s game shortages without inventing a kickoff or including practice deficits', async () => {
+    const shortage = {
+      kind: 'game',
+      organization_id: ORG,
+      season_settings_id: SEASON,
+      division_id: DIVISION,
+      home_team_id: TEAMS.comets,
+      away_team_id: TEAMS.rockets,
+      reason: 'no-slot-available',
+    };
+    seedMockDb({
+      schedule_tbd: [
+        { ...shortage, id: 'undated' },
+        {
+          ...shortage,
+          id: 'imported',
+          home_team_id: TEAMS.rockets,
+          away_team_id: TEAMS.meteors,
+          game_date: '2026-12-12',
+          reason: 'imported-without-time',
+        },
+        { ...shortage, id: 'other-season', season_settings_id: 'another-season' },
+        { ...shortage, id: 'other-org', organization_id: 'another-org' },
+        {
+          ...shortage,
+          id: 'practice',
+          kind: 'practice',
+          home_team_id: null,
+          away_team_id: null,
+          team_id: TEAMS.rockets,
+        },
+      ],
+    });
+    for (const [team, expected] of Object.entries({ [TEAMS.comets]: 1, [TEAMS.rockets]: 2 })) {
+      const { events, rows } = await fetchTeamEvents(team, TZ);
+      const table = teamScheduleRows([{ team: { id: team }, timeZone: TZ, events }]);
+      expect(table).toHaveLength(expected);
+      expect(table).toContainEqual(
+        expect.objectContaining({
+          Status: 'Date and time TBD',
+          Start: '',
+          End: '',
+          Opponent: team === TEAMS.rockets ? TEAM_NAMES.comets : TEAM_NAMES.rockets,
+          'Reason Code': 'no-slot-available',
+        })
+      );
+      if (team === TEAMS.rockets) {
+        expect(table).toContainEqual(
+          expect.objectContaining({
+            Opponent: TEAM_NAMES.meteors,
+            Date: '2026-12-12',
+            Start: '',
+            End: '',
+            Status: 'TIME TBD',
+            'Reason Code': 'imported-without-time',
+          })
+        );
+        const ics = (
+          await teamCalendarIcs({
+            teamName: 'Synthetic Rockets',
+            orgName: 'Synthetic FC',
+            timeZone: TZ,
+            rows,
+          })
+        ).replace(/\r\n /g, '');
+        expect(ics).toContain('DTSTART;VALUE=DATE:20261212');
+        expect(ics).toContain('SUMMARY:TIME TBD - Game: Synthetic Rockets vs Synthetic Meteors');
+        expect(ics).toContain('STATUS:TENTATIVE');
+        expect(ics).toContain('2 of 2 events have no confirmed time');
+        expect(ics).not.toContain('UID:shortage-undated');
+      }
+    }
+  });
+
+  it('both team calendars name the opposing side at the saved game’s own instants', async () => {
     await save([assignment('comets', 'rockets', 'slot-1', { minutes: 90 })]);
     const { rows } = await fetchTeamEvents(TEAMS.comets, TZ);
     const feed = feedRowsOf(rows);
@@ -145,5 +223,15 @@ describe('the per-team files follow', () => {
     });
     expect(ics).toContain('DTSTART:20261003T130000Z');
     expect(ics).toContain('DTEND:20261003T143000Z');
+    expect(ics).toContain(`SUMMARY:Game: ${TEAM_NAMES.comets} vs ${TEAM_NAMES.rockets}`);
+    expect(ics).toContain(`DESCRIPTION:Home game against ${TEAM_NAMES.rockets}`);
+    const away = await teamCalendarIcs({
+      teamName: TEAM_NAMES.rockets,
+      orgName: 'Synthetic FC',
+      timeZone: TZ,
+      rows: (await fetchTeamEvents(TEAMS.rockets, TZ)).rows,
+    });
+    expect(away).toContain(`SUMMARY:Game: ${TEAM_NAMES.rockets} vs ${TEAM_NAMES.comets}`);
+    expect(away).toContain(`DESCRIPTION:Away game against ${TEAM_NAMES.comets}`);
   });
 });

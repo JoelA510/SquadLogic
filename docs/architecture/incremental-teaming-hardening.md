@@ -49,6 +49,11 @@ See also: [`team-generation.md`](team-generation.md) (current algorithm design),
    keyed by `team_id` / `player_id` / `source` / `run_id`). Conflict detection for buddies lives
    in `frontend/src/hooks/useConflicts.js`.
 
+   Teams and Workflow show the saved run as history. Sync is available while a generated review
+   is pending, including a review restored after a reload. Teams reads current names from the
+   selected season's team directory by UUID. When an administrator starts a new incremental
+   review, it reads that directory again so the subsequent save retains any earlier team renames.
+
 **Key seam:** today the persistence layer already understands team UUIDs and
 `assignment_source`, but **the generator never receives them back** — there is no
 `existingSnapshot` input. Closing that loop is the core of this effort.

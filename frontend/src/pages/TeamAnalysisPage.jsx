@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { useDashboardData } from '../hooks/useDashboardData.js';
 import DataErrorBanner from '../components/ui/DataErrorBanner.jsx';
 import { useTeamPersistence } from '../hooks/useTeamPersistence.js';
+import { useSeasonTeamDirectory } from '../hooks/useSeasonTeamDirectory.js';
+import { readSeasonTeamDirectory } from '../utils/scheduleReportsRead.js';
 import { useAutoRunOnNavigate } from '../hooks/useAutoRunOnNavigate.js';
 import { useSeasonTeamingInput } from '../hooks/useSeasonTeamingInput.js';
 import { useOrganization } from '../contexts/OrganizationContext.jsx';
@@ -100,6 +102,14 @@ function getImportedRows(importedData, persistenceSnapshot) {
   if (Array.isArray(importedData.fullData)) return importedData.fullData;
   if (Array.isArray(importedData.rows)) return importedData.rows;
   return [];
+}
+
+async function readCurrentTeamNames(organizationId, seasonSettingsId) {
+  const directory = await readSeasonTeamDirectory(supabase, { organizationId, seasonSettingsId });
+  if (directory.ok === false) {
+    throw new Error(`Could not check the saved team names. Try again. ${directory.message}`);
+  }
+  return new Map(directory.teams.map((entry) => [entry.id, entry.name]));
 }
 
 function firstNonEmpty(row, keys) {
@@ -1073,6 +1083,11 @@ export default function TeamAnalysisPage() {
   const [renamingTeamId, setRenamingTeamId] = useState(null);
   const [renameValue, setRenameValue] = useState('');
   const [renamedTeams, setRenamedTeams] = useState({});
+  const directoryTeams = useSeasonTeamDirectory();
+  const teamNamesById = useMemo(
+    () => new Map(directoryTeams.map((entry) => [entry.id, entry.name])),
+    [directoryTeams]
+  );
   const loadedReviewKeyRef = useRef(null);
   const navigate = useNavigate();
   // A completed season is history: no teams are generated, edited or saved in it (the database
@@ -1939,6 +1954,15 @@ export default function TeamAnalysisPage() {
       const existingSnapshot = buildExistingSnapshotForRerun(persistenceSnapshot, {
         divisionKey: selectedProgramKey,
       });
+      if (existingSnapshot) {
+        const currentNames = await readCurrentTeamNames(
+          currentOrganization.id,
+          currentSeasonSetting.id
+        );
+        for (const savedTeam of Object.values(existingSnapshot.teamsByDivision).flat()) {
+          if (currentNames.has(savedTeam.id)) savedTeam.name = currentNames.get(savedTeam.id);
+        }
+      }
       const generationMode = existingSnapshot ? 'review' : 'draft';
       const generated = generateTeams({
         players: preparedPlayers,
@@ -2233,9 +2257,16 @@ export default function TeamAnalysisPage() {
       if (!currentSeasonSetting?.id) throw new Error('Select an active season.');
       if (!canManageTeams) throw new Error('Admin team-management permission is required.');
 
+      const currentNames = await readCurrentTeamNames(
+        currentOrganization.id,
+        currentSeasonSetting.id
+      );
       const snapshot = buildManualRosterSnapshot({
         baseSnapshot: displayPersistenceSnapshot,
-        teams: manualTeams,
+        teams: manualTeams.map((team) => ({
+          ...team,
+          name: currentNames.get(team.id) ?? team.name,
+        })),
         organizationId: currentOrganization.id,
         seasonSettingsId: currentSeasonSetting.id,
         userId: user.id,
@@ -2351,7 +2382,7 @@ export default function TeamAnalysisPage() {
 
       return {
         id: teamRow.id,
-        name: teamRow.name,
+        name: renamedTeams[teamRow.id] ?? teamNamesById.get(teamRow.id) ?? teamRow.name,
         division: teamRow.division || teamRow.division_id,
         // The division row the team is in: what the roster list judges its players' ages by.
         divisionId: teamRow.division_id,
@@ -2361,7 +2392,14 @@ export default function TeamAnalysisPage() {
         players,
       };
     });
-  }, [displayPersistenceSnapshot?.payload, importedPlayerRows, uncheckedPlayerIds, leadPlayerIds]);
+  }, [
+    displayPersistenceSnapshot?.payload,
+    importedPlayerRows,
+    uncheckedPlayerIds,
+    leadPlayerIds,
+    renamedTeams,
+    teamNamesById,
+  ]);
 
   // Use real data from the dashboard hook if available, otherwise empty array
   // Map automated results if persistence is empty
@@ -2374,6 +2412,7 @@ export default function TeamAnalysisPage() {
 
     return activeTeamData.teams.map((t) => ({
       ...t,
+      name: renamedTeams[t.id] ?? teamNamesById.get(t.id) ?? t.name,
       divisionId: t.division_id,
       players: teamPlayers
         .filter((tp) => tp.team_id === t.id)
@@ -2399,7 +2438,15 @@ export default function TeamAnalysisPage() {
           };
         }),
     }));
-  }, [mappedTeams, activeTeamData, importedPlayerRows, uncheckedPlayerIds, leadPlayerIds]);
+  }, [
+    mappedTeams,
+    activeTeamData,
+    importedPlayerRows,
+    uncheckedPlayerIds,
+    leadPlayerIds,
+    renamedTeams,
+    teamNamesById,
+  ]);
 
   const handleEditButtonClick = useCallback(() => {
     if (isEditMode) {
@@ -2697,6 +2744,7 @@ export default function TeamAnalysisPage() {
           <TeamSizeOutcomeList results={displayPersistenceSnapshot?.runMetadata?.results} />
           <TeamPersistencePanel
             teamPersistenceSnapshot={displayPersistenceSnapshot}
+            canSync={canManageTeams && Boolean(stagedReview)}
             onPersistSuccess={stagedReview ? handlePersistSuccess : undefined}
           />
           <PlayUpList
@@ -2714,7 +2762,7 @@ export default function TeamAnalysisPage() {
               <h3 className="text-xl font-bold text-text-primary mb-4">Generated Teams</h3>
               <div className="grid gap-3 sm:grid-cols-2">
                 {visibleTeams.map((generatedTeam) => {
-                  const displayName = renamedTeams[generatedTeam.id] || generatedTeam.name;
+                  const displayName = generatedTeam.name;
                   const isPersisted = generatedTeam.id && isUuid(generatedTeam.id);
                   const isRenaming = renamingTeamId === generatedTeam.id;
                   return (
@@ -2749,7 +2797,7 @@ export default function TeamAnalysisPage() {
                             'Unassigned'}
                         </div>
                       </div>
-                      {canManageTeams && isPersisted && (
+                      {canManageTeams && isPersisted && !stagedReview && (
                         <div className="flex items-center gap-1.5 flex-shrink-0">
                           {isRenaming ? (
                             <>

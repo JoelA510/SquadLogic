@@ -137,6 +137,9 @@ function Invoke-InstalledUi([string]$Label, [string]$Phase, [switch]$FromShortcu
     }
     $reg = @(Get-Registration)
     if ($reg.Count -ne 1 -or $reg[0].DisplayVersion -ne $expected.version) { throw 'The registered Windows version differs from the build.' }
+    $browserPolicy = 'HKLM:/SOFTWARE/Policies/Microsoft/Edge/WebView2/AdditionalBrowserArguments'
+    $policyName = [IO.Path]::GetFileName($application)
+    $ownedPolicy = $null
     try {
         if ($FromShortcut) {
             Start-Process -FilePath $link[0]
@@ -152,7 +155,25 @@ function Invoke-InstalledUi([string]$Label, [string]$Phase, [switch]$FromShortcu
         $launch = [Diagnostics.ProcessStartInfo]::new($shortcut.TargetPath)
         $launch.UseShellExecute = $false
         $launch.WorkingDirectory = Split-Path $application
-        $launch.Environment['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = "--remote-debugging-port=$port --remote-debugging-address=127.0.0.1"
+        $flags = "--remote-debugging-port=$port --remote-debugging-address=127.0.0.1"
+        $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+        if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+            if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+                throw 'Run the workstation acceptance in an unelevated PowerShell.'
+            }
+            # Elevated WebView2 hosts ignore child-environment overrides. Use the documented
+            # per-executable policy only on the disposable hosted runner, for this launch.
+            if (!(Test-Path -LiteralPath $browserPolicy)) {
+                [void](New-Item -Path $browserPolicy -Force)
+            }
+            if ((Get-Item -LiteralPath $browserPolicy).GetValueNames() -contains $policyName) {
+                throw 'The runner already configures browser arguments for SquadLogic.'
+            }
+            [void](New-ItemProperty -LiteralPath $browserPolicy -Name $policyName -PropertyType String -Value $flags)
+            $ownedPolicy = $flags
+        } else {
+            $launch.Environment['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = $flags
+        }
         $launched = [Diagnostics.Process]::Start($launch)
         Wait-Until { @(Get-PilotProcess | Where-Object Id -eq $launched.Id).Count -eq 1 } 'The installed Start target did not launch.'
         & node (Join-Path $PSScriptRoot 'installed-client-smoke.mjs') $port $expected.version $receipt.commit.Substring(0, 8) $Phase $marker $receipt.configuration
@@ -162,6 +183,9 @@ function Invoke-InstalledUi([string]$Label, [string]$Phase, [switch]$FromShortcu
             throw "Installed WebView2 verification failed on $Phase (session $($launched.SessionId), $($children.Count) WebView processes, $($withPort.Count) with the requested port)."
         }
     } finally {
+        if ($ownedPolicy -and (Get-Item -LiteralPath $browserPolicy).GetValue($policyName) -eq $ownedPolicy) {
+            Remove-ItemProperty -LiteralPath $browserPolicy -Name $policyName
+        }
         foreach ($app in @(Get-PilotProcess)) {
             [void]$app.CloseMainWindow()
             if (!$app.WaitForExit(15000)) { throw 'SquadLogic did not exit when its window closed.' }

@@ -15,6 +15,10 @@ fn app_origin(url: &Url) -> bool {
 }
 
 fn workspace_navigation(url: &Url) -> bool {
+    // WebView2 handles the user's mail link with Windows' configured mail app.
+    if url.scheme() == "mailto" {
+        return url.cannot_be_a_base() && !url.path().is_empty();
+    }
     url.username().is_empty()
         && url.password().is_none()
         && (app_origin(url)
@@ -121,6 +125,19 @@ mod tests {
             "about:blank",
         ] {
             assert!(!external_link(&Url::parse(address).unwrap()));
+        }
+    }
+
+    #[test]
+    fn lets_webview2_hand_off_addressed_mail_drafts() {
+        for address in [
+            "mailto:coach@example.test",
+            "mailto:coach@example.test?subject=Practice&body=First%20line%0ASecond",
+        ] {
+            assert!(workspace_navigation(&Url::parse(address).unwrap()));
+        }
+        for address in ["mailto:", "mailto://example.test/address", "tel:12345"] {
+            assert!(!workspace_navigation(&Url::parse(address).unwrap()));
         }
     }
 

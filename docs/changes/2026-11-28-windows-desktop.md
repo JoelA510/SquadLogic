@@ -46,6 +46,10 @@ For the CI-tested package, dispatch **Windows desktop pilot** from main. Supply 
 
 During ordinary use, the native title gives the shell version and commit even while the hosted site updates. The system-browser link opens a separate browser session. To remove the app and its saved sign-in, select **Delete app data** in the uninstaller. An unattended uninstall makes the same selection with `/S /DELETEAPPDATA`. Upgrades preserve the profile. Exports saved outside it remain user files.
 
+Coach email links and **Open in Mail App** open a draft through the Windows default mail handler. The receiving application may ask the user to set up an account.
+
+Run workstation acceptance from an unelevated PowerShell. On GitHub's disposable elevated Windows runner, the harness sets a temporary WebView2 policy for the installed SquadLogic executable and removes it after each inspection. [Microsoft's elevated-host guidance](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/security#for-an-elevated-host-app-use-appropriate-override-flags)
+
 ### Hosted sign-in decision
 
 On Windows 11, the real widget at the bundled origin showed “Unable to connect to website.” In the same installed window, the official site completed verification, accepted the authorized test login and opened the saved QA club. The hosted pilot therefore offers its verified HTTPS workspace immediately on startup. The remote site has no native commands or filesystem capabilities. Credentials and sessions remain on the origin where the user signed in.

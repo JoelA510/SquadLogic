@@ -90,6 +90,43 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     packageInfo.version,
     revision
   );
+  const nativeRoot = path.join(root, 'src-tauri');
+  const identifier = config.identifier ?? base.identifier;
+  const helperTarget = path.resolve(
+    nativeRoot,
+    process.env.CARGO_TARGET_DIR || 'target',
+    'installer-tools',
+    identifier
+  );
+  const helperBuild = execFileSync(
+    'cargo',
+    [
+      'build',
+      '--locked',
+      '--release',
+      '--target-dir',
+      helperTarget,
+      '-p',
+      'squadlogic-profile-cleanup',
+      '--message-format=json-render-diagnostics',
+    ],
+    {
+      cwd: nativeRoot,
+      env: { ...process.env, SQUADLOGIC_PROFILE_IDENTIFIER: identifier },
+      encoding: 'utf8',
+    }
+  );
+  const helper = helperBuild
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line))
+    .find(
+      (message) =>
+        message.reason === 'compiler-artifact' &&
+        message.target.name === 'squadlogic-profile-cleanup' &&
+        message.executable
+    )?.executable;
+  if (!helper) throw new Error('Cargo did not produce the installer profile cleanup executable');
   const cli = require.resolve('@tauri-apps/cli/tauri.js');
   const result = spawnSync(
     process.execPath,
@@ -109,6 +146,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
           !process.argv.includes('--ci-smoke') && !process.argv.includes('--local-qa')
         ),
         SQUADLOGIC_DESKTOP_REVISION: revision,
+        SQUADLOGIC_PROFILE_HELPER: helper,
       },
     }
   );

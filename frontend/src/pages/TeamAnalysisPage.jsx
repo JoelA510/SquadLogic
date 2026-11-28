@@ -2259,7 +2259,7 @@ export default function TeamAnalysisPage() {
     pendingManualSave.current = request;
     const isCurrent = () => pendingManualSave.current === request;
     setManualSaveState('saving');
-    setManualSaveMessage('');
+    setManualSaveMessage('Saving roster changes…');
 
     try {
       const user = authUser || session?.user;
@@ -2738,11 +2738,13 @@ export default function TeamAnalysisPage() {
                     {`${unnamedRosterPlayers} roster ${unnamedRosterPlayers === 1 ? 'entry has' : 'entries have'} no matching player record, so ${unnamedRosterPlayers === 1 ? 'it is' : 'they are'} shown as Unknown Player.`}
                   </p>
                 )}
-                <RosterManager
-                  initialTeams={rosterTeams}
-                  onTeamsChange={handleRosterTeamsChange}
-                  seasonDivisions={divisionsRead ? divisionRows : null}
-                />
+                <div inert={manualSaveState === 'saving'}>
+                  <RosterManager
+                    initialTeams={rosterTeams}
+                    onTeamsChange={handleRosterTeamsChange}
+                    seasonDivisions={divisionsRead ? divisionRows : null}
+                  />
+                </div>
               </>
             )}
           </div>

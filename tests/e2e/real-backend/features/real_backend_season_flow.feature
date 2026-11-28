@@ -15,6 +15,7 @@ Feature: From a registration export to a published practice schedule, on the rea
     And I reload Teams before generating
     And I generate teams from the import and sync them to Supabase
     Then the teams page lists the synced teams after a reload
+    And a failed manual roster save keeps the reviewed player move
     When I rename a synced team using the Teams page
     And I auto-generate the practice schedule and apply it
     Then the master schedule export lists a practice for every synced team

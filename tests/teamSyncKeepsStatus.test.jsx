@@ -17,6 +17,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { buildTeamReviewSnapshot } from '../frontend/src/utils/teamReviewPersistence.js';
 import { mapSchedulerRunToSummary } from '../packages/core/src/utils/teamSummaryMapper.js';
 import { createChainMock } from './helpers/index.js';
 
@@ -71,7 +72,7 @@ vi.mock('../frontend/src/hooks/useFeatures.js', () => ({
 }));
 vi.mock('../frontend/src/lib/supabaseClient.js', () => ({
   supabase: {
-    from: () => createChainMock({ data: [], error: null }),
+    from: (table) => createChainMock({ data: table === 'scheduler_runs' ? null : [], error: null }),
     rpc: async () => ({ data: null, error: null }),
   },
 }));
@@ -79,7 +80,7 @@ vi.mock('../frontend/src/lib/supabaseClient.js', () => ({
 const SYNC_RESULT = vi.hoisted(() => ({
   status: 'success',
   updatedTeams: 2,
-  updatedPlayers: 20,
+  updatedPlayers: 2,
   syncedAt: '2026-10-17T12:00:00Z',
 }));
 
@@ -104,19 +105,28 @@ vi.mock('../frontend/src/components/teaming/DataValidationPanel.jsx', () =>
 
 const { default: TeamAnalysisPage } = await import('../frontend/src/pages/TeamAnalysisPage.jsx');
 
-/** A team run as `scheduler_runs` holds it, through the mapper the page uses. */
-const RUN = {
-  id: 'run-team-1',
-  completed_at: '2026-10-17T11:59:00Z',
-  results: {
+const SNAPSHOT = buildTeamReviewSnapshot({
+  generatedResult: {
     teamsByDivision: {
       'U9 Coed': [
-        { id: 'team-a', name: 'Lions', division_id: 'U9 Coed' },
-        { id: 'team-b', name: 'Bulls', division_id: 'U9 Coed' },
+        { id: 'team-a', name: 'Lions', players: [{ id: crypto.randomUUID(), name: 'Ada One' }] },
+        { id: 'team-b', name: 'Bulls', players: [{ id: crypto.randomUUID(), name: 'Bea Two' }] },
       ],
     },
-    team_players: [],
   },
+  organizationId: IDS.organization,
+  seasonSettingsId: IDS.season,
+  divisionKey: 'U9 Coed',
+  divisionId: crypto.randomUUID(),
+  selectedProgramId: 'U9 Coed',
+  divisionConfig: {},
+  nowIso: '2026-10-17T11:59:00Z',
+});
+/** The accepted draft, through the mapper the page uses after the sync. */
+const RUN = {
+  id: SNAPSHOT.lastRunId,
+  completed_at: SNAPSHOT.runMetadata.completedAt,
+  results: SNAPSHOT.runMetadata.results,
 };
 const SUMMARY = mapSchedulerRunToSummary(RUN);
 
@@ -142,7 +152,7 @@ function dashboard({ teamLoading, summary }) {
   };
 }
 
-const APPLIED = 'Team review applied. 2 teams and 20 players synced to Supabase.';
+const APPLIED = 'Team review applied. 2 teams and 2 players synced to Supabase.';
 
 function renderPage() {
   return render(
@@ -165,7 +175,7 @@ describe('TeamAnalysisPage :: a synced review keeps its success line', () => {
     sessionStorage.setItem(
       `squadlogic:team-review:${IDS.organization}:${IDS.season}`,
       JSON.stringify({
-        snapshot: { lastRunId: RUN.id, manualOverrides: [], runHistory: [] },
+        snapshot: SNAPSHOT,
         summary: SUMMARY,
         createdAt: RUN.completed_at,
         programName: 'U9 Coed',
@@ -181,8 +191,9 @@ describe('TeamAnalysisPage :: a synced review keeps its success line', () => {
     // from the state a sync is pressed in, not from an empty page.
     expect(await screen.findByText('Team Review Pending')).toBeInTheDocument();
 
+    const sync = await screen.findByRole('button', { name: 'Sync to Supabase' });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Sync to Supabase' }));
+      fireEvent.click(sync);
     });
 
     expect(screen.getByText(APPLIED)).toBeInTheDocument();

@@ -51,6 +51,8 @@ import {
 } from '../frontend/src/utils/schedulerRunFilters.js';
 import { summarizeTeamSizeReview } from '../frontend/src/utils/teamSizeReview.js';
 import { summarizePlacementReview } from '../frontend/src/utils/placementReview.js';
+import { buildTeamReviewSnapshot } from '../frontend/src/utils/teamReviewPersistence.js';
+import { readTeamReviewReceipt } from '../frontend/src/utils/teamReviewReceipt.js';
 import { GAME_IMPORT_SQL } from './helpers/gameImportSql.js';
 
 vi.mock('../frontend/src/lib/supabaseClient.js', () => ({ supabase: { from: vi.fn() } }));
@@ -178,8 +180,7 @@ const stage = (n, home, away, division, date, week) =>
   );
 
 /** Applies the file and returns the db and the job: a shell in each division and an outside club. */
-function applied() {
-  const db = world();
+function applied(db = world()) {
   const rows = [
     stage(1, 'Lions', 'Cubs', 'U10 Boys', '2026-09-12', 1),
     stage(2, 'Hawks', 'Owls', 'U12 Girls', '2026-09-12', 1),
@@ -246,6 +247,50 @@ describe('the team run the import writes is in the shape its readers read', () =
     // What the previous run carried beyond the shared set is kept (the review's roster balance, for one).
     expect(run.results.rosterBalanceByDivision['U10 Boys'].summary.totalPlayers).toBe(2);
     expect(run.results.team_players).toHaveLength(2);
+  });
+
+  it('a newer imported shell run does not acknowledge an older roster draft', async () => {
+    const db = world();
+    const prior = db.scheduler_runs[0];
+    const draft = buildTeamReviewSnapshot({
+      generatedResult: {
+        teamsByDivision: { 'U12 Girls': prior.results.teamsByDivision['U12 Girls'] },
+      },
+      divisionKey: 'U12 Girls',
+      divisionId: D2,
+      selectedProgramId: D2,
+      organizationId: ORG,
+      seasonSettingsId: SEASON,
+      userId: ADMIN,
+      divisionConfig: { maxRosterSize: 12 },
+      runId: prior.id,
+      idFactory: env.newId,
+    });
+    Object.assign(prior, {
+      parameters: draft.runMetadata.parameters,
+      metrics: draft.runMetadata.metrics,
+      results: draft.runMetadata.results,
+    });
+    const { result } = applied(db);
+    const shell = latestTeamRun(db);
+    expect(shell.id).toBe(result.ids.team_run_ids[0]);
+    expect(shell.id).not.toBe(prior.id);
+    const client = {
+      from: () => {
+        let rows = [shell, prior];
+        const query = {
+          select: () => query,
+          eq: (key, value) => {
+            rows = rows.filter((row) => row[key] === value);
+            return query;
+          },
+          or: () => query,
+          maybeSingle: () => Promise.resolve({ data: rows[0] ?? null, error: null }),
+        };
+        return query;
+      },
+    };
+    expect(await readTeamReviewReceipt(client, draft, ORG, SEASON)).toBe('saved');
   });
 
   it('mapSchedulerRunToSummary lists the carried teams and the shells, under their divisions', () => {
@@ -448,7 +493,8 @@ describe('the readers of a team run are enumerated, so a new one is classified',
 
   it('names every reader of the keys, and each is covered above or is a writer', () => {
     // Covered above: the mapper (and so useTeamSummary, useDashboardData and the pages), the review's re-run, the
-    // placement and size reviews. Writers (they build a run, they do not read the latest): teamReviewPersistence,
+    // placement and size reviews, and the restored draft's receipt reader which selects its exact run.
+    // Writers (they build a run, they do not read the latest): teamReviewPersistence,
     // teamRunResults, the team analysis page. The rest read a run the page already holds, by key, as the mapper does.
     expect(readers).toMatchInlineSnapshot(`
       [
@@ -458,6 +504,7 @@ describe('the readers of a team run are enumerated, so a new one is classified',
         "frontend/src/utils/placementReview.js",
         "frontend/src/utils/schedulerRunFilters.js",
         "frontend/src/utils/teamReviewPersistence.js",
+        "frontend/src/utils/teamReviewReceipt.js",
         "frontend/src/utils/teamSizeReview.js",
       ]
     `);

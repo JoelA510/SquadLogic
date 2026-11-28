@@ -17,6 +17,7 @@ $roamingProfile = Join-Path $env:APPDATA 'tech.secureyour.squadlogic'
 $programs = [Environment]::GetFolderPath('Programs')
 $shortcuts = @((Join-Path $programs 'SquadLogic.lnk'), (Join-Path $programs 'SquadLogic/SquadLogic.lnk'))
 $desktopShortcut = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'SquadLogic.lnk'
+$ownedInstallers = @{}
 $uninstallKeys = @(
     'HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/*',
     'HKCU:/Software/WOW6432Node/Microsoft/Windows/CurrentVersion/Uninstall/*'
@@ -95,6 +96,7 @@ function Install-Pilot([string]$Label) {
         (Get-FileHash -LiteralPath $retained -Algorithm SHA256).Hash -ne $installed.sha256) {
         throw 'The installed executable differs from the retained pilot payload.'
     }
+    $ownedInstallers[$installed.sha256] = (Get-FileHash -LiteralPath $uninstaller -Algorithm SHA256).Hash
 }
 
 function Get-Toolchain {
@@ -123,7 +125,7 @@ function Get-Toolchain {
     } finally { Pop-Location }
 }
 
-function Invoke-InstalledUi([string]$Label, [string]$Phase) {
+function Invoke-InstalledUi([string]$Label, [string]$Phase, [switch]$FromShortcut) {
     $expected = $receipt.$Label.squadlogic
     $link = @($shortcuts | Where-Object { Test-Path -LiteralPath $_ })
     if ($link.Count -ne 1) { throw 'Expected one per-user SquadLogic Start shortcut.' }
@@ -135,18 +137,31 @@ function Invoke-InstalledUi([string]$Label, [string]$Phase) {
     }
     $reg = @(Get-Registration)
     if ($reg.Count -ne 1 -or $reg[0].DisplayVersion -ne $expected.version) { throw 'The registered Windows version differs from the build.' }
-    $portProbe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
-    $portProbe.Start()
-    try { $port = $portProbe.LocalEndpoint.Port } finally { $portProbe.Stop() }
-    $previousArgs = $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
     try {
-        $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$port --remote-debugging-address=127.0.0.1"
-        Start-Process -FilePath $link[0]
-        Wait-Until { @(Get-PilotProcess).Count -eq 1 } 'Start did not open the installed process.'
+        if ($FromShortcut) {
+            Start-Process -FilePath $link[0]
+            $title = "SquadLogic Desktop $($expected.version) ($($receipt.commit.Substring(0, 8)))"
+            Wait-Until { @(Get-PilotProcess | Where-Object { $_.MainWindowTitle -eq $title }).Count -eq 1 } 'Start did not open the installed window with the expected build title.'
+            return
+        }
+        $portProbe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+        $portProbe.Start()
+        try { $port = $portProbe.LocalEndpoint.Port } finally { $portProbe.Stop() }
+        # Shell activation of a shortcut can run under Explorer's environment. Launch its
+        # verified target with an explicit child environment for WebView automation.
+        $launch = [Diagnostics.ProcessStartInfo]::new($shortcut.TargetPath)
+        $launch.UseShellExecute = $false
+        $launch.WorkingDirectory = Split-Path $application
+        $launch.Environment['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = "--remote-debugging-port=$port --remote-debugging-address=127.0.0.1"
+        $launched = [Diagnostics.Process]::Start($launch)
+        Wait-Until { @(Get-PilotProcess | Where-Object Id -eq $launched.Id).Count -eq 1 } 'The installed Start target did not launch.'
         & node (Join-Path $PSScriptRoot 'installed-client-smoke.mjs') $port $expected.version $receipt.commit.Substring(0, 8) $Phase $marker $receipt.configuration
-        if ($LASTEXITCODE -ne 0) { throw "Installed WebView2 verification failed on $Phase." }
+        if ($LASTEXITCODE -ne 0) {
+            $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($launched.Id) AND Name='msedgewebview2.exe'")
+            $withPort = @($children | Where-Object { $_.CommandLine -like "*--remote-debugging-port=$port*" })
+            throw "Installed WebView2 verification failed on $Phase (session $($launched.SessionId), $($children.Count) WebView processes, $($withPort.Count) with the requested port)."
+        }
     } finally {
-        $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $previousArgs
         foreach ($app in @(Get-PilotProcess)) {
             [void]$app.CloseMainWindow()
             if (!$app.WaitForExit(15000)) { throw 'SquadLogic did not exit when its window closed.' }
@@ -178,6 +193,8 @@ if (@($reserved | Where-Object { Test-Path -LiteralPath $_ }).Count -or @(Get-Re
     throw 'This Windows account already has a SquadLogic installation or profile. Use a clean test account.'
 }
 Push-Location $root
+$userFiles = $null
+$exports = @{}
 try {
     if ($TestOnly) {
         $receipt = Get-Content -LiteralPath $receiptFile -Raw | ConvertFrom-Json
@@ -211,7 +228,6 @@ try {
     $marker = [guid]::NewGuid().ToString()
     $userFiles = Join-Path ([IO.Path]::GetTempPath()) "squadlogic-user-exports-$marker"
     [void](New-Item -ItemType Directory -Path $userFiles)
-    $exports = @{}
     foreach ($team in @('Amber','Green')) {
         $file = Join-Path $userFiles "$team.csv"
         [IO.File]::WriteAllText($file, "Team,Season`n$team,$marker")
@@ -231,6 +247,7 @@ try {
     Remove-Pilot -DeleteAppData
     Install-Pilot 'candidate'
     Invoke-InstalledUi 'candidate' 'clean'
+    Invoke-InstalledUi 'candidate' 'clean' -FromShortcut
     Remove-Pilot -DeleteAppData
     foreach ($file in $exports.Keys) {
         if ((Get-FileHash -LiteralPath $file).Hash -ne $exports[$file]) { throw 'A user-owned export changed.' }
@@ -247,4 +264,32 @@ try {
     # Only the two synthetic files created by this smoke are removed after verifying their hashes.
     foreach ($file in $exports.Keys) { Remove-Item -LiteralPath $file }
     Remove-Item -LiteralPath $userFiles
+} catch {
+    # The preflight required an empty account. Only undo an installation whose payload and
+    # uninstaller we both verified in this invocation. Keep changed evidence for inspection.
+    try {
+        if ((Test-Path -LiteralPath $application) -and (Test-Path -LiteralPath $uninstaller)) {
+            $appHash = (Get-FileHash -LiteralPath $application -Algorithm SHA256).Hash
+            if ($ownedInstallers[$appHash] -eq (Get-FileHash -LiteralPath $uninstaller -Algorithm SHA256).Hash) {
+                Remove-Pilot -DeleteAppData
+            } else {
+                Write-Warning "Inspect the unverified test installation at $application before retrying."
+            }
+        }
+        foreach ($file in $exports.Keys) {
+            if ((Test-Path -LiteralPath $file) -and (Get-FileHash -LiteralPath $file).Hash -eq $exports[$file]) {
+                Remove-Item -LiteralPath $file
+            }
+        }
+        if ($userFiles -and (Test-Path -LiteralPath $userFiles)) {
+            if (@(Get-ChildItem -Force -LiteralPath $userFiles).Count) {
+                Write-Warning "Changed synthetic export evidence is in $userFiles."
+            } else {
+                Remove-Item -LiteralPath $userFiles
+            }
+        }
+    } catch {
+        Write-Warning "Test cleanup needs attention at $application or $userFiles. $($_.Exception.Message)"
+    }
+    throw
 } finally { Pop-Location }

@@ -16,11 +16,15 @@ const endpoint = `http://127.0.0.1:${port}`;
 const webOrigin = 'https://tauri.localhost';
 const deadline = Date.now() + 60_000;
 let ready = false;
+let endpointResponded = false;
+let pageCount = 0;
 while (Date.now() < deadline && !ready) {
   try {
     const response = await fetch(`${endpoint}/json/list`, { signal: AbortSignal.timeout(1500) });
     if (response.ok) {
+      endpointResponded = true;
       const targets = await response.json();
+      pageCount = targets.filter((target) => target.type === 'page').length;
       ready = targets.some(
         (target) => target.type === 'page' && new URL(target.url).origin === webOrigin
       );
@@ -31,7 +35,10 @@ while (Date.now() < deadline && !ready) {
   }
   if (!ready) await delay(300);
 }
-assert.ok(ready, 'The installed client did not open its bundled HTTPS WebView2 page.');
+assert.ok(
+  ready,
+  `The bundled WebView2 page did not open (endpoint responded: ${endpointResponded}, pages: ${pageCount}).`
+);
 
 const browser = await chromium.connectOverCDP(endpoint, { timeout: 15_000 });
 try {

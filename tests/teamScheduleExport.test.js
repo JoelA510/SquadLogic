@@ -479,7 +479,7 @@ describe('the calendar download', () => {
         expect(wallOf(vevent.DTEND.value)).toEqual([row[H.DATE], row[H.END]]);
         expect(vevent.SUMMARY.value).toBe(
           row[H.EVENT_TYPE] === 'Game'
-            ? 'Game: Team A'
+            ? `Game: Team A vs ${row[H.OPPONENT]}`
             : row[H.STATUS] === 'Moved'
               ? 'Practice (moved) - Team A'
               : 'Practice - Team A'

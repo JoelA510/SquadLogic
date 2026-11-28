@@ -13,12 +13,25 @@ Feature: Schedule exports
     And Team A has an upcoming game and a weekly practice
     When I go to "/team/t1"
     And I download "Calendar (.ics)" from the team page
-    Then the calendar "Team_A_Schedule.ics" holds the game and 4 practices of "Team A"
+    Then the calendar "Team_A_Schedule.ics" holds the game against "Team B" and 4 practices of "Team A"
     When I download "CSV" from the team page
     Then the CSV "Team_A_Schedule.csv" lists the game against "Team B" and 4 practices
     And the CSV has no contact column
     When I download "Excel (.xlsx)" from the team page
     Then the workbook "Team_A_Schedule.xlsx" holds the CSV's rows
+
+  Scenario: Team downloads preserve imported and undated games without inventing a kickoff
+    Given I am logged into SquadLogic as an "admin"
+    And Team A has an upcoming game and a weekly practice
+    And Team A is short of 2 practices and its game against "Team B" could not be placed
+    And Team A has a home game imported with a date and no kickoff
+    When I go to "/team/t1"
+    And I download "CSV" from the team page
+    Then the team CSV "Team_A_Schedule.csv" includes both unplaced games against "Team B"
+    When I download "Excel (.xlsx)" from the team page
+    Then the workbook "Team_A_Schedule.xlsx" holds the CSV's rows
+    When I download "Calendar (.ics)" from the team page
+    Then the calendar "Team_A_Schedule.ics" places only the dated unplaced game
 
   Scenario: An admin downloads the master schedule as XLSX
     Given I am logged into SquadLogic as an "admin"

@@ -11,6 +11,21 @@
       "dependabot/**": false
     }
   },
+  "redirects": [
+    {
+      "source": "/functions/v1/calendar-feed",
+      "has": [
+        { "type": "host", "value": { "eq": "squadlogic.secureyour.tech" } },
+        {
+          "type": "query",
+          "key": "token",
+          "value": "(?<feedToken>[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12})"
+        }
+      ],
+      "destination": "https://mmwupqsjkikqzvmdvuzm.supabase.co/functions/v1/calendar-feed?token=:feedToken",
+      "statusCode": 303
+    }
+  ],
   "rewrites": [
     {
       "source": "/(.*)",

@@ -119,13 +119,13 @@ Then("the workbook {string} holds the CSV's rows", async ({ page: _page }, name:
 });
 
 Then(
-  'the calendar {string} holds the game and {int} practices of {string}',
-  async ({ page: _page }, name: string, practices: number, team: string) => {
+  'the calendar {string} holds the game against {string} and {int} practices of {string}',
+  async ({ page: _page }, name: string, opponent: string, practices: number, team: string) => {
     const { calendar, events } = parseIcs(fileNamed(name).toString('utf8'));
     expect(calendar['X-WR-CALNAME']).toBe(`${team} Schedule`);
     expect(calendar['X-WR-TIMEZONE']).toBe('America/Los_Angeles');
     const summaries = events.map((e) => e.SUMMARY.value);
-    expect(summaries.filter((s) => s === `Game: ${team}`)).toHaveLength(1);
+    expect(summaries.filter((s) => s === `Game: ${team} vs ${opponent}`)).toHaveLength(1);
     expect(summaries.filter((s) => s === `Practice - ${team}`)).toHaveLength(practices);
     // Every event has its time: the description counts nothing as unconfirmed.
     expect(String(calendar['X-WR-CALDESC'] ?? '')).not.toMatch(/no confirmed time/);
@@ -183,6 +183,78 @@ Given(
       },
       { orgId: MOCK_ORG_ID, seasonId: MOCK_SEASON_ID, missing }
     );
+  }
+);
+
+Given('Team A has a home game imported with a date and no kickoff', async ({ page }) => {
+  await page.evaluate(
+    ({ orgId, seasonId }) => {
+      const db = JSON.parse(sessionStorage.getItem('__MOCK_DB__') || '{}');
+      db.schedule_tbd.push({
+        id: 'tbd-e2e-import',
+        organization_id: localStorage.getItem('squadlogic_active_org') || orgId,
+        season_settings_id: seasonId,
+        kind: 'game',
+        division_id: 'u8-div-id',
+        home_team_id: 't1',
+        away_team_id: 't2',
+        game_date: '2026-12-12',
+        reason: 'imported-without-time',
+      });
+      window.__saveMockDB__(db);
+    },
+    { orgId: MOCK_ORG_ID, seasonId: MOCK_SEASON_ID }
+  );
+});
+
+Then(
+  'the team CSV {string} includes both unplaced games against {string}',
+  async ({ page: _page }, name: string, opponent: string) => {
+    lastCsvRows = parseCsv(fileNamed(name).toString('utf8'));
+    const games = lastCsvRows
+      .slice(1)
+      .map((cells) =>
+        Object.fromEntries(TEAM_SCHEDULE_COLUMNS.map((column, i) => [column, cells[i]]))
+      )
+      .filter((r) => r[H.EVENT_TYPE] === 'Game');
+    expect(games).toHaveLength(3);
+    expect(games).toContainEqual(
+      expect.objectContaining({
+        Opponent: opponent,
+        [H.HOME_AWAY]: 'Home',
+        Date: '2026-12-12',
+        Start: '',
+        End: '',
+        Status: 'TIME TBD',
+        'Reason Code': 'imported-without-time',
+      })
+    );
+    expect(games).toContainEqual(
+      expect.objectContaining({
+        Opponent: opponent,
+        [H.HOME_AWAY]: 'Away',
+        Date: '',
+        Start: '',
+        End: '',
+        Status: 'Date and time TBD',
+        'Reason Code': 'coach-scheduling-conflict',
+      })
+    );
+  }
+);
+
+Then(
+  'the calendar {string} places only the dated unplaced game',
+  async ({ page: _page }, name: string) => {
+    const { calendar, events } = parseIcs(fileNamed(name).toString('utf8'));
+    expect(calendar['X-WR-CALDESC']).toContain('2 of 7 events have no confirmed time');
+    expect(calendar['X-WR-CALDESC']).toContain('except 1 with no known day');
+    const tentative = events.filter((e) => e.STATUS?.value === 'TENTATIVE');
+    expect(tentative).toHaveLength(1);
+    expect(tentative[0]).toMatchObject({
+      DTSTART: { params: { VALUE: 'DATE' }, value: '20261212' },
+      SUMMARY: { value: 'TIME TBD - Game: Team A vs Team B' },
+    });
   }
 );
 

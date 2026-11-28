@@ -28,6 +28,7 @@ import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import {
   buildFeedEvents,
+  UNPLACEABLE_CAUSES,
   dateRangeBounds,
   foldIcsLine,
   renderIcsCalendar,
@@ -35,9 +36,14 @@ import {
   summariseUnplaceable,
   sanitizeIcsValue,
 } from '../supabase/functions/_shared/calendar/icsFeed.ts';
+import {
+  describeScheduleTbdReason,
+  SCHEDULE_TBD_STORED_GAME_REASONS,
+} from '../packages/core/src/scheduleTbd.js';
 import { composeTeamFeed } from '../supabase/functions/_shared/calendar/teamFeed.ts';
 import {
   CURRENT_RUNS,
+  CALENDAR_GAMES,
   exerciseOf,
   fakeClient,
   feedProblems,
@@ -887,6 +893,96 @@ describe('calendar feed reads the saved schedule (F11-3 C2, E2)', () => {
     return { ...result, client, logged };
   };
   const gameUids = (events) => events.map((event) => event.uid).sort();
+
+  it('names only this season’s opponents and counts both kinds of unplaced game', async () => {
+    const { ics, client } = await compose({ ...GAMES_SEED, ...CALENDAR_GAMES });
+    const text = ics.replace(/\r\n /g, '');
+    expect(text).toContain('SUMMARY:Game: Test Tigers vs Example Owls');
+    expect(text).toContain('DESCRIPTION:Home game against Example Owls');
+    expect(text).toContain('DESCRIPTION:Away game against Example Visitors');
+    expect(text).toContain('SUMMARY:TIME TBD - Game: Test Tigers vs Example Visitors');
+    expect(text).toContain('DTSTART;VALUE=DATE:20261212');
+    expect(text).toContain('the imported file gave it no time or no field');
+    expect(text).toContain('2 of 4 events have no confirmed time');
+    expect(text).not.toContain('UID:shortage-undated');
+    const names = client.calls.find((c) => c.table === 'teams');
+    expect(names.in).toEqual([['id', ['team-t2', 'team-t3']]]);
+    expect(names.eq).toEqual([
+      ['organization_id', 'org-o1'],
+      ['divisions.organization_id', 'org-o1'],
+      ['divisions.season_settings_id', 'season-1'],
+    ]);
+    expect(names.select).toContain('divisions!inner');
+    expect(client.calls.find((c) => c.table === 'game_assignments').select).toContain(
+      'home_team_id, away_team_id'
+    );
+  });
+
+  it('retains games when an opponent disappears and says when unplaced games could not be read', async () => {
+    const { ics, readFailures } = await compose(
+      {
+        ...GAMES_SEED,
+        ...CALENDAR_GAMES,
+        opponents: [
+          { ...CALENDAR_GAMES.opponents[0], organization_id: 'org-o2', name: 'Unrelated team' },
+          {
+            ...CALENDAR_GAMES.opponents[1],
+            divisions: { organization_id: 'org-o1', season_settings_id: 'season-0' },
+            name: 'Earlier season',
+          },
+        ],
+      },
+      { fail: ['schedule_tbd'] }
+    );
+    expect(readFailures).toEqual(['unplaced games']);
+    expect(ics).toContain('SUMMARY:Game: Test Tigers\r\n');
+    expect(ics).not.toContain('undefined');
+    expect(ics).not.toContain('Unrelated team');
+    expect(ics).not.toContain('Earlier season');
+  });
+
+  it('uses the same reason as the master export for every stored game shortage', () => {
+    for (const reason of SCHEDULE_TBD_STORED_GAME_REASONS) {
+      expect(UNPLACEABLE_CAUSES[reason], reason).toBe(describeScheduleTbdReason('game', reason));
+    }
+  });
+
+  it('keeps the tail after a shortage page and a second batch of opponent labels', async () => {
+    const opponents = Array.from({ length: 101 }, (_, i) => ({
+      ...CALENDAR_GAMES.opponents[0],
+      id: `opponent-${i}`,
+      name: `Example Team ${i}`,
+    }));
+    const shortages = Array.from({ length: 501 }, (_, i) => ({
+      ...CALENDAR_GAMES.shortages[0],
+      id: `row-${String(i).padStart(3, '0')}`,
+      away_team_id: opponents[i % opponents.length].id,
+      game_date: '2026-12-12',
+    }));
+    const { events, client } = await compose({ ...GAMES_SEED, games: [], shortages, opponents });
+    expect(events).toHaveLength(501);
+    for (const i of [100, 500]) {
+      expect(events.find((event) => event.uid === `shortage-${shortages[i].id}`)).toMatchObject({
+        title: `Game: Test Tigers vs ${opponents[i % opponents.length].name}`,
+      });
+    }
+    expect(client.calls.filter((c) => c.table === 'schedule_tbd')).toMatchObject([
+      { range: [0, 499], order: 'id' },
+      { range: [500, 999], order: 'id' },
+    ]);
+  });
+
+  it('keeps available game dates if opponent names cannot be read and says which information is incomplete', async () => {
+    const { ics, readFailures } = await compose(
+      { ...GAMES_SEED, ...CALENDAR_GAMES },
+      { fail: ['teams'] }
+    );
+    expect(readFailures).toEqual(['opponent names']);
+    const unfolded = ics.replace(/\r\n /g, '');
+    expect(unfolded).toContain('opponent names could not be read for some games');
+    expect(unfolded).toContain('DTSTART;VALUE=DATE:20261212');
+    expect(unfolded).toContain('SUMMARY:Game: Test Tigers\r\n');
+  });
 
   it('the seed reaches every case: an older run, another team, another organization, a long game', () => {
     expect(savedGameIdsOf(GAMES_SEED).sort()).toEqual(['game-away-long', 'game-home']);

@@ -123,6 +123,10 @@ const REGISTRY = {
     class: 'by-id',
     why: 'resolves the organizations of the team ids a payload names',
   },
+  'supabase/functions/_shared/calendar/teamGames.ts': {
+    class: 'include',
+    why: 'a named opponent is a side of this team�s scheduled or unplaced game, including outside clubs in its season',
+  },
   'supabase/functions/_shared/engines/practice-division-settings.ts': {
     class: 'by-id',
     why: "the settings of the teams a run was handed, looked up by id; the run's teams come from the client lists above",

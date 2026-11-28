@@ -71,3 +71,26 @@ describe('vercel.json automatic deployments', () => {
     expect(deploys(branch)).toBe(false);
   });
 });
+
+// Existing calendar apps already refresh this path against the league website.
+describe('the hosted calendar subscription redirect', () => {
+  it('moves only the official legacy feed to its fixed Edge Function with the issued token', () => {
+    const legacy = '/functions/v1/calendar-feed';
+    const redirects = (vercel.redirects ?? []).filter((rule) => rule.source === legacy);
+    expect(redirects).toHaveLength(1);
+    const [rule] = redirects;
+    expect(rule.statusCode).toBe(303);
+    expect(rule.has).toHaveLength(2);
+    expect(rule.has).toContainEqual({ type: 'host', value: { eq: 'squadlogic.secureyour.tech' } });
+    const token = '00000000-0000-4000-8000-000000000001';
+    const capture = rule.has.find(
+      (condition) => condition.type === 'query' && condition.key === 'token'
+    );
+    const match = new RegExp(`^(?:${capture.value})$`).exec(token);
+    expect(match?.groups?.feedToken).toBe(token);
+    const destination = new URL(rule.destination.replace(':feedToken', match.groups.feedToken));
+    expect(destination.origin).toBe('https://mmwupqsjkikqzvmdvuzm.supabase.co');
+    expect(destination.pathname).toBe(legacy);
+    expect([...destination.searchParams]).toEqual([['token', token]]);
+  });
+});

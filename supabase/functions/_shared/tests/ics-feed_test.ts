@@ -26,6 +26,7 @@ import { composeTeamFeed, PRACTICE_EXCEPTIONS_READ_CAP } from '../calendar/teamF
 import { GAME_END_CASES, GAME_END_TIMEZONE } from './game-end-cases.ts';
 import {
   CURRENT_RUNS,
+  CALENDAR_GAMES,
   exerciseOf,
   expectedFeed,
   fakeClient,
@@ -468,6 +469,17 @@ Deno.test(
     assert(!unfolded.includes('DTEND:20261010T170000Z'), "the slot's end was used");
   }
 );
+
+Deno.test('team subscription carries home, away and imported all-day matchups', async () => {
+  const { ics } = await seededFeed({ ...GAMES_SEED, ...CALENDAR_GAMES });
+  const text = ics.replace(/\r\n /g, '');
+  assertStringIncludes(text, 'DESCRIPTION:Home game against Example Owls');
+  assertStringIncludes(text, 'DESCRIPTION:Away game against Example Visitors');
+  assertStringIncludes(text, 'SUMMARY:TIME TBD - Game: Test Tigers vs Example Visitors');
+  assertStringIncludes(text, 'DTSTART;VALUE=DATE:20261212');
+  assertStringIncludes(text, '2 of 4 events have no confirmed time');
+  assert(!text.includes('UID:shortage-undated'));
+});
 
 Deno.test('saved schedule - a failed read is said and logged, never swallowed', async () => {
   for (const table of ['current_game_runs', 'game_assignments']) {

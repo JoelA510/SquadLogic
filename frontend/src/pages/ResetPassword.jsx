@@ -38,7 +38,7 @@ export default function ResetPassword() {
     if (resetError) {
       setError(resetError.message);
     } else {
-      setMessage('Password updated successfully! Redirecting to login...');
+      setMessage('Password updated. Returning to SquadLogic...');
       setTimeout(() => navigate('/'), 3000);
     }
     setLoading(false);
@@ -208,7 +208,7 @@ export default function ResetPassword() {
               textDecoration: 'underline',
             }}
           >
-            Back to Login
+            {session ? 'Back to SquadLogic' : 'Back to sign in'}
           </button>
         </div>
       </div>

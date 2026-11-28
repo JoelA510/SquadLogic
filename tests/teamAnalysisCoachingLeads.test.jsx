@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import Papa from 'papaparse';
 import { canonicalImportKey } from '../frontend/src/utils/importAllowlist.js';
 import { isCoachingLeadAnswer } from '../packages/core/src/coachingLeads.js';
+import * as scheduleReports from '../frontend/src/utils/scheduleReportsRead.js';
 
 const IDS = vi.hoisted(() => ({
   organization: '5d1c2b3a-4e5f-4a6b-8c7d-9e0f1a2b3c01',
@@ -479,6 +480,52 @@ describe('TeamAnalysisPage :: coaching leads', () => {
       render(<RosterManager initialTeams={rosterEditor.teams} onTeamsChange={() => {}} />);
       return screen.getByTestId(`player-card-${durableId(n)}`);
     };
+
+    it('keeps a review discarded while its manual roster save is reading team names', async () => {
+      seedImport(12, [1]);
+      await openEditor();
+      const pending = Promise.withResolvers();
+      const read = vi
+        .spyOn(scheduleReports, 'readSeasonTeamDirectory')
+        .mockReturnValueOnce(pending.promise);
+      try {
+        fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+        await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+        fireEvent.click(screen.getByRole('button', { name: 'Discard Review' }));
+        expect(screen.getByText('Team review discarded.')).toBeVisible();
+        await act(async () => pending.resolve({ ok: true, teams: [] }));
+        expect(screen.queryByText('Team Review Pending')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Discard Review' })).not.toBeInTheDocument();
+        expect(
+          sessionStorage.getItem(`squadlogic:team-review:${IDS.organization}:${IDS.season}`)
+        ).toBeNull();
+      } finally {
+        read.mockRestore();
+      }
+    });
+
+    it('pauses moves during a save and restores the same editor after a refused lookup', async () => {
+      seedImport(12, [1]);
+      await openEditor();
+      const editor = screen.getByTestId('stub-roster-manager');
+      const pending = Promise.withResolvers();
+      const read = vi
+        .spyOn(scheduleReports, 'readSeasonTeamDirectory')
+        .mockReturnValueOnce(pending.promise);
+      try {
+        fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+        await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+        expect(editor.closest('[inert]')).not.toBeNull();
+        expect(screen.getByText('Saving roster changes…')).toBeVisible();
+        expect(screen.getByRole('button', { name: 'Discard Review' })).toBeEnabled();
+        await act(async () => pending.resolve({ ok: false, message: 'Directory unavailable' }));
+        expect(screen.getByRole('button', { name: 'Save Changes' })).toBeEnabled();
+        expect(screen.getByTestId('stub-roster-manager')).toBe(editor);
+        expect(editor.closest('[inert]')).toBeNull();
+      } finally {
+        read.mockRestore();
+      }
+    });
 
     it("with Skill Tier on shows the record's tier over the file's, and the file's when the record has none", async () => {
       state.storedFlags = { skill_tier: true };

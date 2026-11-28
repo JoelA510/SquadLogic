@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Ticket,
   Copy,
@@ -46,6 +46,14 @@ export default function InvitesSettings() {
   const [createError, setCreateError] = useState(null);
   const [justCreated, setJustCreated] = useState(null);
   const [copiedKey, setCopiedKey] = useState(null);
+  const [manualCopy, setManualCopy] = useState(null);
+  const manualField = useRef(null);
+  useLayoutEffect(() => {
+    if (manualCopy?.orgId === orgId) {
+      manualField.current?.focus();
+      manualField.current?.select();
+    }
+  }, [manualCopy, orgId]);
 
   const loadInvites = useCallback(async () => {
     if (!orgId) return;
@@ -68,12 +76,14 @@ export default function InvitesSettings() {
   }, [orgId]);
 
   useEffect(() => {
+    setManualCopy(null);
     loadInvites();
   }, [loadInvites]);
 
   const handleCreate = async (e) => {
     e.preventDefault();
     if (!orgId) return;
+    setManualCopy(null);
     setCreating(true);
     setCreateError(null);
     try {
@@ -105,6 +115,7 @@ export default function InvitesSettings() {
     if (!orgId || revokingId) return;
     setFetchError(null);
     setRevokingId(id);
+    setManualCopy(null);
     try {
       const { error } = await supabase.rpc('revoke_org_invite', {
         p_organization_id: orgId,
@@ -120,13 +131,15 @@ export default function InvitesSettings() {
     }
   };
 
-  const copy = async (key, text) => {
+  const copy = async (key, text, label = 'Invite link') => {
+    setManualCopy(null);
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
       setTimeout(() => setCopiedKey((k) => (k === key ? null : k)), 1500);
     } catch {
-      /* clipboard blocked */
+      setCopiedKey(null);
+      setManualCopy({ orgId, label, text });
     }
   };
 
@@ -233,7 +246,7 @@ export default function InvitesSettings() {
               <CopyRow
                 label="Code"
                 value={justCreated.code}
-                onCopy={() => copy('new-code', justCreated.code)}
+                onCopy={() => copy('new-code', justCreated.code, 'Invite code')}
                 copied={copiedKey === 'new-code'}
                 mono
               />
@@ -253,6 +266,23 @@ export default function InvitesSettings() {
           </div>
         )}
       </form>
+
+      {manualCopy && manualCopy.orgId === orgId && (
+        <div className="space-y-1">
+          <label htmlFor="invite-manual-copy">{manualCopy.label} to copy manually</label>
+          <input
+            id="invite-manual-copy"
+            ref={manualField}
+            className="w-full glass-input"
+            readOnly
+            value={manualCopy.text}
+            aria-describedby="invite-manual-instructions"
+          />
+          <p id="invite-manual-instructions" role="status" className="text-sm text-text-secondary">
+            Clipboard unavailable. Copy the selected text to share the invitation.
+          </p>
+        </div>
+      )}
 
       {/* List */}
       {fetchError && (

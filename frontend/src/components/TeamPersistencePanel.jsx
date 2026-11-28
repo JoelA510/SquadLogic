@@ -22,13 +22,14 @@ const SYNC_TIMEOUT_MESSAGE =
 
 export default function TeamPersistencePanel({
   teamPersistenceSnapshot,
+  canSync = false,
   onPersistSuccess = undefined,
 }) {
   const { session } = useAuth();
 
   const [persistenceActionState, setPersistenceActionState] = useState('idle');
   const [persistenceActionMessage, setPersistenceActionMessage] = useState('');
-  const [lastSyncedAt, setLastSyncedAt] = useState(teamPersistenceSnapshot?.lastSyncedAt);
+  const [completedSync, setCompletedSync] = useState(null);
   const [persistenceOverrides, setPersistenceOverrides] = useState(
     teamPersistenceSnapshot?.manualOverrides ?? []
   );
@@ -117,7 +118,11 @@ export default function TeamPersistencePanel({
   const handlePersist = async () => {
     // After a timeout the first sync may have saved: no second one until a reload shows what
     // the first did (the message says so, and the button is off).
-    if (persistenceActionState === 'submitting' || persistenceActionState === 'unknown') {
+    if (
+      !canSync ||
+      persistenceActionState === 'submitting' ||
+      persistenceActionState === 'unknown'
+    ) {
       return;
     }
 
@@ -166,7 +171,7 @@ export default function TeamPersistencePanel({
         return;
       }
 
-      setLastSyncedAt(result.syncedAt);
+      setCompletedSync({ runId: teamPersistenceSnapshot.lastRunId, syncedAt: result.syncedAt });
       setPersistenceActionState('ready');
       setPersistenceActionMessage(
         `Supabase upsert completed for ${result.updatedTeams} teams and ${result.updatedPlayers} players at ${formatDateTime(result.syncedAt)}.`
@@ -204,6 +209,10 @@ export default function TeamPersistencePanel({
   if (persistenceActionState === 'blocked') panelStatus = 'blocked';
   if (persistenceActionState === 'error') panelStatus = 'error';
   if (persistenceActionState === 'unknown') panelStatus = 'unknown';
+  const lastSyncedAt =
+    completedSync && completedSync.runId === teamPersistenceSnapshot.lastRunId
+      ? completedSync.syncedAt
+      : teamPersistenceSnapshot.lastSyncedAt;
 
   return (
     <PersistencePanel
@@ -213,9 +222,12 @@ export default function TeamPersistencePanel({
         { label: 'Synced', value: lastSyncedAt ? formatDateTime(lastSyncedAt) : 'Never' },
         { label: 'Prepared', value: `${teamPersistenceSnapshot.preparedTeamRows || 0} teams` },
       ]}
-      onSync={handlePersist}
+      onSync={canSync ? handlePersist : undefined}
       status={/** @type {'idle'|'syncing'|'success'|'blocked'|'error'|'unknown'} */ (panelStatus)}
-      message={persistenceActionMessage}
+      message={
+        persistenceActionMessage ||
+        (!canSync && teamPersistenceSnapshot.lastRunId ? 'Saved team run' : undefined)
+      }
     >
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <PersistenceOverridesList
@@ -262,4 +274,5 @@ TeamPersistencePanel.propTypes = {
     ),
   }).isRequired,
   onPersistSuccess: PropTypes.func,
+  canSync: PropTypes.bool,
 };

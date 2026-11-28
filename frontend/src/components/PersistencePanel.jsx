@@ -31,7 +31,7 @@ export default function PersistencePanel({
   title = 'Supabase Persistence',
   status,
   lastSync = undefined,
-  onSync,
+  onSync = undefined,
   stats = undefined,
   message = undefined,
   children = undefined,
@@ -75,15 +75,17 @@ export default function PersistencePanel({
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <button
-            onClick={onSync}
-            disabled={status === 'syncing' || status === 'unknown'}
-            className="glass-button relative z-20"
-          >
-            {status === 'syncing' ? 'Syncing...' : 'Sync to Supabase'}
-          </button>
-        </div>
+        {onSync && (
+          <div className="flex items-center gap-3">
+            <button
+              onClick={onSync}
+              disabled={status === 'syncing' || status === 'unknown'}
+              className="glass-button relative z-20"
+            >
+              {status === 'syncing' ? 'Syncing...' : 'Sync to Supabase'}
+            </button>
+          </div>
+        )}
       </div>
 
       {stats && stats.length > 0 && (
@@ -114,7 +116,7 @@ PersistencePanel.propTypes = {
   title: PropTypes.string,
   status: PropTypes.oneOf(Object.keys(STATUS_DISPLAY)).isRequired,
   lastSync: PropTypes.string,
-  onSync: PropTypes.func.isRequired,
+  onSync: PropTypes.func,
   stats: PropTypes.arrayOf(
     PropTypes.shape({
       label: PropTypes.string.isRequired,

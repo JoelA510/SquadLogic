@@ -272,9 +272,11 @@ describe("a division's birth-date window on the Teams page", () => {
     // Born after the window: still counted by the cutoff, so seated in U3 and not listed.
     expect(seatedIn(results, 'U3')).toContain(idOf(2));
     expect(playUpOf(results, 2)).toBeUndefined();
-    // The page read the window with the division.
-    expect(state.divisionSelects[0]).toContain('birthdate_start');
-    expect(state.divisionSelects[0]).toContain('birthdate_end');
+    // The generation read includes the whole window. The independent name directory also
+    // reads divisions, and can arrive first.
+    expect(state.divisionSelects).toContainEqual(
+      expect.stringMatching(/birthdate_start, birthdate_end/)
+    );
   });
 
   it('POSITIVE CONTROL: with no window on the division, the same registrant is counted by the cutoff and plays in U3', async () => {

@@ -112,7 +112,7 @@ test('buildManualRosterSnapshot marks dragged players manual and creates a new r
   const snapshot = buildManualRosterSnapshot({
     baseSnapshot,
     teams: [
-      { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', players: [] },
+      { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'Current team name', players: [] },
       {
         id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
         players: [
@@ -132,6 +132,10 @@ test('buildManualRosterSnapshot marks dragged players manual and creates a new r
   });
 
   assert.equal(snapshot.lastRunId, '99999999-9999-4999-8999-999999999999');
+  assert.deepEqual(
+    snapshot.payload.teamRows.map((team) => team.name),
+    ['Current team name', 'Team B']
+  );
   assert.deepEqual(snapshot.payload.teamPlayerRows, [
     {
       team_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',

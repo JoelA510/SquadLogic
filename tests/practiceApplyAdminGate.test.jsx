@@ -42,6 +42,13 @@ const state = vi.hoisted(() => ({
 vi.mock('../frontend/src/hooks/useDashboardData.js', () => ({
   useDashboardData: () => state.dashboard,
 }));
+vi.mock('../frontend/src/hooks/useSeasonTeamDirectory.js', () => {
+  const directory = [
+    { id: 'team-1', name: 'Renamed Falcons' },
+    { id: 'outside-team', name: 'Outside Club' },
+  ];
+  return { useSeasonTeamDirectory: () => directory };
+});
 
 // --- Context + hook stubs shared by every page under test -------------------
 
@@ -118,8 +125,6 @@ const stub = (name) => ({ default: () => <div data-testid={`stub-${name}`} /> })
 vi.mock('../frontend/src/components/TeamScheduleView.jsx', () => stub('team-schedule'));
 vi.mock('../frontend/src/components/scheduling/GameScheduleGrid.jsx', () => stub('game-grid'));
 vi.mock('../frontend/src/components/GameReadinessPanel.jsx', () => stub('game-readiness'));
-vi.mock('../frontend/src/components/PracticeAssignmentList.jsx', () => stub('practice-list'));
-vi.mock('../frontend/src/components/PracticeOverridePanel.jsx', () => stub('practice-override'));
 vi.mock('../frontend/src/components/PracticeReadinessPanel.jsx', () => stub('practice-readiness'));
 vi.mock('../frontend/src/components/EvaluationPanel.jsx', () => stub('evaluation'));
 vi.mock('../frontend/src/components/TeamOverviewPanel.jsx', () => stub('team-overview'));
@@ -175,9 +180,10 @@ function dashboardData() {
   };
 }
 
-function renderAs(role) {
+function renderAs(role, teams = undefined) {
   state.permissions = ROLE_PERMISSIONS[role];
   state.dashboard = dashboardData();
+  if (teams) state.dashboard.team.teams = teams;
   return render(
     <MemoryRouter>
       <PracticeSchedulingPage />
@@ -207,6 +213,17 @@ describe('practice Apply is for org admins only (#64)', () => {
     expect(apply).not.toBeDisabled();
     expect(apply).not.toHaveAttribute('aria-describedby');
     expect(screen.queryByText(REASON)).toBeNull();
+  });
+
+  it('shows the renamed roster UUID in a new review and keeps unrelated teams out of the picker', async () => {
+    renderAs(ROLES.ADMIN, [{ id: 'team-1', name: 'Original Falcons', division: 'U10' }]);
+    await screen.findByRole('button', { name: /apply schedule/i });
+    const grid = await screen.findByRole('region', { name: 'Practice assignments' });
+    expect(within(grid).getByText('Renamed Falcons')).toBeVisible();
+    expect(within(grid).queryByText('Original Falcons')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Enter Manual Override' }));
+    expect(screen.getByRole('option', { name: /Renamed Falcons/ })).toHaveValue('team-1');
+    expect(screen.queryByRole('option', { name: /Outside Club/ })).not.toBeInTheDocument();
   });
 });
 

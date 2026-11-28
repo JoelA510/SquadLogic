@@ -328,6 +328,7 @@ export function buildManualRosterSnapshot(
     return {
       ...teamRow,
       id: targetId,
+      name: displayTeam?.name ?? teamRow.name,
       organization_id: organizationId,
       division_id: divisionId,
       coach_id: isUuid(teamRow.coach_id) ? teamRow.coach_id : null,

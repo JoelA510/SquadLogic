@@ -504,6 +504,29 @@ describe('TeamAnalysisPage :: coaching leads', () => {
       }
     });
 
+    it('pauses moves during a save and restores the same editor after a refused lookup', async () => {
+      seedImport(12, [1]);
+      await openEditor();
+      const editor = screen.getByTestId('stub-roster-manager');
+      const pending = Promise.withResolvers();
+      const read = vi
+        .spyOn(scheduleReports, 'readSeasonTeamDirectory')
+        .mockReturnValueOnce(pending.promise);
+      try {
+        fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+        await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+        expect(editor.closest('[inert]')).not.toBeNull();
+        expect(screen.getByText('Saving roster changes…')).toBeVisible();
+        expect(screen.getByRole('button', { name: 'Discard Review' })).toBeEnabled();
+        await act(async () => pending.resolve({ ok: false, message: 'Directory unavailable' }));
+        expect(screen.getByRole('button', { name: 'Save Changes' })).toBeEnabled();
+        expect(screen.getByTestId('stub-roster-manager')).toBe(editor);
+        expect(editor.closest('[inert]')).toBeNull();
+      } finally {
+        read.mockRestore();
+      }
+    });
+
     it("with Skill Tier on shows the record's tier over the file's, and the file's when the record has none", async () => {
       state.storedFlags = { skill_tier: true };
       seedImport(12, [1]);

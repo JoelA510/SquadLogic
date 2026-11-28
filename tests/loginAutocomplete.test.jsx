@@ -27,6 +27,7 @@ describe('Login autocomplete', () => {
     renderLogin();
     expect(screen.getByLabelText('Email')).toHaveAttribute('autocomplete', 'username');
     expect(screen.getByLabelText('Password')).toHaveAttribute('autocomplete', 'current-password');
+    expect(screen.getByLabelText('Password')).not.toHaveAttribute('minlength');
   });
 
   it('sign-up: email and new-password', () => {
@@ -34,5 +35,6 @@ describe('Login autocomplete', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign Up' }));
     expect(screen.getByLabelText('Email')).toHaveAttribute('autocomplete', 'email');
     expect(screen.getByLabelText('Password')).toHaveAttribute('autocomplete', 'new-password');
+    expect(screen.getByLabelText('Password')).toHaveAttribute('minlength', '12');
   });
 });

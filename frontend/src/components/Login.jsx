@@ -48,7 +48,7 @@ export default function Login() {
       const { error, data } = await supabase.auth.signUp({
         email,
         password,
-        ...(captchaOptions ? { options: captchaOptions } : {}),
+        options: { ...captchaOptions, data: { password_length: password.length } },
       });
       if (error) {
         setError(error.message);
@@ -237,6 +237,8 @@ export default function Login() {
                 id="password"
                 type="password"
                 autoComplete={isSignUp ? 'new-password' : 'current-password'}
+                minLength={isSignUp ? 12 : undefined}
+                aria-describedby={isSignUp ? 'signup-password-hint' : undefined}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
@@ -253,6 +255,12 @@ export default function Login() {
                 }}
               />
             </div>
+          )}
+
+          {isSignUp && !isForgotPassword && (
+            <p id="signup-password-hint" className="text-xs text-text-muted">
+              Use at least 12 characters for your password.
+            </p>
           )}
 
           <Turnstile

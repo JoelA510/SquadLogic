@@ -5,8 +5,11 @@ Feature: Recover an applied import after reopening Data Import
     And I upload a valid field slot CSV file
     When I validate the field slot CSV import for later review
     And I apply the reviewed field slot CSV import
-    Then the field slot CSV import should update the facilities database
-    When I reopen Data Import and review the saved field file
+    Then the import result heading has keyboard focus
+    And the field slot CSV import should update the facilities database
+    Given I have navigated to the Data Import page
+    Then the restored completed import shows full progress
+    When I review the saved field file
     Then axe finds no serious or critical violations on "applied import review" in the "light" theme
     When I switch to the dark theme behind the open dialog
     Then axe finds no serious or critical violations on "applied import review" in the "dark" theme

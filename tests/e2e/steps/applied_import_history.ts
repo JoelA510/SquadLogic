@@ -4,12 +4,11 @@ import { createBdd } from 'playwright-bdd';
 const { When, Then } = createBdd();
 
 async function openHistory(page: Page) {
-  await page.goto('/import');
   await page.getByRole('button', { name: 'Review applied imports' }).click();
   return page.getByRole('region', { name: 'Applied import history' });
 }
 
-When('I reopen Data Import and review the saved field file', async ({ page }) => {
+When('I review the saved field file', async ({ page }) => {
   const history = await openHistory(page);
   await history.getByRole('button', { name: 'Review fields.csv' }).click();
   const review = page.getByRole('dialog', { name: 'Review applied import' });
@@ -39,6 +38,7 @@ When('I confirm rollback of that saved field file', async ({ page }) => {
 });
 
 Then('a new Data Import visit shows that exact field file was rolled back', async ({ page }) => {
+  await page.goto('/import');
   const history = await openHistory(page);
   await history.getByRole('button', { name: 'Review fields.csv' }).click();
   const review = page.getByRole('dialog', { name: 'Review applied import' });

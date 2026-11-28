@@ -526,6 +526,22 @@ When('I rename a synced team using the Teams page', async ({ page }) => {
   if (!names?.length) throw new Error('Expected the synced teams from the previous step');
   const previous = names[0];
   const renamed = previous + ' Renamed';
+  const { token, anonKey } = await adminSession(page);
+  async function savedTeam(name: string) {
+    const response = await page.request.get(`${stackUrl()}/rest/v1/teams`, {
+      params: {
+        select: 'id,name',
+        organization_id: 'eq.' + SEEDED_ADMIN.organizationId,
+        name: 'eq.' + name,
+      },
+      headers: { apikey: anonKey, Authorization: `Bearer ${token}` },
+    });
+    expect(response.ok()).toBe(true);
+    const rows = (await response.json()) as Array<{ id: string; name: string }>;
+    expect(rows).toHaveLength(1);
+    return rows[0];
+  }
+  const { id } = await savedTeam(previous);
   await page.getByRole('button', { name: 'Rename team ' + previous, exact: true }).click();
   const input = page.getByRole('textbox', { name: 'New name for team ' + previous, exact: true });
   await input.fill(renamed);
@@ -533,6 +549,25 @@ When('I rename a synced team using the Teams page', async ({ page }) => {
   await expect(
     page.getByRole('button', { name: 'Rename team ' + renamed, exact: true })
   ).toBeVisible();
+  // A completed generation run contains the historical name. Returning to Teams must
+  // display the saved name and prevent re-submitting that historical payload.
+  await page.reload();
+  await expect(
+    page.getByRole('button', { name: 'Rename team ' + renamed, exact: true })
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sync to Supabase' })).toHaveCount(0);
+  expect(await savedTeam(renamed)).toEqual({ id, name: renamed });
+  // A newly generated roster is a legitimate save. Verify its actual stored name and identity,
+  // since a directory lookup could mask a stale name in the preview.
+  await page.goto('/workflow');
+  await page.getByRole('button', { name: '2. Teaming & Analysis' }).click();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Re-run Teaming', exact: true }).click();
+  await expect(page.getByText(/Team review staged: \d+ teams?/)).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Rename team / })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Sync to Supabase' }).click();
+  await expect(page.getByText(/Team review applied\./)).toBeVisible();
+  expect(await savedTeam(renamed)).toEqual({ id, name: renamed });
   stateOf(page).teamNames = [renamed, ...names.slice(1)];
 });
 

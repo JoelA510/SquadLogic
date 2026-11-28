@@ -120,6 +120,10 @@ To create a production build:
 npm run frontend:build
 ```
 
+### Windows desktop pilot
+
+Open **SquadLogic** from Start and choose **Open league workspace**. The private x64 installer uses the current Windows account and Microsoft Edge WebView2. League work requires internet access. The native window title identifies the installed shell version and source revision. [Build and test the Windows pilot](docs/changes/2026-11-28-windows-desktop.md#running-the-private-build)
+
 ## 📄 Documentation
 
 The SquadLogic knowledge base is organized into a categorized hierarchy for high discoverability and audit traceability. For the full index, see [**`docs/README.md`**](docs/README.md).

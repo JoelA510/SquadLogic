@@ -49,7 +49,15 @@ export default defineConfig({
   // never define the whole environment object, which would bundle every build secret.
   // Empty outside Vercel, where the options fall back to their old default.
   define: {
-    'import.meta.env.VITE_APP_VERSION': JSON.stringify(pkg.version),
+    'import.meta.env.VITE_APP_VERSION': JSON.stringify(
+      process.env.SQUADLOGIC_DESKTOP_VERSION || pkg.version
+    ),
+    'import.meta.env.VITE_DESKTOP_REVISION': JSON.stringify(
+      process.env.SQUADLOGIC_DESKTOP_REVISION || ''
+    ),
+    'import.meta.env.VITE_DESKTOP_HOSTED_WORKSPACE': JSON.stringify(
+      process.env.SQUADLOGIC_HOSTED_WORKSPACE || 'false'
+    ),
     'import.meta.env.VITE_VERCEL_ENV': JSON.stringify(process.env.VERCEL_ENV ?? ''),
   },
   resolve: {

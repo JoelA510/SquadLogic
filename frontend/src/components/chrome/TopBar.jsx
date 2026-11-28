@@ -26,6 +26,7 @@ import { initialsOf } from '../ui/Avatar.jsx';
 import logo from '../../assets/SL-Logo.png';
 import { isDemoOrganization } from '../../lib/demo.js';
 import DemoTimer from '../auth/DemoTimer.jsx';
+import DesktopBuildInfo from './DesktopBuildInfo.jsx';
 
 function CtxSwitcher({ label, icon: Icon, value, items }) {
   return (
@@ -190,20 +191,23 @@ export default function TopBar({ onToggleNav = undefined, mobileNavOpen = false 
       >
         <Menu size={20} />
       </button>
-      <button
-        type="button"
-        className="brand"
-        onClick={() => navigate('/')}
-        style={{ cursor: 'pointer', background: 'none', border: 'none', padding: 0 }}
-        aria-label="SquadLogic home"
-      >
-        <span className="brand-mark">
-          <img src={logo} alt="" />
-        </span>
-        <span className="brand-name">
-          Squad<b>Logic</b>
-        </span>
-      </button>
+      <div className="flex shrink-0 flex-col items-start">
+        <button
+          type="button"
+          className="brand"
+          onClick={() => navigate('/')}
+          style={{ cursor: 'pointer', background: 'none', border: 'none', padding: 0 }}
+          aria-label="SquadLogic home"
+        >
+          <span className="brand-mark">
+            <img src={logo} alt="" />
+          </span>
+          <span className="brand-name">
+            Squad<b>Logic</b>
+          </span>
+        </button>
+        <DesktopBuildInfo />
+      </div>
 
       <CtxSwitcher
         label="Organization"

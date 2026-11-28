@@ -200,3 +200,35 @@ export function evaluateOverrides(overrides = []) {
 
   return { pending };
 }
+
+/**
+ * An ordinary roster save may propose the initial name of a new team. Only an explicit
+ * applied name override may replace the existing name. Resolve generator keys before a
+ * Map crosses the JSON boundary. An old serialized snapshot can lack that map; keep its
+ * existing unmarked contract when its requested name cannot be bound to a specific row.
+ *
+ * @param {Array<any>} rows
+ * @param {Map<string, string> | Record<string, string> | undefined} teamIdMap
+ * @param {Array<any>} overrides
+ */
+export function rosterRowsWithNameIntent(rows, teamIdMap, overrides) {
+  const ids = new Set(rows.map((row) => row.id));
+  const renamed = new Map();
+  for (const entry of overrides) {
+    if (entry?.field !== 'name' || String(entry.status).trim().toLowerCase() !== 'applied')
+      continue;
+    const key = entry.teamId ?? entry.team_id;
+    const id = ids.has(key)
+      ? key
+      : teamIdMap instanceof Map
+        ? teamIdMap.get(key)
+        : teamIdMap?.[key];
+    if (!ids.has(id) || typeof entry.value !== 'string' || !entry.value.trim()) return rows;
+    renamed.set(id, entry.value);
+  }
+  return rows.map((row) =>
+    renamed.has(row.id)
+      ? { ...row, name: renamed.get(row.id), preserve_existing_name: false }
+      : { ...row, preserve_existing_name: true }
+  );
+}

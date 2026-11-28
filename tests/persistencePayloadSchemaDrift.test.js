@@ -60,7 +60,7 @@ const CASES = {
       {
         snapshot: {
           payload: {
-            teamRows: [{ id: 'team-1', name: 'Comets' }],
+            teamRows: [{ id: 'team-1', name: 'Comets', preserve_existing_name: true }],
             teamPlayerRows: [{ team_id: 'team-1', player_id: 'player-1' }],
           },
           lastRunId: 'run-1',

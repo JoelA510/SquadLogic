@@ -1,4 +1,5 @@
 import { PersistencePayloadSchema } from '@squadlogic/core/schemas/index.js';
+import { rosterRowsWithNameIntent } from '@squadlogic/core/utils/snapshot.js';
 import { ApiClient } from '../lib/apiClient.js';
 import { PERSISTENCE_INVALID_PAYLOAD, payloadRefusal } from '../lib/persistenceRequest.js';
 import { API_BASE_URL } from '../config.js';
@@ -42,12 +43,17 @@ export async function triggerTeamPersistence({
   fetchImpl = fetch,
 } = {}) {
   // 1. Validation
-  const pendingResult = resolvePendingOverrides(overrides);
-  if (pendingResult) return pendingResult;
-
   if (!snapshot || typeof snapshot !== 'object') {
     return { status: 'error', message: 'Snapshot data unavailable' };
   }
+  const requestedOverrides = overrides?.length
+    ? overrides
+    : (snapshot.manualOverrides ?? overrides);
+  if (!Array.isArray(requestedOverrides)) {
+    return { status: 'error', message: 'Team roster overrides must be an array.' };
+  }
+  const pendingResult = resolvePendingOverrides(requestedOverrides);
+  if (pendingResult) return pendingResult;
 
   // 2. Resolve Configuration
   // Use the provided endpoint or fall back to the global constant from config.js
@@ -74,7 +80,7 @@ export async function triggerTeamPersistence({
     !Array.isArray(snapshot.runMetadata)
       ? snapshot.runMetadata
       : undefined);
-  const body = { snapshot, overrides, runMetadata: effectiveRunMetadata };
+  const body = { snapshot, overrides: requestedOverrides, runMetadata: effectiveRunMetadata };
 
   // 4. Validate the body against the Edge Function's own schema (plan M4.4)
   // before it leaves the client. Refused in this client's contract, a returned
@@ -94,7 +100,17 @@ export async function triggerTeamPersistence({
     signal ? fetchImpl(_url, { ..._ops, signal }) : fetchImpl(_url, _ops)
   );
 
-  const result = await client.post('team-persistence', body, { signal });
+  const { payload } = snapshot;
+  const teamRows = rosterRowsWithNameIntent(
+    payload.teamRows,
+    payload.teamIdMap,
+    requestedOverrides
+  );
+  const result = await client.post(
+    'team-persistence',
+    { ...body, snapshot: { ...snapshot, payload: { ...payload, teamRows } } },
+    { signal }
+  );
 
   // 6. Normalization
   if (result.status === 'error') {

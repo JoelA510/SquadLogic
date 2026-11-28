@@ -13,6 +13,42 @@ const SAMPLE_SNAPSHOT = {
   },
 };
 
+test('the core RPC marks ordinary rows and keeps a directly identified explicit name override', async () => {
+  const rows = [
+    { id: 'a', name: 'A' },
+    { id: 'b', name: 'B' },
+  ];
+  const captured = [];
+  const client = {
+    rpc: async (_name, args) => {
+      captured.push(args.teams);
+      return { data: 'saved', error: null };
+    },
+  };
+  const snapshot = { payload: { teamRows: rows, teamPlayerRows: [] } };
+  const send = (overrides) =>
+    processTeamPersistenceRequest({
+      supabaseClient: client,
+      requestBody: { snapshot, overrides, runMetadata: { runId: 'run-1' } },
+      user: { role: 'admin' },
+    });
+  assert.equal(
+    (await send([{ teamId: 'b', field: 'name', value: 'Named B', status: 'applied' }])).status,
+    'success'
+  );
+  assert.deepEqual(captured[0], [
+    { id: 'a', name: 'A', preserve_existing_name: true },
+    { id: 'b', name: 'Named B', preserve_existing_name: false },
+  ]);
+  // Historical JSON lost its generator map. The original submitted rows retain their legacy contract.
+  assert.equal(
+    (await send([{ teamId: 'old-generator', field: 'name', value: 'B', status: 'applied' }]))
+      .status,
+    'success'
+  );
+  assert.deepEqual(captured[1], rows);
+});
+
 function buildTransactionStub() {
   const calls = [];
   return {

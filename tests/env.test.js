@@ -518,12 +518,14 @@ describe('env.js is the only reader of import.meta.env, by name', () => {
     const reads = envReads(readFileSync(ENV_MODULE, 'utf8'));
     expect(reads).not.toContain(null);
     for (const name of CLIENT_ENV_NAMES) expect(reads).toContain(name);
-    // Every VITE_ name it reads is validated, or is one of vite.config.js's two defines.
+    // Each VITE_ name is validated by the rules or explicitly supplied by the build.
     const unvalidated = reads.filter(
       (name) =>
         name?.startsWith('VITE_') &&
         !CLIENT_ENV_NAMES.includes(/** @type {any} */ (name)) &&
         name !== 'VITE_APP_VERSION' &&
+        name !== 'VITE_DESKTOP_REVISION' &&
+        name !== 'VITE_DESKTOP_HOSTED_WORKSPACE' &&
         name !== 'VITE_VERCEL_ENV'
     );
     expect(unvalidated).toEqual([]);

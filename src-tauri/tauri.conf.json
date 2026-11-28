@@ -1,0 +1,57 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "SquadLogic",
+  "identifier": "tech.secureyour.squadlogic",
+  "version": "../package.json",
+  "build": {
+    "beforeBuildCommand": "npm run frontend:build && node scripts/desktop/check-assets.mjs",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "SquadLogic",
+        "width": 1280,
+        "height": 850,
+        "minWidth": 375,
+        "minHeight": 500,
+        "useHttpsScheme": true,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "capabilities": [],
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self' https://challenges.cloudflare.com",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data: blob:",
+        "font-src": "'self'",
+        "connect-src": "'self' ipc: https://ipc.localhost https://mmwupqsjkikqzvmdvuzm.supabase.co wss://mmwupqsjkikqzvmdvuzm.supabase.co https://api.weather.gov https://challenges.cloudflare.com",
+        "frame-src": "https://challenges.cloudflare.com",
+        "worker-src": "'self' blob:",
+        "object-src": "'none'",
+        "base-uri": "'self'",
+        "form-action": "'self'"
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "SquadLogic",
+    "icon": ["icons/icon.ico"],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "installer-hooks.nsh"
+      }
+    }
+  }
+}

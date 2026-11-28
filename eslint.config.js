@@ -12,6 +12,8 @@ export default tseslint.config(
     ignores: [
       '**/node_modules/**',
       '**/dist/**',
+      'src-tauri/target/**',
+      'src-tauri/gen/**',
       '**/build/**',
       '**/coverage/**',
       'continuity/**',

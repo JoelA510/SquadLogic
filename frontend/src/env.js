@@ -138,6 +138,12 @@ export const SENTRY_DSN = import.meta.env.VITE_SENTRY_DSN ? env.sentryDsn : unde
 /** package.json's version, defined by `vite.config.js` at build time; Sentry's `release`. */
 export const APP_VERSION = import.meta.env.VITE_APP_VERSION;
 
+/** The installed package's eight-character source revision, empty in web builds. */
+export const DESKTOP_REVISION = import.meta.env.VITE_DESKTOP_REVISION;
+
+/** The packaged hosted pilot starts its league workspace on the hosted origin. */
+export const DESKTOP_HOSTED_WORKSPACE = import.meta.env.VITE_DESKTOP_HOSTED_WORKSPACE === 'true';
+
 /**
  * Vercel's `VERCEL_ENV` for the build (`production` / `preview` /
  * `development`), defined by name by `vite.config.js`; empty outside Vercel.
@@ -153,8 +159,8 @@ export const DEPLOY_ENV = import.meta.env.VITE_VERCEL_ENV;
 export const DEMO_ENABLED = env.demoEnabled;
 
 /**
- * The official hosted deployment's URL, or `undefined`. Set only on that deployment's own Vercel
- * project: the demo's import notice then adds "SquadLogic is also hosted at ..." on any other origin.
+ * The hosted deployment's URL. The desktop package needs its origin for browser links. The
+ * official web deployment uses it in the demo's import notice. Optional on other web deployments.
  */
 export const OFFICIAL_SITE_URL = env.officialSiteUrl;
 

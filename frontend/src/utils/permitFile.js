@@ -6,6 +6,7 @@
  * busy state and the words it says a failure in, so a failed step is thrown, unchanged, for the
  * caller to say.
  */
+import { DESKTOP_REVISION } from '../env.js';
 
 /**
  * Open the file in a new tab. The tab is opened on the tap itself so the browser does not take it
@@ -18,6 +19,19 @@
  *   browser window; a test passes a stand-in
  */
 export async function openPermitFile(signedUrl, file, win = window) {
+  if (DESKTOP_REVISION) {
+    // The native shell opens the final destination in the browser. A pre-opened about:blank
+    // cannot follow a later assignment from this WebView.
+    const url = await signedUrl(file.path);
+    const link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    return;
+  }
   const tab = win.open('about:blank', '_blank');
   if (tab) tab.opener = null;
   try {

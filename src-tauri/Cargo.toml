@@ -1,0 +1,14 @@
+[package]
+name = "squadlogic"
+version = "1.2.0"
+description = "SquadLogic youth sports administration"
+authors = ["SquadLogic"]
+edition = "2021"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "=2.7.1", features = [] }
+
+[dependencies]
+tauri = { version = "=2.12.2", features = [] }
+windows-sys = { version = "=0.61.2", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

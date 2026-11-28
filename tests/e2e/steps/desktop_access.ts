@@ -1,0 +1,57 @@
+import { readFileSync } from 'node:fs';
+import { expect } from '@playwright/test';
+import { createBdd } from 'playwright-bdd';
+
+const { Then, When } = createBdd();
+// The ordinary web run uses the browser origin. The same scenario can run against the frontend
+// stamped for the desktop QA profile; its external links must survive leaving the WebView.
+const revision = process.env.SQUADLOGIC_DESKTOP_REVISION;
+const version =
+  process.env.SQUADLOGIC_DESKTOP_VERSION ||
+  JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')).version;
+const buildLabel = `Desktop ${version} (${revision})`;
+function expectedWebOrigin(pageUrl: string) {
+  return new URL(revision ? (process.env.VITE_OFFICIAL_SITE_URL ?? '') : pageUrl).origin;
+}
+
+Then('the sign-in page offers the browser access appropriate to this build', async ({ page }) => {
+  const hosted = page.getByRole('link', { name: 'Open SquadLogic in your browser' });
+  if (revision) {
+    await expect(page.getByText(buildLabel, { exact: true })).toBeVisible();
+  } else {
+    await expect(page.getByText(/^Desktop /)).toHaveCount(0);
+  }
+  await expect(hosted).toHaveCount(0);
+});
+
+When('I open Account Settings and create an invite with the keyboard', async ({ page }) => {
+  await page.goto('/account');
+  const generate = page.getByRole('button', { name: 'Generate invite' });
+  await expect(generate).toBeVisible();
+  await generate.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Invite ready', { exact: false })).toBeVisible();
+});
+
+Then(
+  'Account Settings shares the complete invite code at the reachable web origin',
+  async ({ page }) => {
+    const invites = page.getByRole('region', { name: 'Admin Invites' });
+    const code = await invites.getByText('Code', { exact: true }).locator('+ code').innerText();
+    expect(code.trim()).not.toBe('');
+    const expected = `${expectedWebOrigin(page.url())}/invite/${encodeURIComponent(code)}`;
+    await expect(invites.getByText(expected, { exact: true })).toBeVisible();
+  }
+);
+
+Then('the dashboard identifies the installed build when present', async ({ page }) => {
+  const banner = page
+    .getByRole('banner')
+    .filter({ has: page.getByRole('button', { name: 'SquadLogic home' }) });
+  await expect(banner).toBeVisible();
+  if (revision) {
+    await expect(banner.getByText(buildLabel, { exact: true })).toBeVisible();
+  } else {
+    await expect(banner.getByText(/^Desktop /)).toHaveCount(0);
+  }
+});

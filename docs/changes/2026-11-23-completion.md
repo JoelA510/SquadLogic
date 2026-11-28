@@ -105,7 +105,7 @@ numbers are as of `7405db3` and will move: search by name.
 | C12i | Show archived player and coach records as read-only                                       | done                     | this change  | 2026-11-27 |
 | C13 | Test-suite audit                                                                          | done                     | this change  | 2026-11-28 |
 | C14 | Cut a release                                                                             | gated on C12             |              |            |
-| C16 | Desktop build                                                                             | formal plan next         |              |            |
+| C16 | Private Windows x64 build and installed acceptance | approved, in progress | [Desktop plan](2026-11-28-windows-desktop.md) | 2026-11-28 |
 | -   | PR 14, a stored slot hold                                                                 | held                     |              |            |
 
 ## Gates
@@ -113,7 +113,7 @@ numbers are as of `7405db3` and will move: search by name.
 - **Hosted QA accepted.** On November 28 the owner accepted the hosted manual QA and its scoped fixes through #769 as satisfying the O1 testing gate. The owner-only operational items below remain open.
 - **C13 complete.** On November 28 the owner approved the audit plan in #770 and directed completion before the private Windows build. The results include the collected suites, dispositions and failing controls. [Approved plan and audit results](2026-11-28-test-suite-audit.md#results)
 - **C16 starts with a plan**, after C13 is complete, and the build starts when the owner approves it here.
-  Desktop build plan: _not yet approved._
+  The owner approved the private Windows build, workstation acceptance and CI testing on November 28, 2026. [Desktop plan](2026-11-28-windows-desktop.md)
 
 ## Phase 0: the machine and the template
 
@@ -395,9 +395,7 @@ owner picks the version and tags.
 
 ### C16. Desktop build (plan first)
 
-Nothing in this repository defines it (_executed_: no Tauri or Electron code, dependency or spec). The owner
-(2026-11-23): it may look like the owner's FormWaypoint (a Tauri shell with a Windows installer) or take a different
-structure, whichever works best. The plan compares at least those two shapes, recommends one, and stops for approval.
+The [approved Windows plan](2026-11-28-windows-desktop.md) uses Tauri, WebView2 and a per-user NSIS installer. The private pilot opens the official league workspace inside its own window. Testing covers both that hosted workspace and the bundled client against a disposable backend.
 
 ## Production baseline (read 2026-11-23)
 

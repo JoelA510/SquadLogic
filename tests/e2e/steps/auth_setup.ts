@@ -264,7 +264,9 @@ Given('I am logged into SquadLogic', async ({ page }) => {
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(
     page
-      .getByRole('heading', { name: /League Management|Dashboard|Season Setup Workflow/i })
+      .getByRole('heading', {
+        name: /Welcome back|League Management|Dashboard|Season Setup Workflow/i,
+      })
       .first()
   ).toBeVisible({ timeout: 20000 });
 

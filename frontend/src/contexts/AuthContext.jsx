@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { supabase } from '../lib/supabaseClient.js';
 import { logger } from '../lib/logger.js';
+import { sharedAppOrigin } from '../lib/sharedAppOrigin.js';
 
 /**
  * @typedef {Object} AuthContextValue
@@ -159,7 +160,7 @@ export const AuthProvider = ({ children }) => {
   const resetPasswordForEmail = async (email, { captchaToken } = {}) => {
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/auth/reset-password`,
+        redirectTo: `${sharedAppOrigin()}/auth/reset-password`,
         ...(captchaToken ? { captchaToken } : {}),
       });
       if (error) throw error;

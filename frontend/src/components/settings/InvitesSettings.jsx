@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Ticket,
   Copy,
@@ -48,7 +48,7 @@ export default function InvitesSettings() {
   const [copiedKey, setCopiedKey] = useState(null);
   const [manualCopy, setManualCopy] = useState(null);
   const manualField = useRef(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (manualCopy?.orgId === orgId) {
       manualField.current?.focus();
       manualField.current?.select();

@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useDashboardData } from '../hooks/useDashboardData.js';
+import { useSeasonTeamDirectory } from '../hooks/useSeasonTeamDirectory.js';
 import DataErrorBanner from '../components/ui/DataErrorBanner.jsx';
 import PracticeAssignmentList from '../components/PracticeAssignmentList.jsx';
 import PracticeOverridePanel from '../components/PracticeOverridePanel.jsx';
@@ -710,6 +711,17 @@ export default function PracticeSchedulingPage() {
   const schedulerTeams = useMemo(
     () => (team?.teams ?? []).map(normalizeTeam).filter(Boolean),
     [team?.teams]
+  );
+  const directory = useSeasonTeamDirectory();
+  const currentTeamNames = useMemo(
+    () => new Map(directory.map(({ id, name }) => [id, name])),
+    [directory]
+  );
+  // The review shows current labels. Only the roster from the saved team run belongs in the scheduler.
+  const displayTeams = useMemo(
+    () =>
+      schedulerTeams.map((team) => ({ ...team, name: currentTeamNames.get(team.id) ?? team.name })),
+    [schedulerTeams, currentTeamNames]
   );
 
   const teamById = useMemo(() => {
@@ -1884,7 +1896,7 @@ export default function PracticeSchedulingPage() {
             onCancel={cancelAutoScheduler}
             onReset={resetAutoScheduler}
             disabled={schedulerDisabled}
-            teamNames={Object.fromEntries(schedulerTeams.map((team) => [team.id, team.name]))}
+            teamNames={Object.fromEntries(displayTeams.map((team) => [team.id, team.name]))}
           />
 
           {schedulerReadinessMessage && (
@@ -2065,6 +2077,7 @@ export default function PracticeSchedulingPage() {
             )}
             <PracticeAssignmentList
               assignments={localAssignments}
+              currentTeamNames={currentTeamNames}
               onToggleLock={canEditSchedule ? handleToggleLock : undefined}
               onCancelAssignment={canCancelAssignments ? handleCancelPracticeAssignment : undefined}
               loading={dashboardLoading?.practice}
@@ -2072,7 +2085,7 @@ export default function PracticeSchedulingPage() {
           </div>
           {canEditSchedule && (
             <PracticeOverridePanel
-              teams={schedulerTeams}
+              teams={displayTeams}
               baseSlots={overrideBaseSlots}
               stagedAssignments={reviewAssignments ?? []}
               onStageAssignment={handleStageManualAssignment}

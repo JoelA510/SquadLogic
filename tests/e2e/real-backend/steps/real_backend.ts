@@ -521,11 +521,87 @@ Then('the teams page lists the synced teams after a reload', async ({ page }) =>
   stateOf(page).teamNames = labels.map((label) => label.replace(/^Rename team /, ''));
 });
 
+Then('a failed manual roster save keeps the reviewed player move', async ({ page }) => {
+  await page.goto('/workflow');
+  await page.getByRole('button', { name: '2. Teaming & Analysis' }).click();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Re-run Teaming', exact: true }).click();
+  await expect(page.getByText(/Team review staged: \d+ teams?/)).toBeVisible();
+  await page.getByRole('button', { name: 'Edit Mode', exact: true }).click();
+  const move = page.getByRole('button', { name: /^Move .+ to another team$/ }).first();
+  const playerId = await move.getAttribute('data-roster-move');
+  expect(playerId).toBeTruthy();
+  await move.press('Enter');
+  const dialog = page.getByRole('dialog');
+  const destination = dialog.getByLabel('Destination team');
+  const teamId =
+    (await destination
+      .locator('option:enabled[value]:not([value=""])')
+      .first()
+      .getAttribute('value')) ?? '';
+  expect(teamId).toBeTruthy();
+  await destination.selectOption(teamId);
+  await dialog.getByRole('button', { name: 'Move player' }).click();
+  const moved = page.getByTestId('team-column-' + teamId).getByTestId('player-card-' + playerId);
+  await expect(moved).toBeVisible();
+
+  const directory = (url: URL) =>
+    url.pathname.endsWith('/rest/v1/teams') &&
+    url.searchParams.get('select') === 'id,name,division_id,is_external';
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(directory, async (route) => {
+    await held;
+    await route.fulfill({
+      status: 403,
+      contentType: 'application/json',
+      body: JSON.stringify({ message: 'Directory check refused.' }),
+    });
+  });
+  try {
+    await page.getByRole('button', { name: 'Save Changes' }).click();
+    const renderedMove = moved.locator('[data-roster-move]');
+    await renderedMove.focus();
+    await expect(renderedMove).not.toBeFocused();
+    await expect(renderedMove.click({ trial: true, timeout: 500 })).rejects.toMatchObject({
+      name: 'TimeoutError',
+    });
+    await expect(page.getByText('Saving roster changes…')).toBeVisible();
+    release();
+    await expect(page.getByText(/Could not check the saved team names/)).toBeVisible();
+    await expect(moved.getByRole('button', { name: /^Move .+ to another team$/ })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Save Changes' })).toBeEnabled();
+    await page.getByRole('button', { name: 'Discard Review' }).click();
+    await expect(page.getByText('Team review discarded.')).toBeVisible();
+  } finally {
+    release();
+    await page.unroute(directory);
+  }
+});
+
 When('I rename a synced team using the Teams page', async ({ page }) => {
   const names = stateOf(page).teamNames;
   if (!names?.length) throw new Error('Expected the synced teams from the previous step');
   const previous = names[0];
   const renamed = previous + ' Renamed';
+  const { token, anonKey } = await adminSession(page);
+  async function savedTeam(name: string) {
+    const response = await page.request.get(`${stackUrl()}/rest/v1/teams`, {
+      params: {
+        select: 'id,name',
+        organization_id: 'eq.' + SEEDED_ADMIN.organizationId,
+        name: 'eq.' + name,
+      },
+      headers: { apikey: anonKey, Authorization: `Bearer ${token}` },
+    });
+    expect(response.ok()).toBe(true);
+    const rows = (await response.json()) as Array<{ id: string; name: string }>;
+    expect(rows).toHaveLength(1);
+    return rows[0];
+  }
+  const { id } = await savedTeam(previous);
   await page.getByRole('button', { name: 'Rename team ' + previous, exact: true }).click();
   const input = page.getByRole('textbox', { name: 'New name for team ' + previous, exact: true });
   await input.fill(renamed);
@@ -533,6 +609,25 @@ When('I rename a synced team using the Teams page', async ({ page }) => {
   await expect(
     page.getByRole('button', { name: 'Rename team ' + renamed, exact: true })
   ).toBeVisible();
+  // A completed generation run contains the historical name. Returning to Teams must
+  // display the saved name and prevent re-submitting that historical payload.
+  await page.reload();
+  await expect(
+    page.getByRole('button', { name: 'Rename team ' + renamed, exact: true })
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sync to Supabase' })).toHaveCount(0);
+  expect(await savedTeam(renamed)).toEqual({ id, name: renamed });
+  // A newly generated roster is a legitimate save. Verify its actual stored name and identity,
+  // since a directory lookup could mask a stale name in the preview.
+  await page.goto('/workflow');
+  await page.getByRole('button', { name: '2. Teaming & Analysis' }).click();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Re-run Teaming', exact: true }).click();
+  await expect(page.getByText(/Team review staged: \d+ teams?/)).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Rename team / })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Sync to Supabase' }).click();
+  await expect(page.getByText(/Team review applied\./)).toBeVisible();
+  expect(await savedTeam(renamed)).toEqual({ id, name: renamed });
   stateOf(page).teamNames = [renamed, ...names.slice(1)];
 });
 

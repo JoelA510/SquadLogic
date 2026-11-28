@@ -14,8 +14,9 @@ Feature: Async States and Optimistic UI Updates
     Then the resulting teams summary should reflect the new constraints
 
   Scenario: Persistence Sync Timeout Handling
-    Given I am on the "Team Management" page
-    And I have generated a new set of teams
+    Given 24 players are imported into the "U10" program
+    And I ask the Teams page for 2 teams of at most 12 players
+    And I press "Generate Teams" on the Teams page
     When the network connection stalls
     And I click "Sync to Supabase" on the Team Persistence Panel
     Then the panel status should change to "Supabase sync timed out, so it is not known whether the teams were saved. Reload the page to see the saved teams before syncing again."

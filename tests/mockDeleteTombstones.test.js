@@ -365,11 +365,10 @@ const SANCTIONED_WRITES = {
 };
 
 const KNOWN_E2E_DEBT = {
-  'tests/e2e/steps/async_and_optimistic_ui.ts': 3,
+  'tests/e2e/steps/async_and_optimistic_ui.ts': 2,
   'tests/e2e/steps/auth_setup.ts': 1,
   'tests/e2e/steps/auto_scheduler.ts': 1,
   'tests/e2e/steps/dashboard_and_sidebar.ts': 9,
-  'tests/e2e/steps/network_resilience.ts': 2,
   'tests/e2e/steps/onboarding.ts': 2,
   'tests/e2e/steps/rbac_and_fields.ts': 3,
   // Two of these came from registration_compliance.ts with its active-season step (R1).
@@ -387,8 +386,9 @@ describe('mock db writes :: nothing new may go past saveDB', () => {
     // pinned below. Lowered from 60 when M4.6 removed nine Pillar 1 writes (56
     // left), and from 50 when R1 removed the registration and compliance steps
     // (47 left); R2 removed the RSVP practice seeder and the twin seeder (45 left); the
-    // admin-only change removed the Pillar 2 coach steps (42 left).
-    expect(writes.length).toBeGreaterThanOrEqual(40);
+    // admin-only change removed the Pillar 2 coach steps (42 left). Three more were fake
+    // saved-run seeds; the sync and retry cases now stage real team reviews (39 left).
+    expect(writes.length).toBeGreaterThanOrEqual(39);
     expect(new Set(writes.map((write) => write.file))).toContain(
       'frontend/src/lib/mockSupabaseClient.js'
     );

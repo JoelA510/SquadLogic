@@ -50,6 +50,35 @@ describe('InvitesSettings', () => {
     mocks.rpc.mockResolvedValue({ data: 'invite-1', error: null });
   });
 
+  it('selects the existing invite link for manual copy when the clipboard is denied and clears it after a successful retry', async () => {
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = vi
+      .fn()
+      .mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError'))
+      .mockResolvedValueOnce(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      render(<InvitesSettings />);
+      const button = await screen.findByRole('button', { name: 'Copy invite link' });
+      fireEvent.click(button);
+      const field = await screen.findByRole('textbox', { name: 'Invite link to copy manually' });
+      if (!(field instanceof HTMLInputElement))
+        throw new Error('Expected a selectable invite link input');
+      const expected = new URL('/invite/ABCD-1234', window.location.origin).href;
+      expect(writeText).toHaveBeenCalledWith(expected);
+      expect(field).toHaveValue(expected);
+      expect(field).toHaveFocus();
+      expect([field.selectionStart, field.selectionEnd]).toEqual([0, expected.length]);
+      expect(screen.getByRole('status')).toHaveTextContent('Clipboard unavailable');
+      fireEvent.click(button);
+      await waitFor(() => expect(button).toHaveTextContent('Copied'));
+      expect(field).not.toBeInTheDocument();
+    } finally {
+      if (original) Object.defineProperty(navigator, 'clipboard', original);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
   it('revokes active invites through the org-scoped RPC', async () => {
     let resolveRpc = (_value) => {};
     mocks.rpc.mockImplementation(

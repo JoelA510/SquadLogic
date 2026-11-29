@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { python } from './helpers/python.js';
 
 const JUDGE = path.resolve(__dirname, '../scripts/dbharness/anchor_liveness.py');
 const ANCHOR = '    RETURN p_after + 1;';
@@ -34,7 +35,7 @@ function tree(files) {
   return path.join(mig, Object.keys(files)[0]);
 }
 const judge = (target, anchor = ANCHOR) =>
-  execFileSync('python3', [JUDGE, target, anchor], { encoding: 'utf8' }).trim();
+  execFileSync(python, [JUDGE, target, anchor], { encoding: 'utf8' }).trim();
 
 afterEach(() => {
   if (dir) fs.rmSync(dir, { recursive: true, force: true });

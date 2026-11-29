@@ -487,7 +487,7 @@ describe('the readers of a team run are enumerated, so a new one is classified',
   const readers = ['frontend/src', 'packages/core/src']
     .flatMap((root) => files(path.join(REPO, root)))
     .filter((file) => READS_A_RUN.test(readFileSync(file, 'utf8')))
-    .map((file) => path.relative(REPO, file))
+    .map((file) => path.relative(REPO, file).split(path.sep).join('/'))
     .filter((file) => !/mock/i.test(path.basename(file)))
     .sort();
 

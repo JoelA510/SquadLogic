@@ -5,6 +5,10 @@
 # found checks that could not fail. Each entry below plants one defect in a
 # migration, re-runs the harness, and requires it to go RED.
 set -uo pipefail
+case "$OSTYPE" in
+  msys*|cygwin*) python_command=${PYTHON:-python} ;;
+  *) python_command=${PYTHON:-python3} ;;
+esac
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 M1="$REPO/supabase/migrations/20260906000000_field_effective_dating.sql"
 M2="$REPO/supabase/migrations/20260906000100_field_blackouts.sql"
@@ -307,7 +311,6 @@ EXPECT_NORMALISED=0
 # mutating anything or starting a database: minutes, not hours. See the stage
 # below for why that division stopped being reasonable.
 ANCHORS_ONLY="${PLANT_ANCHORS_ONLY:-}"
-ANCHOR_OK=0
 # **Census-only mode.** The census at the bottom of this file is the right
 # census and it costs 5.4 hours to reach, because its universe is the BASELINE
 # TRANSCRIPT -- it cannot name a claim until a green harness has printed one.
@@ -612,7 +615,7 @@ if [ -z "$ANCHORS_ONLY" ]; then
   :
 else
 echo "=== pre-flight: no plant may target a superseded statement ==="
-python3 - "$REPO" <<'PREFLIGHT'
+"$python_command" - "$REPO" <<'PREFLIGHT'
 import io, os, re, sys
 
 repo = sys.argv[1]
@@ -623,7 +626,7 @@ sh = io.open(os.path.join(repo, 'scripts', 'dbharness', 'prove.sh'), encoding='u
 # shell variable without re-implementing the assignments.
 files = {}
 for name, path in re.findall(r'^(\w+)="(\$REPO/[^"]+)"', sh, re.M):
-    files[name] = path.replace('$REPO', repo)
+    files[name] = os.path.normpath(path.replace('$REPO', repo))
 
 # **Three statement shapes, not one.** The first version of this check knew
 # only about function bodies, and three plants died of the same disease it was
@@ -698,7 +701,7 @@ examined = 0
 fn_judged = 0
 for label, var, old_anchor in plants:
     path = files.get(var)
-    if path is None or not path.startswith(mig_dir):
+    if path is None or os.path.dirname(path) != os.path.normpath(mig_dir):
         continue  # reverts and the emergency rollback are not migrations
     base = os.path.basename(path)
     src = io.open(path, encoding='utf8').read()
@@ -804,6 +807,10 @@ fi
 plant() { # label file old new [expected-failing-check] [check-that-must-stay-green]
   local label="$1" file="$2" old="$3" new="$4" expect="${5:-}" green="${6:-}"
   ATTEMPTED=$((ATTEMPTED+1))
+  if [ -z "$old" ]; then
+    echo "REFUSING TO PLANT \"$label\": the anchor is empty" >&2
+    exit 5
+  fi
   # **The label is the census's key, so two plants may not share one.** A
   # duplicate would overwrite the first one's result and the census would then
   # read a verdict belonging to a different mutation -- a check answering about
@@ -872,19 +879,10 @@ plant() { # label file old new [expected-failing-check] [check-that-must-stay-gr
   # and friends are expanded by bash before `plant` ever sees them, and only
   # this side of that expansion is the truth.
   if [ -n "$ANCHORS_ONLY" ]; then
-    local n
-    n="$(python3 -c "
-import io,sys
-print(io.open(sys.argv[1],encoding='utf8').read().count(sys.argv[2]))" "$file" "$old")"
-    if [ "$n" = "1" ]; then
-      ANCHOR_OK=$((ANCHOR_OK+1))
-      RESULT["$label"]=ANCHOR-OK
-    else
-      printf '%-52s ANCHOR RESOLVES %s TIMES (expected exactly 1)\n' "$label" "$n"
-      printf '  in %s\n' "${file#$REPO/}"
-      RESULT["$label"]=ANCHOR-MISS
-      MISS=$((MISS+1)); FAIL=$((FAIL+1))
-    fi
+    # Preserve the expanded arguments, including embedded newlines. Read the
+    # files in one Python process so Windows needn't start one per plant.
+    printf '%s\0' "$label" "${file#"$REPO"/}" "$old" >> "$PSCRATCH/anchors" || exit 9
+    RESULT["$label"]=DECLARED
     return
   fi
 
@@ -900,12 +898,16 @@ print(io.open(sys.argv[1],encoding='utf8').read().count(sys.argv[2]))" "$file" "
     echo "  Without a baseline the restore verification below cannot fail." >&2
     exit 4
   fi
-  python3 - "$file" "$old" "$new" <<'PY'
+  "$python_command" - "$file" "$old" "$new" "$REPO/scripts/dbharness" <<'PY'
 import io,sys
-f,old,new=sys.argv[1],sys.argv[2],sys.argv[3]
+f,old,new,module_dir=sys.argv[1:]
+sys.dont_write_bytecode = True
+sys.path.insert(0, module_dir)
+from anchor_liveness import anchor_count
 s=io.open(f,encoding='utf8').read()
-if s.count(old)!=1:
-    print(f'ANCHOR-MISS {s.count(old)}'); sys.exit(2)
+count = anchor_count(s, old)
+if count != 1:
+    print(f'ANCHOR-MISS {count}'); sys.exit(2)
 io.open(f+'.orig','w',encoding='utf8').write(s)
 io.open(f,'w',encoding='utf8').write(s.replace(old,new,1))
 PY
@@ -924,7 +926,7 @@ PY
   wait "$HARNESS_PID"; status=$?
   HARNESS_PID=""
   out="$(cat $PSCRATCH/harness_plant_out)"
-  python3 -c "
+  "$python_command" -c "
 import io,os,sys
 f=sys.argv[1]
 orig=io.open(f+'.orig',encoding='utf8').read()
@@ -6176,7 +6178,7 @@ static_claim_census() {
     printf '%s\t%s\n' "$claim" "${UNPLANTABLE_CLAIM[$claim]}" >>"$unp" || {
       rm -f "$reg" "$unp"; return 2; }
   done
-  python3 - "$REPO/scripts/dbharness/run.sh" "$reg" "$unp" <<'CENSUS' || ok=0
+  "$python_command" - "$REPO/scripts/dbharness/run.sh" "$reg" "$unp" <<'CENSUS' || ok=0
 import io, re, sys
 
 run_sh, registry_path, unplantable_path = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -6333,15 +6335,32 @@ if [ -n "$ANCHORS_ONLY" ]; then
     echo "ANCHOR PRE-FLIGHT FAILED: examined no plants at all; this check looked at nothing" >&2
     exit 9
   fi
-  if [ "$MISS" -ne 0 ]; then
-    echo "ANCHOR PRE-FLIGHT FAILED: $MISS of $ATTEMPTED plant anchors do not resolve exactly once" >&2
-    exit 9
-  fi
+  "$python_command" - "$REPO" "$PSCRATCH/anchors" "$ATTEMPTED" <<'PY' || exit 9
+from pathlib import Path
+import sys
+
+root, manifest, attempted = sys.argv[1:]
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(root) / 'scripts/dbharness'))
+from anchor_liveness import anchor_count
+records = Path(manifest).read_bytes().decode('utf8').split('\0')
+if records.pop() != '' or len(records) != 3 * int(attempted):
+    sys.exit('ANCHOR PRE-FLIGHT FAILED: incomplete plant manifest')
+misses = 0
+for index in range(0, len(records), 3):
+    label, file, old = records[index:index + 3]
+    count = anchor_count((Path(root) / file).read_text(encoding='utf8'), old)
+    if count != 1:
+        print(f'{label:52} ANCHOR RESOLVES {count} TIMES (expected exactly 1)\n  in {file}')
+        misses += 1
+if misses:
+    sys.exit(f'ANCHOR PRE-FLIGHT FAILED: {misses} of {attempted} plant anchors do not resolve exactly once')
+print(f'anchor pre-flight: {attempted} of {attempted} plant anchors resolve exactly once in their target file')
+PY
   if [ "$STATIC_CENSUS_OK" -ne 1 ]; then
     echo "ANCHOR PRE-FLIGHT FAILED: the static claim census above did not pass" >&2
     exit 9
   fi
-  echo "anchor pre-flight: $ANCHOR_OK of $ATTEMPTED plant anchors resolve exactly once in their target file"
   echo "expect normalisation: $EXPECT_NORMALISED of $ATTEMPTED plant expects carried the FAIL prefix plant() adds"
   exit 0
 fi

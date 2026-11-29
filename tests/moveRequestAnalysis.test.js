@@ -338,7 +338,7 @@ describe('move request :: the classifier is the only producer of a class', () =>
     /** @type {Array<{ file: string, line: string }>} */
     const assignments = [];
     for (const file of walk(core, [])) {
-      const relative = path.relative(core, file);
+      const relative = path.relative(core, file).split(path.sep).join('/');
       readFileSync(file, 'utf8')
         .split('\n')
         .forEach((raw) => {

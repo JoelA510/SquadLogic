@@ -237,6 +237,52 @@ const BOUNDARY_PLANT =
   'plant "ONLY-SCEN the practice range boundary is read exclusively again" "$LEGACY_GAMES_RETIRE" \\';
 
 describe('dbharness anchor pre-flight', () => {
+  it('rejects an empty literal even when the target is empty', () => {
+    const dir = sandbox();
+    fs.writeFileSync(path.join(dir, 'docs/sql/empty.txt'), '');
+    const marker = '# The meta-assertion the plant walk needs';
+    const source = fs.readFileSync(proveSh(dir), 'utf8');
+    fs.writeFileSync(
+      proveSh(dir),
+      source.replace(
+        marker,
+        () => 'plant "empty literal" "$REPO/docs/sql/empty.txt" "" "added"\n' + marker
+      )
+    );
+    const { status, output } = census(dir);
+    expect(output).toContain('REFUSING TO PLANT "empty literal": the anchor is empty');
+    expect(status).toBe(5);
+  });
+
+  it(
+    'reports missing and repeated literals after Bash expands each anchor',
+    () => {
+      const dir = anchorSandbox();
+      fs.writeFileSync(
+        path.join(dir, 'docs/sql/anchor-control.txt'),
+        'two\nlines\ntwo\nlines\naaa'
+      );
+      const marker = '# The meta-assertion the plant walk needs';
+      const controls = [
+        'plant "missing literal" "$REPO/docs/sql/anchor-control.txt" "absent" "replacement"',
+        'plant "repeated literal" "$REPO/docs/sql/anchor-control.txt" $\'two\\nlines\' "replacement"',
+        'plant "overlapping literal" "$REPO/docs/sql/anchor-control.txt" "aa" "replacement"',
+      ];
+      const source = fs.readFileSync(proveSh(dir), 'utf8');
+      expect(source.split(marker)).toHaveLength(2);
+      fs.writeFileSync(
+        proveSh(dir),
+        source.replace(marker, () => [...controls, marker].join('\n'))
+      );
+      const { status, output } = anchors(dir);
+      expect(output).toMatch(/missing literal\s+ANCHOR RESOLVES 0 TIMES/);
+      expect(output).toMatch(/repeated literal\s+ANCHOR RESOLVES 2 TIMES/);
+      expect(output).toMatch(/overlapping literal\s+ANCHOR RESOLVES 2 TIMES/);
+      expect(status).toBe(9);
+    },
+    PREFLIGHT_TIMEOUT_MS
+  );
+
   it(
     'every plant anchor resolves once and none sits in a superseded body',
     () => {

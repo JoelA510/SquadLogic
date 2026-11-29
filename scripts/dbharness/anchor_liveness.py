@@ -51,6 +51,18 @@ ALIASES = {
 }
 
 
+def anchor_count(text, anchor):
+    """Count every place a literal mutation could start, including overlaps."""
+    if not anchor:
+        raise ValueError("a plant must have a nonempty anchor")
+    count = 0
+    start = text.find(anchor)
+    while start != -1:
+        count += 1
+        start = text.find(anchor, start + 1)
+    return count
+
+
 def blank_line_comments(sql):
     """Replace `-- ...` with spaces, keeping every offset where it was."""
     return re.sub(r'--[^\n]*', lambda m: ' ' * len(m.group(0)), sql)

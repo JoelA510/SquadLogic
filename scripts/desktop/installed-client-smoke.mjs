@@ -41,6 +41,23 @@ assert.ok(
 );
 
 const browser = await chromium.connectOverCDP(endpoint, { timeout: 15_000 });
+async function checkProfile(page) {
+  const key = 'squadlogic.installed-pilot.qa';
+  const saved = await page.evaluate((storageKey) => localStorage.getItem(storageKey), key);
+  if (phase === 'initial' || phase === 'clean') {
+    assert.equal(saved, null, 'Fresh install unexpectedly recovered earlier profile data.');
+  } else {
+    assert.equal(saved, marker, 'The exact earlier WebView profile did not survive.');
+  }
+  if (phase === 'initial') {
+    await page.evaluate(
+      ([storageKey, value]) => localStorage.setItem(storageKey, value),
+      [key, marker]
+    );
+  }
+  return saved;
+}
+
 try {
   const bundledPages = () =>
     browser.contexts().flatMap((context) =>
@@ -106,7 +123,12 @@ try {
   await page.getByRole('heading', { name: 'Reset your password' }).waitFor();
   await page.getByRole('button', { name: 'Back to Sign In' }).click();
   await heading.waitFor();
+  const storage = {};
   if (configuration === 'hosted') {
+    // The actual league session lives on the official origin. Use a harmless
+    // marker while signed out so CI can exercise this profile independently.
+    assert.equal(new URL(page.url()).origin, 'https://squadlogic.secureyour.tech');
+    storage.hosted = await checkProfile(page);
     await page.goBack({ waitUntil: 'domcontentloaded', timeout: 30_000 });
     assert.equal(new URL(page.url()).origin, webOrigin);
     await buildInfo.waitFor();
@@ -114,18 +136,17 @@ try {
 
   // A synthetic marker exercises origin-scoped storage across actual process exits and
   // installations. The hosted credentialed acceptance separately checks a real session.
-  const key = 'squadlogic.installed-pilot.qa';
-  const saved = await page.evaluate((storageKey) => localStorage.getItem(storageKey), key);
-  if (phase === 'initial' || phase === 'clean') {
-    assert.equal(saved, null, 'Fresh install unexpectedly recovered earlier profile data.');
-  } else {
-    assert.equal(saved, marker, 'The exact earlier WebView profile did not survive.');
-  }
-  if (phase === 'initial') {
-    await page.evaluate(
-      ([storageKey, value]) => localStorage.setItem(storageKey, value),
-      [key, marker]
-    );
+  storage.bundled = await checkProfile(page);
+  if (process.env.SQUADLOGIC_PROFILE_PROOF) {
+    const observation = {
+      proof: process.env.SQUADLOGIC_PROFILE_PROOF,
+      version,
+      revision,
+      phase,
+      marker,
+      storage,
+    };
+    console.log('SquadLogic-Profile: ' + JSON.stringify(observation));
   }
   console.log(
     `Verified installed login, keyboard recovery and build ${version} (${revision}), ${phase}.`

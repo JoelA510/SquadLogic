@@ -40,7 +40,7 @@ function sourceFiles(dir) {
   });
 }
 const FILES = sourceFiles(SRC).map((file) => ({
-  file: path.relative(ROOT, file),
+  file: path.relative(ROOT, file).split(path.sep).join('/'),
   text: readFileSync(file, 'utf8'),
 }));
 
@@ -315,14 +315,17 @@ describe('every read of the saved schedule names real columns and real foreign k
   const ALL_FILES = [
     ...FILES,
     ...sourceFiles(path.join(ROOT, 'supabase/functions')).map((file) => ({
-      file: path.relative(ROOT, file),
+      file: path.relative(ROOT, file).split(path.sep).join('/'),
       text: readFileSync(file, 'utf8'),
     })),
     ...readdirSync(path.join(ROOT, 'supabase/functions/_shared/calendar'))
       .filter((name) => name.endsWith('.ts'))
       .map((name) => {
         const file = path.join(ROOT, 'supabase/functions/_shared/calendar', name);
-        return { file: path.relative(ROOT, file), text: readFileSync(file, 'utf8') };
+        return {
+          file: path.relative(ROOT, file).split(path.sep).join('/'),
+          text: readFileSync(file, 'utf8'),
+        };
       }),
   ].filter(({ file }) => !/\/lib\/mock|\/tests\/|_test\.ts$/.test(file));
 

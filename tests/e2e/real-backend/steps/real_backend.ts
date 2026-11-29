@@ -14,7 +14,7 @@
 import { createBdd } from 'playwright-bdd';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Page, type Request } from '@playwright/test';
 import {
   SEEDED_ADMIN,
   SENSITIVE_MARKER,
@@ -506,6 +506,94 @@ When('I generate teams from the import and sync them to Supabase', async ({ page
   ]);
 });
 
+Then(
+  'reopening a roster whose sync reply was lost acknowledges the saved run once',
+  async ({ page }) => {
+    await page.goto('/workflow');
+    await page.getByRole('button', { name: '2. Teaming & Analysis' }).click();
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByRole('button', { name: 'Re-run Teaming', exact: true }).click();
+    await expect(page.getByText(/Team review staged: \d+ teams?/)).toBeVisible();
+    // This never-submitted review must survive a reload and still be eligible for its first save.
+    await page.reload();
+    const sync = page.getByRole('button', { name: 'Sync to Supabase', exact: true });
+    await expect(sync).toBeEnabled();
+
+    let reportCommit!: (id: string) => void;
+    let reportFailure!: (error: unknown) => void;
+    const committed = new Promise<string>((resolve, reject) => {
+      reportCommit = resolve;
+      reportFailure = reject;
+    });
+    let releaseReply!: () => void;
+    const released = new Promise<void>((resolve) => {
+      releaseReply = resolve;
+    });
+    const endpoint = '**/functions/v1/team-persistence';
+    let submissions = 0;
+    await page.route(endpoint, async (route) => {
+      try {
+        submissions += 1;
+        const response = await route.fetch();
+        const body = await response.json();
+        expect(response.status()).toBe(200);
+        expect(body.status).toBe('success');
+        expect(body.runId).toEqual(expect.any(String));
+        reportCommit(body.runId);
+        await released;
+      } catch (err) {
+        reportFailure(err);
+      } finally {
+        // Best effort: navigation may already have cancelled the held browser request.
+        await route.abort().catch(() => {});
+      }
+    });
+    try {
+      const [runId] = await Promise.all([committed, sync.click()]);
+      const receipt = (url: URL) =>
+        url.pathname.endsWith('/rest/v1/scheduler_runs') &&
+        url.searchParams.get('id') === 'eq.' + runId;
+      await page.route(receipt, (route) =>
+        route.fulfill({
+          status: 403,
+          contentType: 'application/json',
+          body: JSON.stringify({ message: 'Receipt read refused in this check.' }),
+        })
+      );
+      await page.reload();
+      releaseReply();
+      const retry = page.getByRole('button', { name: 'Check saved status again' });
+      await expect(retry).toBeVisible();
+      await expect(page.getByText(/ready for Supabase sync/)).toHaveCount(0);
+      await expect(sync).toHaveCount(0);
+      await page.unroute(receipt);
+      await retry.click();
+      await expect(
+        page.getByText('This team review was already saved.', { exact: true })
+      ).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Team Review Pending' })).toHaveCount(0);
+      await expect(sync).toHaveCount(0);
+      await expect(page.getByRole('definition').filter({ hasText: runId })).toHaveText(runId);
+      expect(submissions).toBe(1);
+      const { token, anonKey } = await adminSession(page);
+      const audit = await page.request.get(`${stackUrl()}/rest/v1/audit_log`, {
+        params: {
+          select: 'resource_id',
+          organization_id: 'eq.' + SEEDED_ADMIN.organizationId,
+          action: 'eq.team.saved',
+          resource_id: 'eq.' + runId,
+        },
+        headers: { apikey: anonKey, Authorization: `Bearer ${token}` },
+      });
+      expect(audit.status()).toBe(200);
+      expect(await audit.json()).toEqual([{ resource_id: runId }]);
+    } finally {
+      releaseReply();
+      await page.unroute(endpoint);
+    }
+  }
+);
+
 Then('the teams page lists the synced teams after a reload', async ({ page }) => {
   const teams = stateOf(page).teams;
   expect(teams, 'a previous step synced the teams').toBeGreaterThan(0);
@@ -521,12 +609,7 @@ Then('the teams page lists the synced teams after a reload', async ({ page }) =>
   stateOf(page).teamNames = labels.map((label) => label.replace(/^Rename team /, ''));
 });
 
-Then('a failed manual roster save keeps the reviewed player move', async ({ page }) => {
-  await page.goto('/workflow');
-  await page.getByRole('button', { name: '2. Teaming & Analysis' }).click();
-  page.once('dialog', (dialog) => dialog.accept());
-  await page.getByRole('button', { name: 'Re-run Teaming', exact: true }).click();
-  await expect(page.getByText(/Team review staged: \d+ teams?/)).toBeVisible();
+async function moveReviewedPlayer(page: Page) {
   await page.getByRole('button', { name: 'Edit Mode', exact: true }).click();
   const move = page.getByRole('button', { name: /^Move .+ to another team$/ }).first();
   const playerId = await move.getAttribute('data-roster-move');
@@ -544,15 +627,28 @@ Then('a failed manual roster save keeps the reviewed player move', async ({ page
   await dialog.getByRole('button', { name: 'Move player' }).click();
   const moved = page.getByTestId('team-column-' + teamId).getByTestId('player-card-' + playerId);
   await expect(moved).toBeVisible();
+  return { moved, teamId, playerId };
+}
 
-  const directory = (url: URL) =>
+function savedTeamNames(url: URL) {
+  return (
     url.pathname.endsWith('/rest/v1/teams') &&
-    url.searchParams.get('select') === 'id,name,division_id,is_external';
+    url.searchParams.get('select') === 'id,name,division_id,is_external'
+  );
+}
+
+Then('a failed manual roster save keeps the reviewed player move', async ({ page }) => {
+  await page.goto('/workflow');
+  await page.getByRole('button', { name: '2. Teaming & Analysis' }).click();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Re-run Teaming', exact: true }).click();
+  await expect(page.getByText(/Team review staged: \d+ teams?/)).toBeVisible();
+  const { moved } = await moveReviewedPlayer(page);
   let release!: () => void;
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route(directory, async (route) => {
+  await page.route(savedTeamNames, async (route) => {
     await held;
     await route.fulfill({
       status: 403,
@@ -577,9 +673,87 @@ Then('a failed manual roster save keeps the reviewed player move', async ({ page
     await expect(page.getByText('Team review discarded.')).toBeVisible();
   } finally {
     release();
-    await page.unroute(directory);
+    await page.unroute(savedTeamNames);
   }
 });
+
+Then(
+  'an unanswered roster name check preserves the player move for one retry',
+  async ({ page }) => {
+    await page.goto('/teams');
+    await expect(page.getByRole('button', { name: 'Edit Mode', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Team Review Pending' })).toHaveCount(0);
+    const { moved, playerId, teamId } = await moveReviewedPlayer(page);
+    const save = page.getByRole('button', { name: 'Save Changes', exact: true });
+    const isWrite = (req: Request) =>
+      req.method() === 'POST' &&
+      new URL(req.url()).pathname.endsWith('/functions/v1/team-persistence');
+    const writes: Request[] = [];
+    const countWrite = (req: Request) => {
+      if (isWrite(req)) writes.push(req);
+    };
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(savedTeamNames, async (route) => {
+      await held;
+      await route.continue();
+    });
+    page.on('request', countWrite);
+    try {
+      await page.clock.install();
+      await Promise.all([
+        page.waitForRequest((req) => savedTeamNames(new URL(req.url()))),
+        save.click(),
+      ]);
+      await page.clock.fastForward(30_001);
+      await expect(page.getByText(/Saved team names timed out/)).toBeVisible();
+      await expect(moved.getByRole('button', { name: /^Move .+ to another team$/ })).toBeEnabled();
+      const late = page.waitForResponse((response) => savedTeamNames(new URL(response.url())));
+      release();
+      const result = await late;
+      expect(result.ok()).toBe(true);
+      await result.finished();
+      await expect(save).toBeEnabled();
+      expect(writes).toHaveLength(0);
+      await page.unroute(savedTeamNames);
+      const [saved] = await Promise.all([
+        page.waitForResponse((r) => isWrite(r.request())),
+        save.click(),
+      ]);
+      expect(saved.ok()).toBe(true);
+      expect((await saved.json()).status).toBe('success');
+      await expect(page.getByRole('button', { name: 'Edit Mode', exact: true })).toBeVisible();
+      await expect(
+        page.getByRole('status').filter({ hasText: 'Roster changes synced to Supabase.' })
+      ).toBeVisible();
+      expect(writes).toHaveLength(1);
+      const { token, anonKey } = await adminSession(page);
+      const membership = await page.request.get(`${stackUrl()}/rest/v1/team_players`, {
+        params: {
+          select: 'team_id',
+          organization_id: 'eq.' + SEEDED_ADMIN.organizationId,
+          player_id: 'eq.' + playerId,
+        },
+        headers: { apikey: anonKey, Authorization: `Bearer ${token}` },
+      });
+      expect(membership.ok()).toBe(true);
+      expect(await membership.json()).toEqual([{ team_id: teamId }]);
+      const edit = page.getByRole('button', { name: 'Edit Mode', exact: true });
+      await edit.click();
+      await expect(moved).toBeVisible();
+      await page.reload();
+      await edit.click();
+      await expect(moved).toBeVisible();
+      expect(writes).toHaveLength(1);
+    } finally {
+      release();
+      page.off('request', countWrite);
+      await page.unroute(savedTeamNames);
+    }
+  }
+);
 
 When('I rename a synced team using the Teams page', async ({ page }) => {
   const names = stateOf(page).teamNames;

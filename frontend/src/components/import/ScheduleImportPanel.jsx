@@ -98,6 +98,62 @@ const nextLookup = baselinePart('ImportBaselineLookup', (error) =>
   reportOnce('onResult', { status: 'unchecked', message: String(error?.message ?? error) })
 );
 
+/** The import's answer and a requested baseline can be interrupted by an app exit between writes. */
+function LastImportBaseline({ jobId }) {
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState(
+    /** @type {{ status: string, version?: number, message?: string } | null} */ (null)
+  );
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- retry a failed chunk when the admin asks again
+  const Lookup = useMemo(() => nextLookup(), [attempt]);
+  const checking = attempt > 0 && result === null;
+  useEffect(() => {
+    if (!checking) return undefined;
+    const timer = setTimeout(() => {
+      setResult({ status: 'unchecked', message: 'The check received no answer within a minute.' });
+    }, 60000);
+    return () => clearTimeout(timer);
+  }, [checking]);
+  return (
+    <div className="mt-2">
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={checking}
+        onClick={() => {
+          setResult(null);
+          setAttempt((previous) => previous + 1);
+        }}
+      >
+        Check publication baseline
+      </Button>
+      {checking && (
+        <Suspense fallback={null}>
+          <Lookup jobId={jobId} onResult={setResult} />
+        </Suspense>
+      )}
+      <div role="status" className="text-sm text-text-secondary mt-1">
+        {checking && 'Checking this import’s publication baseline…'}
+        {result?.status === 'found' &&
+          `This import recorded published baseline v${result.version}.`}
+        {result?.status === 'unchecked' && `The baseline could not be checked. ${result.message}`}
+        {result?.status === 'none' && (
+          <>
+            <p>No publication baseline was recorded for this import. Its games have been saved.</p>
+            <p>
+              To record the schedule as it stands now, review the files and publication options
+              before choosing Upload to Storage.
+            </p>
+            <a href="/exports" className="linklike">
+              Review the current schedule in Exports
+            </a>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // PR 11: the Practices tab's steps (mapping with its proposals and division settings, the preview with its flags and
 // probable moves, the result) are their own chunk, loaded only when that tab is opened. A chunk that cannot be loaded
 // is said where the steps would be, never left to throw in render; a reload loads it again.
@@ -1240,6 +1296,9 @@ function ScheduleImportWorkflow({
                 {K.describeLast(lastImport)}
               </p>
               <p className="text-xs text-text-muted mt-1 max-w-prose">{K.lastNote}</p>
+              {K.recordsBaseline && (
+                <LastImportBaseline key={lastImport.id} jobId={lastImport.id} />
+              )}
               <div className="mt-2">
                 <Button
                   variant="danger"

@@ -56,3 +56,5 @@ Feature: Importing a game schedule that already exists (schedule expansion, PR 6
     When I choose to import without recording a baseline
     Then the schedule import is applied and its games are Published
     And the import has no recorded publication baseline
+    When the connection is restored and I check the reopened import's publication baseline
+    Then I can review the current schedule in Exports before publishing it

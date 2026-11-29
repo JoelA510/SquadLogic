@@ -67,6 +67,8 @@ import {
   heldSeatsFromSnapshot,
   isUuid,
 } from '../utils/teamReviewPersistence.js';
+import { readTeamReviewReceipt } from '../utils/teamReviewReceipt.js';
+import { withTimeout } from '../lib/withTimeout.js';
 
 const {
   maxRosterSize: DEFAULT_MAX_ROSTER_SIZE,
@@ -1089,7 +1091,8 @@ export default function TeamAnalysisPage() {
     () => new Map(directoryTeams.map((entry) => [entry.id, entry.name])),
     [directoryTeams]
   );
-  const loadedReviewKeyRef = useRef(null);
+  const [loadedReviewKey, setLoadedReviewKey] = useState(null);
+  const [restoredReceipt, setRestoredReceipt] = useState(null);
   const navigate = useNavigate();
   // A completed season is history: no teams are generated, edited or saved in it (the database
   // refuses the write too, `season_completed`).
@@ -1276,7 +1279,9 @@ export default function TeamAnalysisPage() {
   }, [currentOrganization?.id, currentSeasonSetting?.id]);
 
   useEffect(() => {
-    loadedReviewKeyRef.current = reviewStorageKey;
+    setLoadedReviewKey(reviewStorageKey);
+    setRestoredReceipt(null);
+    setReviewMessage('');
     // Another organization's or season's review: what was announced was about the last one.
     setPlacementAnnouncement('');
     if (!reviewStorageKey || typeof sessionStorage === 'undefined') {
@@ -1286,7 +1291,9 @@ export default function TeamAnalysisPage() {
 
     try {
       const storedReview = sessionStorage.getItem(reviewStorageKey);
-      setStagedReview(storedReview ? JSON.parse(storedReview) : null);
+      const draft = storedReview ? JSON.parse(storedReview) : null;
+      setStagedReview(draft);
+      if (draft) setRestoredReceipt({ key: reviewStorageKey, draft, status: 'checking' });
     } catch {
       setStagedReview(null);
     }
@@ -1295,7 +1302,7 @@ export default function TeamAnalysisPage() {
   useEffect(() => {
     if (
       !reviewStorageKey ||
-      loadedReviewKeyRef.current !== reviewStorageKey ||
+      loadedReviewKey !== reviewStorageKey ||
       typeof sessionStorage === 'undefined'
     ) {
       return;
@@ -1306,7 +1313,59 @@ export default function TeamAnalysisPage() {
     } else {
       sessionStorage.removeItem(reviewStorageKey);
     }
-  }, [reviewStorageKey, stagedReview]);
+  }, [loadedReviewKey, reviewStorageKey, stagedReview]);
+
+  const receiptForReview =
+    restoredReceipt?.key === reviewStorageKey && restoredReceipt?.draft === stagedReview
+      ? restoredReceipt
+      : null;
+  const needsReceipt = Boolean(receiptForReview && receiptForReview.status !== 'ready');
+  const receiptOrgId = currentOrganization?.id;
+  const receiptSeasonId = currentSeasonSetting?.id;
+  useEffect(() => {
+    if (receiptForReview?.status !== 'checking') return undefined;
+    let current = true;
+    const snapshot = receiptForReview.draft.snapshot;
+    withTimeout(
+      readTeamReviewReceipt(supabase, snapshot, receiptOrgId, receiptSeasonId),
+      30000,
+      'Saved team review check'
+    ).then(
+      (status) => {
+        if (!current) return;
+        if (status === 'saved') {
+          setStagedReview((draft) => (draft === receiptForReview.draft ? null : draft));
+          setRestoredReceipt((receipt) => (receipt === receiptForReview ? null : receipt));
+          const taken = waitlistPlayersToActivate(
+            snapshot.runMetadata?.results,
+            snapshot.payload?.teamPlayerRows
+          );
+          setReviewMessage(
+            'This team review was already saved.' +
+              (taken.length
+                ? ' Check the status of players taken off the waitlist on the Players page.'
+                : '')
+          );
+        } else {
+          setRestoredReceipt({
+            ...receiptForReview,
+            status: status === 'unsaved' ? 'ready' : 'different',
+          });
+        }
+      },
+      (error) => {
+        if (current)
+          setRestoredReceipt({
+            ...receiptForReview,
+            status: 'unchecked',
+            message: error?.message || 'The saved team run could not be read.',
+          });
+      }
+    );
+    return () => {
+      current = false;
+    };
+  }, [receiptForReview, receiptOrgId, receiptSeasonId]);
 
   // E2: the divisions under the program each is in, only when the league has a program of its
   // own with one of them in it; otherwise null and the overview is a flat list, no heading.
@@ -1740,6 +1799,7 @@ export default function TeamAnalysisPage() {
     if (seasonReadOnly || generationBlocked) return;
     setIsGenerating(true);
     setGenerationError(null);
+    setManualSaveMessage('');
     setPlacementAnnouncement('');
     try {
       const user = authUser || session?.user;
@@ -2206,6 +2266,7 @@ export default function TeamAnalysisPage() {
   }, []);
   const handlePersistSuccess = useCallback(
     (result) => {
+      setManualSaveMessage('');
       if (stagedReview) {
         const savedSnapshot = stagedReview.snapshot;
         setStagedReview(null);
@@ -2237,6 +2298,7 @@ export default function TeamAnalysisPage() {
 
   const handleDiscardReview = useCallback(() => {
     pendingManualSave.current = null;
+    setManualSaveMessage('');
     setStagedReview(null);
     setPlacementAnnouncement('');
     setManualTeams(null);
@@ -2268,9 +2330,10 @@ export default function TeamAnalysisPage() {
       if (!currentSeasonSetting?.id) throw new Error('Select an active season.');
       if (!canManageTeams) throw new Error('Admin team-management permission is required.');
 
-      const currentNames = await readCurrentTeamNames(
-        currentOrganization.id,
-        currentSeasonSetting.id
+      const currentNames = await withTimeout(
+        readCurrentTeamNames(currentOrganization.id, currentSeasonSetting.id),
+        30_000,
+        'Saved team names'
       );
       if (!isCurrent()) return;
       const snapshot = buildManualRosterSnapshot({
@@ -2314,6 +2377,8 @@ export default function TeamAnalysisPage() {
         }
 
         setManualSaveMessage('Roster changes synced to Supabase.');
+        refreshPersistence();
+        refetchTeam?.();
       }
 
       setIsEditMode(false);
@@ -2333,6 +2398,8 @@ export default function TeamAnalysisPage() {
     authUser,
     divisionRows,
     manualTeams,
+    refreshPersistence,
+    refetchTeam,
     session?.access_token,
     session?.user,
     stagedReview,
@@ -2574,7 +2641,11 @@ export default function TeamAnalysisPage() {
               <Button
                 variant={isEditMode ? 'primary' : 'secondary'}
                 onClick={handleEditButtonClick}
-                disabled={manualSaveState === 'saving'}
+                disabled={
+                  manualSaveState === 'saving' ||
+                  needsReceipt ||
+                  (!stagedReview && (persistenceLoading || Boolean(persistenceError)))
+                }
                 className="flex items-center gap-2"
               >
                 {isEditMode ? <Save size={18} /> : <Edit2 size={18} />}
@@ -2589,6 +2660,14 @@ export default function TeamAnalysisPage() {
         )}
       </div>
 
+      <p
+        role="status"
+        aria-atomic="true"
+        className={manualSaveMessage ? 'text-sm text-text-secondary' : 'sr-only'}
+      >
+        {manualSaveMessage}
+      </p>
+
       {/* Above the views, not inside the generated-teams one: a review's status outlives the
           view it was staged in. After a sync the page reads the synced run back and shows its
           loading view meanwhile, so a line kept inside the one view was lost. */}
@@ -2601,7 +2680,9 @@ export default function TeamAnalysisPage() {
               </h3>
               <p className="text-sm text-text-secondary">
                 {reviewMessage ||
-                  `${stagedReview.programName || 'Selected division'} is ready for Supabase sync.`}
+                  (needsReceipt
+                    ? 'Review the saved status below before syncing this draft.'
+                    : `${stagedReview.programName || 'Selected division'} is ready for Supabase sync.`)}
               </p>
             </div>
             {stagedReview && (
@@ -2713,11 +2794,6 @@ export default function TeamAnalysisPage() {
             </p>
           </div>
           <div className="card-body">
-            {manualSaveMessage && (
-              <p role="status" className="secondary" style={{ margin: '0 0 12px' }}>
-                {manualSaveMessage}
-              </p>
-            )}
             {rosterDirectory.status === 'error' ? (
               <div className="space-y-4">
                 <DataErrorBanner
@@ -2757,11 +2833,40 @@ export default function TeamAnalysisPage() {
             generatedAt={activeTeamData.generatedAt}
           />
           <TeamSizeOutcomeList results={displayPersistenceSnapshot?.runMetadata?.results} />
-          <TeamPersistencePanel
-            teamPersistenceSnapshot={displayPersistenceSnapshot}
-            canSync={canManageTeams && Boolean(stagedReview)}
-            onPersistSuccess={stagedReview ? handlePersistSuccess : undefined}
-          />
+          {needsReceipt ? (
+            <div className="rounded-xl border border-border-subtle bg-bg-surface p-4">
+              <p role="status">
+                {receiptForReview.status === 'checking' &&
+                  'Checking whether this team review was already saved…'}
+                {receiptForReview.status === 'unchecked' &&
+                  `The draft is still here. Its saved status could not be checked. ${receiptForReview.message}`}
+                {receiptForReview.status === 'different' &&
+                  'This run already exists. Its saved contents or this draft’s overrides could not be matched. Syncing this draft can replace saved roster changes. Discard it to view the saved roster, or continue reviewing your changes.'}
+              </p>
+              {receiptForReview.status === 'unchecked' && (
+                <Button
+                  variant="secondary"
+                  onClick={() => setRestoredReceipt({ ...receiptForReview, status: 'checking' })}
+                >
+                  Check saved status again
+                </Button>
+              )}
+              {receiptForReview.status === 'different' && (
+                <Button
+                  variant="secondary"
+                  onClick={() => setRestoredReceipt({ ...receiptForReview, status: 'ready' })}
+                >
+                  Continue reviewing this draft
+                </Button>
+              )}
+            </div>
+          ) : (
+            <TeamPersistencePanel
+              teamPersistenceSnapshot={displayPersistenceSnapshot}
+              canSync={canManageTeams && Boolean(stagedReview)}
+              onPersistSuccess={stagedReview ? handlePersistSuccess : undefined}
+            />
+          )}
           <PlayUpList
             results={displayPersistenceSnapshot?.runMetadata?.results}
             divisions={descriptorSet.divisionDescriptors}

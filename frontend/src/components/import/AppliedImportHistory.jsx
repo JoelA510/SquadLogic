@@ -23,15 +23,21 @@ function rollbackOutcome(receipt) {
     const details = Array.isArray(receipt.blocked) ? receipt.blocked : receipt.blocked?.sample;
     const reasons = [
       ...new Set(
-        (Array.isArray(details) ? details : []).map((item) => item?.reason).filter(Boolean)
+        (Array.isArray(details) ? details : [])
+          .map(
+            (item) => typeof item?.reason === 'string' && item.reason.trim().replaceAll('_', ' ')
+          )
+          .filter(Boolean)
       ),
     ];
-    return [`${receipt.blocked_records} records remain.`, reasons.join(', ')]
-      .filter(Boolean)
-      .join(' ');
+    const count = receipt.blocked_records;
+    const explanation = reasons.length ? ` (${reasons.join(', ')})` : '';
+    return `${count} ${count === 1 ? 'record remains' : 'records remain'}${explanation}.`;
   }
-  if (receipt?.blocked_assigned_coaches > 0)
-    return `${receipt.blocked_assigned_coaches} assigned coaches remain. Remove their assignments before retrying.`;
+  if (receipt?.blocked_assigned_coaches > 0) {
+    const count = receipt.blocked_assigned_coaches;
+    return `${count} assigned ${count === 1 ? 'coach remains' : 'coaches remain'}. Remove their assignments before retrying.`;
+  }
   return 'The rollback did not finish. Review the current result before retrying.';
 }
 

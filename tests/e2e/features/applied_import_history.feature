@@ -18,3 +18,17 @@ Feature: Recover an applied import after reopening Data Import
     When I confirm rollback of that saved field file
     Then the imported field slot should be removed from the facilities database
     And a new Data Import visit shows that exact field file was rolled back
+
+  Scenario: A later booking's rollback explanation survives a new visit
+    Given I am logged into SquadLogic as an "admin"
+    And I have navigated to the Data Import page
+    And I upload a valid field slot CSV file
+    When I apply the field slot CSV import
+    Given a team has booked the practice slot from that field file
+    And I have navigated to the Data Import page
+    When I review the saved field file
+    And I confirm rollback of the booked field file
+    Then the focused rollback result explains that the practice slot is in use
+    Given I have navigated to the Data Import page
+    When I review the saved field file
+    Then the saved rollback result explains that the practice slot is in use

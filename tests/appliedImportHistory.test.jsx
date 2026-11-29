@@ -131,7 +131,7 @@ describe('applied import history', () => {
           field_rollback: {
             status: 'completed_with_warnings',
             blocked_records: 1,
-            blocked: { sample: [{ reason: 'future booking' }] },
+            blocked: { sample: [{ kind: 'fields', id: 'field-1', reason: 'bookings_exist' }] },
           },
         },
       }),
@@ -145,7 +145,7 @@ describe('applied import history', () => {
     fireEvent.click(review);
     let dialog = screen.getByRole('dialog');
     expect(dialog).toHaveTextContent('Import ID chosen');
-    expect(dialog).toHaveTextContent('future booking');
+    expect(dialog).toHaveTextContent('1 record remains (bookings exist).');
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(scope.rollback).not.toHaveBeenCalled();
@@ -167,6 +167,28 @@ describe('applied import history', () => {
     expect(screen.getByText('same.csv — Rolled back.')).toHaveFocus();
   });
 
+  it('announces the reasons in a live field rollback result', async () => {
+    seed([job('held-slots')]);
+    scope.rollback.mockResolvedValue({
+      status: 'completed_with_warnings',
+      blocked_records: 2,
+      blocked: [
+        { kind: 'game_slots', id: 'game-slot-1', reason: 'game_slot_in_use' },
+        { kind: 'practice_slots', id: 'practice-slot-1', reason: 'practice_slot_in_use' },
+      ],
+    });
+    render(<AppliedImportHistory />);
+    fireEvent.click(screen.getByRole('button', { name: 'Review applied imports' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Review same.csv' }));
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm rollback' })
+    );
+    const notice = await screen.findByText(
+      'same.csv — 2 records remain (game slot in use, practice slot in use).'
+    );
+    expect(notice).toHaveFocus();
+  });
+
   it('recovers a failed history read without invoking rollback', async () => {
     seed([job('saved')]);
     vi.spyOn(historyClient, 'readAppliedImportHistory').mockRejectedValueOnce(
@@ -180,14 +202,17 @@ describe('applied import history', () => {
     expect(scope.rollback).not.toHaveBeenCalled();
   });
 
-  it('identifies assigned coaches still awaiting rollback in the stored receipt', async () => {
+  it.each([
+    [1, '1 assigned coach remains.'],
+    [2, '2 assigned coaches remain.'],
+  ])('identifies %i assigned coaches in the stored receipt', async (count, message) => {
     seed([
       job('coach-held', {
         job_type: 'registration',
         status: 'completed_with_warnings',
         warning_summary: {
           coach_finalize: {},
-          coach_rollback: { status: 'completed_with_warnings', blocked_assigned_coaches: 2 },
+          coach_rollback: { status: 'completed_with_warnings', blocked_assigned_coaches: count },
         },
       }),
     ]);
@@ -198,7 +223,7 @@ describe('applied import history', () => {
     });
     fireEvent.click(await screen.findByRole('button', { name: 'Review same.csv' }));
     const review = screen.getByRole('dialog');
-    expect(review).toHaveTextContent('2 assigned coaches remain.');
+    expect(review).toHaveTextContent(message);
     expect(within(review).getByRole('button', { name: 'Confirm rollback' })).toBeEnabled();
     expect(scope.rollback).not.toHaveBeenCalled();
   });

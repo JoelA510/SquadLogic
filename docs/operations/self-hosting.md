@@ -177,7 +177,7 @@ Set `SQUADLOGIC_PROJECT_URL`, `SQUADLOGIC_PROJECT_PUBLIC_KEY` and `SQUADLOGIC_AU
 current shell and run `node scripts/desktop/check-personal-deployment.mjs` from this release.
 The check verifies the address and requests `desktop_sync_capabilities()` at that API origin.
 This release requires exactly desktop protocol 1, cloud snapshot envelope 1 and typed archive
-schema 5, which carries native league, schedule, history and facility-attachment records.
+schema 16, which carries native league, schedule, history and facility-attachment records.
 Other versions stop at setup before sign-in or transfer. The checker also requires
 `organization_snapshot`, `reviewed_apply` and `version_restore`. A 404 calls for checking the release,
 migrations and Data API schema cache. A 401 or 403 calls for checking the public key and the

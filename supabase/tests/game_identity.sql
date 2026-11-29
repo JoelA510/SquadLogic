@@ -33,7 +33,7 @@ BEGIN;
 \set squadlogic_fixture_include 1
 \ir _fixtures.sql
 
-SELECT plan(100);
+SELECT plan(101);
 
 -- ── Helpers ────────────────────────────────────────────────────────────────
 -- err: SQLSTATE:DETAIL of the first error, or 'no error' (the statement's effect stays).
@@ -479,6 +479,9 @@ SELECT is(pg_temp.err($$SELECT pg_temp.save(pg_temp.set7(jsonb_build_object(
         'a1111111-1111-1111-1111-0000000d0e05', pg_temp.mv('a1111111-1111-1111-1111-0000000d0e05', 'a1111111-1111-1111-1111-0000000d00d4'),
         'a1111111-1111-1111-1111-0000000d0e07', pg_temp.mv('a1111111-1111-1111-1111-0000000d0e07', 'a1111111-1111-1111-1111-0000000d00d3'))))$$),
     'no error', 'but the save swaps them');
+SELECT is((SELECT right(previous_value->>'game_slot_id',4)||'>'||right(current_value->>'game_slot_id',4)
+    FROM public.league_record_versions WHERE kind='game' AND record_id='a1111111-1111-1111-1111-0000000d0e05'
+    ORDER BY revision DESC LIMIT 1),'00d3>00d4','the saved swap records the two actual slots as one revision');
 SELECT is(pg_temp.placed('a1111111-1111-1111-1111-0000000d0e05') || ' ' || pg_temp.placed('a1111111-1111-1111-1111-0000000d0e07'),
     '0005>0006@00d4/1 0005>0006@00d3/1', 'each keeps its id at the other''s place');
 -- A row without an id is upserted on the tuple, as before: a move is a new row.

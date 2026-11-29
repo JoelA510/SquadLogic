@@ -174,6 +174,18 @@ const REGISTRY = {
     class: 'writer',
     why: 'removes the clubs and shells the import created, when nothing else references them',
   },
+  'sql:fn:league_version_labels': {
+    class: 'by-id',
+    why: 'captures the names of both original sides of a fixture by their recorded team IDs',
+  },
+  'sql:fn:preview_league_record_restore': {
+    class: 'by-id',
+    why: 'reads the historical team by ID and checks the destination team of a roster move',
+  },
+  'sql:fn:apply_league_record_restore': {
+    class: 'writer',
+    why: 'locks the reviewed team and restores its name or the selected player membership',
+  },
   'sql:fn:map_game_import_job': {
     class: 'by-id',
     why: 'validates the team ids the admin mapped against the organization',

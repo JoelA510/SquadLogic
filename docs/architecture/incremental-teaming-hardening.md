@@ -56,6 +56,13 @@ See also: [`team-generation.md`](team-generation.md) (current algorithm design),
    Practice previews and manual team pickers also display the current names for roster UUIDs.
    The practice scheduler continues to receive only teams from the saved team run.
 
+   On reopening a staged review, Teams reads its exact run UUID in the selected organization and
+   season. A completed run with matching parameters, metrics, results, team rows and assignments
+   acknowledges the saved review and clears its local draft. An absent run leaves its draft available
+   for a first save. A failed read can be retried. A differing run or unverified override keeps the
+   draft until the administrator chooses to continue reviewing it or discard it. Restoring the page
+   never resubmits the roster or activates waitlisted players.
+
 **Key seam:** today the persistence layer already understands team UUIDs and
 `assignment_source`, but **the generator never receives them back** — there is no
 `existingSnapshot` input. Closing that loop is the core of this effort.

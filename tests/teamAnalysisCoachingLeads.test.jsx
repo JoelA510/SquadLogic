@@ -493,6 +493,7 @@ describe('TeamAnalysisPage :: coaching leads', () => {
         await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
         fireEvent.click(screen.getByRole('button', { name: 'Discard Review' }));
         expect(screen.getByText('Team review discarded.')).toBeVisible();
+        expect(screen.queryByText('Saving roster changes…')).not.toBeInTheDocument();
         await act(async () => pending.resolve({ ok: true, teams: [] }));
         expect(screen.queryByText('Team Review Pending')).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Discard Review' })).not.toBeInTheDocument();
@@ -523,6 +524,31 @@ describe('TeamAnalysisPage :: coaching leads', () => {
         expect(screen.getByTestId('stub-roster-manager')).toBe(editor);
         expect(editor.closest('[inert]')).toBeNull();
       } finally {
+        read.mockRestore();
+      }
+    });
+
+    it('keeps the editor available when a timed-out name check later succeeds', async () => {
+      seedImport(12, [1]);
+      await openEditor();
+      const editor = screen.getByTestId('stub-roster-manager');
+      const pending = Promise.withResolvers();
+      const read = vi
+        .spyOn(scheduleReports, 'readSeasonTeamDirectory')
+        .mockReturnValueOnce(pending.promise);
+      vi.useFakeTimers();
+      try {
+        fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+        expect(read).toHaveBeenCalledTimes(1);
+        await act(() => vi.advanceTimersByTimeAsync(30_000));
+        expect(screen.getByText(/Saved team names timed out/)).toBeVisible();
+        expect(screen.getByRole('button', { name: 'Save Changes' })).toBeEnabled();
+        await act(async () => pending.resolve({ ok: true, teams: [] }));
+        expect(screen.getByTestId('stub-roster-manager')).toBe(editor);
+        expect(editor.closest('[inert]')).toBeNull();
+        expect(screen.queryByText('Roster changes staged for review.')).not.toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
         read.mockRestore();
       }
     });

@@ -16,6 +16,7 @@ tauri-build = { version = "=2.7.1", features = [] }
 [dependencies]
 argon2 = { version = "=0.5.3", features = ["zeroize"] }
 base64 = "=0.22.1"
+reqwest = { version = "=0.13.5", default-features = false, features = ["blocking", "form", "json", "query", "native-tls-no-alpn"] }
 chrono = { version = "=0.4.45", default-features = false, features = ["std"] }
 chrono-tz = "=0.10.4"
 dirs = "=7.0.0"
@@ -28,7 +29,7 @@ serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.151"
 sha2 = "=0.10.9"
 tauri = { version = "=2.12.2", features = [] }
-uuid = { version = "=1.24.0", features = ["v4"] }
-windows = { version = "=0.62.2", features = ["Data_Pdf","Foundation","Graphics_Imaging","Storage_Streams","Win32_System_WinRT"] }
+uuid = { version = "=1.24.0", features = ["v4", "serde"] }
+windows = { version = "=0.62.2", features = ["Data_Pdf", "Foundation", "Graphics_Imaging", "Storage_Streams", "Win32_System_WinRT"] }
 windows-sys = { version = "=0.61.2", features = ["Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_UI_Controls_Dialogs", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 zeroize = "=1.9.2"

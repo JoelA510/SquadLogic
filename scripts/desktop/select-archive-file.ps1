@@ -22,6 +22,9 @@ public static class SquadLogicFileDialog {
     [DllImport("user32")] private static extern bool EnumChildWindows(IntPtr window, Visitor visit, IntPtr unused);
     [DllImport("user32")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
     [DllImport("user32")] private static extern int GetDlgCtrlID(IntPtr window);
+    [DllImport("user32")] private static extern IntPtr GetParent(IntPtr window);
+    [DllImport("user32")] private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32")] private static extern bool IsWindowEnabled(IntPtr window);
     [DllImport("user32", CharSet=CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
     [DllImport("user32", CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder text, int size);
     [DllImport("user32", EntryPoint="SendMessageTimeoutW", CharSet=CharSet.Unicode)]
@@ -29,6 +32,29 @@ public static class SquadLogicFileDialog {
     [DllImport("user32", EntryPoint="SendMessageTimeoutW", CharSet=CharSet.Unicode)]
     private static extern IntPtr ReadText(IntPtr window, uint message, IntPtr size, StringBuilder text, uint flags, uint timeout, out IntPtr result);
     [DllImport("user32")] private static extern bool PostMessage(IntPtr window, uint message, IntPtr param, IntPtr value);
+    // The shell uses Edit/1001 for other controls, including search. The filename is
+    // edt1 or an edit inside the documented cmb13 filename combo. Scope the entire walk
+    // to this dialog so an unrelated control cannot supply a successful text readback.
+    private static bool IsFilename(IntPtr edit, IntPtr dialog) {
+        for (IntPtr control = edit; control != IntPtr.Zero && control != dialog; control = GetParent(control)) {
+            int id = GetDlgCtrlID(control);
+            if (id == 1148 || (control == edit && id == 1152)) return true;
+        }
+        // The modern common dialog hosts its filename in a shell combo with no numeric ID.
+        IntPtr combo = GetParent(edit);
+        var name = new StringBuilder(128);
+        GetClassName(combo, name, name.Capacity);
+        if (GetDlgCtrlID(edit) != 1001 || name.ToString() != "ComboBox") return false;
+        GetClassName(GetParent(combo), name, name.Capacity);
+        return name.ToString() == "FloatNotifySink";
+    }
+    public static bool Ready(IntPtr edit, bool save) {
+        if (!save) return true;
+        var text = new StringBuilder(260);
+        IntPtr length;
+        return ReadText(edit, 0x000D, (IntPtr)text.Capacity, text, 2, 3000, out length) != IntPtr.Zero
+            && (text.ToString() == "SquadLogic league.squadlogic" || text.ToString() == "SquadLogic league");
+    }
     public static bool Select(IntPtr edit, IntPtr button, string path) {
         const uint wmSetText = 0x000C, wmGetText = 0x000D, bmClick = 0x00F5, abortIfHung = 2;
         IntPtr result;
@@ -51,7 +77,8 @@ public static class SquadLogicFileDialog {
             EnumChildWindows(window, (child, ignored) => {
                 int id = GetDlgCtrlID(child);
                 GetClassName(child, kind, kind.Capacity);
-                if (kind.ToString() == "Edit" && (id == 1001 || id == 1148 || id == 1152)) controls[0] = child;
+                if (!IsWindowVisible(child) || !IsWindowEnabled(child)) return true;
+                if (kind.ToString() == "Edit" && IsFilename(child, window)) controls[0] = child;
                 if (kind.ToString() == "Button" && id == 1) controls[1] = child;
                 return true;
             }, IntPtr.Zero);
@@ -64,10 +91,12 @@ public static class SquadLogicFileDialog {
 $until = [DateTime]::UtcNow.AddSeconds(30)
 do {
     $controls = [SquadLogicFileDialog]::Find($ApplicationProcessId, "$Mode encrypted league archive")
-    if ($controls[0] -ne [IntPtr]::Zero -and $controls[1] -ne [IntPtr]::Zero) { break }
+    $ready = $controls[0] -ne [IntPtr]::Zero -and $controls[1] -ne [IntPtr]::Zero -and
+        [SquadLogicFileDialog]::Ready($controls[0], $Mode -eq 'Save')
+    if ($ready) { break }
     Start-Sleep -Milliseconds 125
 } while ([DateTime]::UtcNow -lt $until)
-if ($controls[0] -eq [IntPtr]::Zero -or $controls[1] -eq [IntPtr]::Zero) {
+if (!$ready) {
     throw "The $Mode file dialog did not expose its file name and confirmation controls."
 }
 if (![SquadLogicFileDialog]::Select($controls[0], $controls[1], $ArchivePath)) {

@@ -1,8 +1,12 @@
 //! Operations on the current unlocked profile's league database.
+mod blackout_note;
 mod diagnostics;
 mod division_rules;
+mod facilities;
 mod registrations;
 mod roster;
+mod scheduling;
+mod seasons;
 #[cfg(test)]
 mod tests;
 
@@ -62,7 +66,7 @@ pub(crate) fn migrate(connection: &mut Connection) -> std::result::Result<(), St
             [],
             |row| row.get(0),
         )?;
-        if version > 3 {
+        if version > 5 {
             return Err(Error(
                 "VERSION: This league database needs a newer desktop application.".into(),
             ));
@@ -79,6 +83,20 @@ pub(crate) fn migrate(connection: &mut Connection) -> std::result::Result<(), St
         }
         if version < 3 {
             tx.execute_batch("ALTER TABLE local_divisions ADD COLUMN roster_limits TEXT; INSERT INTO local_domain_migrations(version) VALUES (3);")?;
+        }
+        if version < 4 {
+            tx.execute_batch(include_str!("facilities.sql"))?;
+            tx.execute(
+                "INSERT INTO local_domain_migrations(version) VALUES (4)",
+                [],
+            )?;
+        }
+        if version < 5 {
+            tx.execute_batch(include_str!("scheduling.sql"))?;
+            tx.execute(
+                "INSERT INTO local_domain_migrations(version) VALUES (5)",
+                [],
+            )?;
         }
         tx.commit()?;
         Ok(())
@@ -104,9 +122,71 @@ enum Action {
     },
     ReadLeague {
         league_id: String,
+        season_id: Option<String>,
+    },
+    ListSeasons {
+        league_id: String,
+    },
+    ReadSchedule {
+        league_id: String,
+        season_id: String,
+    },
+    ChangeSchedule {
+        league_id: String,
+        season_id: String,
+        expected_revision: i64,
+        operation_id: String,
+        edit: scheduling::Edit,
+    },
+    SaveSeasonSettings {
+        league_id: String,
+        season_id: String,
+        expected_revision: i64,
+        operation_id: String,
+        settings: seasons::Settings,
+    },
+    SaveDivisionAgeBand {
+        league_id: String,
+        season_id: String,
+        expected_revision: i64,
+        operation_id: String,
+        division_id: String,
+        band: division_rules::AgeBand,
+    },
+    CreateSeason {
+        league_id: String,
+        expected_revision: i64,
+        operation_id: String,
+        season_name: String,
+        season_year: i32,
+    },
+    SetActiveSeason {
+        league_id: String,
+        season_id: String,
+        expected_revision: i64,
+        operation_id: String,
+    },
+    ReadFacilities {
+        league_id: String,
+        season_id: String,
+    },
+    SaveFacility {
+        league_id: String,
+        season_id: String,
+        expected_revision: i64,
+        operation_id: String,
+        record: facilities::Record,
+    },
+    RemoveBlackout {
+        league_id: String,
+        season_id: String,
+        expected_revision: i64,
+        operation_id: String,
+        blackout_id: String,
     },
     SaveDivisionRosterLimits {
         league_id: String,
+        season_id: Option<String>,
         expected_revision: i64,
         operation_id: String,
         division_id: String,
@@ -114,12 +194,14 @@ enum Action {
     },
     PreviewRegistrations {
         league_id: String,
+        season_id: Option<String>,
         expected_revision: i64,
         rows: Vec<registrations::Player>,
     },
     ApplyRegistrations {
         operation_id: String,
         league_id: String,
+        season_id: Option<String>,
         expected_revision: i64,
         rows: Vec<registrations::Player>,
         preview_token: String,
@@ -127,6 +209,7 @@ enum Action {
     SaveRoster {
         operation_id: String,
         league_id: String,
+        season_id: Option<String>,
         expected_revision: i64,
         division_id: String,
         teams: Vec<roster::Team>,
@@ -135,7 +218,8 @@ enum Action {
     },
 }
 
-const SUMMARY: &str = "SELECT l.id,l.name,s.id,s.name,s.season_year,l.revision
+const SUMMARY: &str =
+    "SELECT l.id,l.name,s.id,s.name,s.season_year,l.revision,s.time_zone,s.start_date,s.end_date
     FROM local_leagues l JOIN local_seasons s ON s.id=l.season_id AND s.league_id=l.id";
 
 fn summary(row: &rusqlite::Row) -> rusqlite::Result<Value> {
@@ -143,7 +227,8 @@ fn summary(row: &rusqlite::Row) -> rusqlite::Result<Value> {
         "id": row.get::<_,String>(0)?, "name": row.get::<_,String>(1)?,
         "seasonId": row.get::<_,String>(2)?, "seasonName": row.get::<_,String>(3)?,
         "seasonYear": row.get::<_,i32>(4)?, "revision": row.get::<_,i64>(5)?,
-        "ageCutoffMode": "school_year_aug_jul"
+        "ageCutoffMode": "school_year_aug_jul", "timeZone":row.get::<_,Option<String>>(6)?,
+        "startDate":row.get::<_,Option<String>>(7)?,"endDate":row.get::<_,Option<String>>(8)?
     }))
 }
 
@@ -167,8 +252,13 @@ fn scope(db: &Connection, profile: &str, league_id: &str, expected: i64) -> Resu
     Ok(current["seasonId"].as_str().unwrap().to_owned())
 }
 
-fn snapshot(db: &Connection, profile: &str, league_id: &str) -> Result<Value> {
-    let league = league(db, profile, league_id)?;
+fn snapshot(
+    db: &Connection,
+    profile: &str,
+    league_id: &str,
+    select: Option<&str>,
+) -> Result<Value> {
+    let league = seasons::for_read(db, profile, league_id, select)?;
     let season = league["seasonId"].as_str().unwrap();
     let divisions = division_rules::read(db, season)?;
     let players = registrations::read(db, season)?;
@@ -207,19 +297,60 @@ fn perform(db: &mut Connection, profile: &str, request: Value) -> Result<Value> 
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             return Ok(Value::Array(rows));
         }
-        Action::ReadLeague { league_id } => {
+        Action::ReadLeague {
+            league_id,
+            season_id,
+        } => {
             let tx = db.transaction()?;
-            let result = snapshot(&tx, profile, league_id)?;
+            let result = snapshot(&tx, profile, league_id, season_id.as_deref())?;
+            tx.commit()?;
+            return Ok(result);
+        }
+        Action::ListSeasons { league_id } => return seasons::list(db, profile, league_id),
+        Action::ReadSchedule {
+            league_id,
+            season_id,
+        } => {
+            let tx = db.transaction()?;
+            let context = seasons::for_read(&tx, profile, league_id, Some(season_id))?;
+            let result = scheduling::read(
+                &tx,
+                league_id,
+                season_id,
+                context["revision"].as_i64().unwrap(),
+            )?;
+            tx.commit()?;
+            return Ok(result);
+        }
+        Action::ReadFacilities {
+            league_id,
+            season_id,
+        } => {
+            let tx = db.transaction()?;
+            let context = seasons::for_read(&tx, profile, league_id, Some(season_id))?;
+            let result = facilities::read(
+                &tx,
+                league_id,
+                season_id,
+                context["revision"].as_i64().unwrap(),
+            )?;
             tx.commit()?;
             return Ok(result);
         }
         Action::PreviewRegistrations {
             league_id,
+            season_id,
             expected_revision,
             rows,
         } => {
             let tx = db.transaction()?;
-            let season = scope(&tx, profile, league_id, *expected_revision)?;
+            let season = seasons::write_scope(
+                &tx,
+                profile,
+                league_id,
+                *expected_revision,
+                season_id.as_deref(),
+            )?;
             let token = registrations::review_token(profile, league_id, *expected_revision, rows)?;
             let (mut receipt, _) =
                 registrations::apply(&tx, profile, &season, rows, *expected_revision)?;
@@ -228,6 +359,13 @@ fn perform(db: &mut Connection, profile: &str, request: Value) -> Result<Value> 
             return Ok(receipt);
         }
         Action::CreateLeague { operation_id, .. }
+        | Action::CreateSeason { operation_id, .. }
+        | Action::SaveSeasonSettings { operation_id, .. }
+        | Action::ChangeSchedule { operation_id, .. }
+        | Action::SaveDivisionAgeBand { operation_id, .. }
+        | Action::SetActiveSeason { operation_id, .. }
+        | Action::SaveFacility { operation_id, .. }
+        | Action::RemoveBlackout { operation_id, .. }
         | Action::SaveDivisionRosterLimits { operation_id, .. }
         | Action::ApplyRegistrations { operation_id, .. }
         | Action::SaveRoster { operation_id, .. } => id(operation_id)?.to_owned(),
@@ -284,12 +422,19 @@ fn perform(db: &mut Connection, profile: &str, request: Value) -> Result<Value> 
         }
         Action::SaveDivisionRosterLimits {
             league_id,
+            season_id,
             expected_revision,
             division_id,
             roster_limits,
             ..
         } => {
-            let season = scope(&tx, profile, &league_id, expected_revision)?;
+            let season = seasons::write_scope(
+                &tx,
+                profile,
+                &league_id,
+                expected_revision,
+                season_id.as_deref(),
+            )?;
             let (result, change) = division_rules::save(
                 &tx,
                 &season,
@@ -301,12 +446,19 @@ fn perform(db: &mut Connection, profile: &str, request: Value) -> Result<Value> 
         }
         Action::ApplyRegistrations {
             league_id,
+            season_id,
             expected_revision,
             rows,
             preview_token,
             ..
         } => {
-            let season = scope(&tx, profile, &league_id, expected_revision)?;
+            let season = seasons::write_scope(
+                &tx,
+                profile,
+                &league_id,
+                expected_revision,
+                season_id.as_deref(),
+            )?;
             if preview_token
                 != registrations::review_token(profile, &league_id, expected_revision, &rows)?
             {
@@ -321,13 +473,20 @@ fn perform(db: &mut Connection, profile: &str, request: Value) -> Result<Value> 
         }
         Action::SaveRoster {
             league_id,
+            season_id,
             expected_revision,
             division_id,
             teams,
             diagnostics,
             ..
         } => {
-            let season = scope(&tx, profile, &league_id, expected_revision)?;
+            let season = seasons::write_scope(
+                &tx,
+                profile,
+                &league_id,
+                expected_revision,
+                season_id.as_deref(),
+            )?;
             let (result, changes) = roster::save(
                 &tx,
                 &season,
@@ -337,6 +496,143 @@ fn perform(db: &mut Connection, profile: &str, request: Value) -> Result<Value> 
                 expected_revision + 1,
             )?;
             (league_id, expected_revision + 1, result, changes)
+        }
+        Action::ChangeSchedule {
+            league_id,
+            season_id,
+            expected_revision,
+            edit,
+            ..
+        } => {
+            seasons::write_scope(
+                &tx,
+                profile,
+                &league_id,
+                expected_revision,
+                Some(&season_id),
+            )?;
+            let (receipt, change) =
+                scheduling::write(&tx, &league_id, &season_id, expected_revision, edit)?;
+            (league_id, expected_revision + 1, receipt, change)
+        }
+        Action::SaveSeasonSettings {
+            league_id,
+            season_id,
+            expected_revision,
+            settings,
+            ..
+        } => {
+            seasons::write_scope(
+                &tx,
+                profile,
+                &league_id,
+                expected_revision,
+                Some(&season_id),
+            )?;
+            let (receipt, changes) =
+                seasons::save_settings(&tx, &season_id, settings, expected_revision + 1)?;
+            (league_id, expected_revision + 1, receipt, changes)
+        }
+        Action::SaveDivisionAgeBand {
+            league_id,
+            season_id,
+            division_id,
+            expected_revision,
+            band,
+            ..
+        } => {
+            seasons::write_scope(
+                &tx,
+                profile,
+                &league_id,
+                expected_revision,
+                Some(&season_id),
+            )?;
+            let (receipt, changes) = division_rules::save_age_band(
+                &tx,
+                &season_id,
+                &division_id,
+                band,
+                expected_revision + 1,
+            )?;
+            (league_id, expected_revision + 1, receipt, changes)
+        }
+        Action::CreateSeason {
+            league_id,
+            expected_revision,
+            season_name,
+            season_year,
+            ..
+        } => {
+            scope(&tx, profile, &league_id, expected_revision)?;
+            let (receipt, changes) = seasons::create(
+                &tx,
+                &league_id,
+                &season_name,
+                season_year,
+                expected_revision + 1,
+            )?;
+            (league_id, expected_revision + 1, receipt, changes)
+        }
+        Action::SetActiveSeason {
+            league_id,
+            season_id,
+            expected_revision,
+            ..
+        } => {
+            let previous = scope(&tx, profile, &league_id, expected_revision)?;
+            let selected = seasons::for_read(&tx, profile, &league_id, Some(&season_id))?;
+            tx.execute(
+                "UPDATE local_leagues SET season_id=? WHERE id=? AND owner_id=?",
+                params![season_id, league_id, profile],
+            )?;
+            (
+                league_id,
+                expected_revision + 1,
+                json!({"seasonId":season_id,"revision":expected_revision+1}),
+                json!({"before":previous,"after":selected["seasonId"]}),
+            )
+        }
+        Action::SaveFacility {
+            league_id,
+            season_id,
+            expected_revision,
+            record,
+            ..
+        } => {
+            seasons::write_scope(
+                &tx,
+                profile,
+                &league_id,
+                expected_revision,
+                Some(&season_id),
+            )?;
+            let (receipt, changes) =
+                facilities::save(&tx, &league_id, &season_id, record, expected_revision + 1)?;
+            (league_id, expected_revision + 1, receipt, changes)
+        }
+        Action::RemoveBlackout {
+            league_id,
+            season_id,
+            expected_revision,
+            blackout_id,
+            ..
+        } => {
+            seasons::write_scope(
+                &tx,
+                profile,
+                &league_id,
+                expected_revision,
+                Some(&season_id),
+            )?;
+            let (receipt, changes) = facilities::remove_blackout(
+                &tx,
+                &league_id,
+                &season_id,
+                &blackout_id,
+                expected_revision + 1,
+            )?;
+            (league_id, expected_revision + 1, receipt, changes)
         }
         _ => unreachable!(),
     };

@@ -39,7 +39,13 @@ const snapshot = {
 
 function season(client) {
   return render(
-    <DesktopLeagueSeason leagueId={league.id} profile={profile} client={client} onClose={vi.fn()} />
+    <DesktopLeagueSeason
+      leagueId={league.id}
+      profile={profile}
+      client={client}
+      facilityClient={{}}
+      onClose={vi.fn()}
+    />
   );
 }
 

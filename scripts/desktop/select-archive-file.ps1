@@ -28,7 +28,7 @@ public static class SquadLogicFileDialog {
     [DllImport("user32", CharSet=CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
     [DllImport("user32", CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder text, int size);
     [DllImport("user32", EntryPoint="SendMessageTimeoutW", CharSet=CharSet.Unicode)]
-    private static extern IntPtr SetText(IntPtr window, uint message, IntPtr param, string text, uint flags, uint timeout, out IntPtr result);
+    private static extern IntPtr SendControl(IntPtr window, uint message, IntPtr param, IntPtr value, uint flags, uint timeout, out IntPtr result);
     [DllImport("user32", EntryPoint="SendMessageTimeoutW", CharSet=CharSet.Unicode)]
     private static extern IntPtr ReadText(IntPtr window, uint message, IntPtr size, StringBuilder text, uint flags, uint timeout, out IntPtr result);
     [DllImport("user32")] private static extern bool PostMessage(IntPtr window, uint message, IntPtr param, IntPtr value);
@@ -56,9 +56,17 @@ public static class SquadLogicFileDialog {
             && (text.ToString() == "SquadLogic league.squadlogic" || text.ToString() == "SquadLogic league");
     }
     public static bool Select(IntPtr edit, IntPtr button, string path) {
-        const uint wmSetText = 0x000C, wmGetText = 0x000D, bmClick = 0x00F5, abortIfHung = 2;
+        const uint wmNextDlgCtl = 0x0028, emSetSel = 0x00B1, wmChar = 0x0102;
+        const uint wmGetText = 0x000D, bmClick = 0x00F5, abortIfHung = 2;
         IntPtr result;
-        if (SetText(edit, wmSetText, IntPtr.Zero, path, abortIfHung, 3000, out result) == IntPtr.Zero || result == IntPtr.Zero) return false;
+        // Give the dialog's filename editor focus and type into its selection. Replacing
+        // the window caption alone may leave the shell's selected filename unchanged.
+        IntPtr dialog = GetParent(button);
+        if (SendControl(dialog, wmNextDlgCtl, edit, (IntPtr)1, abortIfHung, 3000, out result) == IntPtr.Zero ||
+            SendControl(edit, emSetSel, IntPtr.Zero, (IntPtr)(-1), abortIfHung, 3000, out result) == IntPtr.Zero) return false;
+        foreach (char ch in path) {
+            if (SendControl(edit, wmChar, (IntPtr)(int)ch, (IntPtr)1, abortIfHung, 3000, out result) == IntPtr.Zero) return false;
+        }
         var expected = new StringBuilder(path.Length + 2);
         if (ReadText(edit, wmGetText, (IntPtr)expected.Capacity, expected, abortIfHung, 3000, out result) == IntPtr.Zero || expected.ToString() != path) return false;
         return PostMessage(button, bmClick, IntPtr.Zero, IntPtr.Zero);

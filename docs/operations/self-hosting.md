@@ -29,8 +29,10 @@ An administrator who uses only local leagues can keep the desktop disconnected.
 
 Select a reviewed SquadLogic release in your own fork. In GitHub’s `production` environment,
 configure `SUPABASE_PROJECT_ID`, `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD` for your new
-project. The repository’s normal deployment runs on a push to `main`. Review its database and Edge
-jobs and use your fork’s own credentials. The desktop receives only public client settings.
+project. Also set `SUPABASE_PROJECT_ID` and `SUPABASE_ACCESS_TOKEN` as repository secrets in your
+fork. The regular **Deploy Edge Functions** job reads repository secrets and the database job
+uses the `production` environment. Keep the project ref and token consistent across both. The
+repository’s normal deployment runs on a push to `main`. The desktop receives only public client settings.
 [Production CI jobs](./ci-cd.md#database-migrations-deploy-migrations) ·
 [Supabase deployment environments](https://supabase.com/docs/guides/deployment/managing-environments)
 

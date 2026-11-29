@@ -85,7 +85,7 @@ function AppContent() {
     const authorizationId = authorizationRequestId(location.search);
     return (
       <Suspense fallback={<LoadingScreen />}>
-        {authorizationId && !session ? (
+        {authorizationId && (!session || session.user?.is_anonymous === true) ? (
           <Login />
         ) : (
           <DesktopAuthorizePage

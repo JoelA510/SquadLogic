@@ -8,7 +8,7 @@ import {
   readDesktopDescriptor,
 } from '../frontend/src/lib/desktopAuthorization.js';
 
-const authorizationId = 'd7Ty3aF809gJ1kLmNoPqR4sTuVwXyZ06',
+const authorizationId = crypto.randomUUID().replaceAll('-', ''),
   clientId = crypto.randomUUID(),
   userId = crypto.randomUUID();
 const redirect = 'http://127.0.0.1:47963/desktop/callback';

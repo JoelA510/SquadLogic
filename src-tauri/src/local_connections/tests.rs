@@ -358,3 +358,56 @@ fn facility_transfer_validates_received_bytes_and_the_selected_upload_operation(
     assert!(upload().unwrap_err().starts_with("SYNC_ATTACHMENT"));
     server.join().unwrap();
 }
+
+#[test]
+fn discovery_names_the_document_to_repair_on_a_misconfigured_site() {
+    for (status, media, body) in [
+        ("200 OK", "text/html", "<html>league homepage</html>"),
+        (
+            "200 OK",
+            "application/json; charset=utf-8",
+            "unreadable descriptor",
+        ),
+        ("404 Not Found", "application/json", "{}"),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let (mut peer, _) = listener.accept().unwrap();
+            peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut headers = std::io::BufReader::new(&peer);
+            let mut line = String::new();
+            use std::io::BufRead;
+            headers.read_line(&mut line).unwrap();
+            assert_eq!(
+                line,
+                "GET /.well-known/squadlogic-desktop.json HTTP/1.1\r\n"
+            );
+            loop {
+                line.clear();
+                assert_ne!(headers.read_line(&mut line).unwrap(), 0);
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            write!(peer, "HTTP/1.1 {status}\r\nContent-Type: {media}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        });
+        let deployment = Deployment {
+            api_origin: origin.clone(),
+            auth_origin: origin.clone(),
+            public_key: "sb_publishable_test".into(),
+        };
+        let error = protocol::Provider::for_test()
+            .unwrap()
+            .discover(&deployment)
+            .err()
+            .expect("invalid site must refuse discovery");
+        assert!(
+            error.contains(&format!("{origin}/.well-known/squadlogic-desktop.json")),
+            "{error}"
+        );
+        assert!(error.contains("application/json"), "{error}");
+        assert!(!error.contains(body), "Do not echo the returned document");
+        server.join().unwrap();
+    }
+}

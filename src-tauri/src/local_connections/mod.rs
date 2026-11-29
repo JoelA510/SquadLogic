@@ -270,7 +270,10 @@ fn poll(vault: &LocalVault, session: &str, id: Uuid, provider: &Provider) -> Rep
                 }
                 Ok(())
             })?;
-            (project, result?)
+            match result {
+                Ok(grant) => (project, grant),
+                Err(message) => return Ok(json!({"status":"restartRequired","message":message})),
+            }
         }
     };
     let orgs = provider.memberships(&project, &grant)?;

@@ -18,6 +18,7 @@ const poll = z.discriminatedUnion('status', [
   z.object({ status: z.literal('waiting') }),
   z.object({ status: z.literal('denied') }),
   z.object({ status: z.literal('expired') }),
+  z.object({ status: z.literal('restartRequired'), message: z.string().min(1).max(500) }),
   z.object({ status: z.literal('chooseOrganization'), organizations: z.array(organization) }),
 ]);
 const waiting = z.object({ status: z.literal('waiting'), attemptId: id });

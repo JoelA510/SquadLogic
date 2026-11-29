@@ -238,8 +238,25 @@ impl Provider {
     }
 
     fn descriptor(&self, site: &str) -> Result<Value, String> {
-        read_public(self.client.get(format!("{site}/.well-known/squadlogic-desktop.json")).send(),
-            "CONNECTION_SETUP: Publish the desktop descriptor on the selected authentication website.")
+        let url = format!("{site}/.well-known/squadlogic-desktop.json");
+        let message = format!("CONNECTION_SETUP: Ask the site administrator to publish the desktop descriptor at {url} as application/json, then try sign-in again.");
+        let response = self.client.get(&url).send().map_err(|_| UNAVAILABLE)?;
+        let json = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split(';').next())
+            .is_some_and(|media| media.trim().eq_ignore_ascii_case("application/json"));
+        if !response.status().is_success() || !json {
+            return Err(message);
+        }
+        read_json(response).map_err(|reason| {
+            if reason == UNAVAILABLE {
+                reason
+            } else {
+                message
+            }
+        })
     }
 
     pub fn official(&self) -> Result<Project, String> {
@@ -342,7 +359,7 @@ impl Provider {
                     return Err(SIGN_IN.into());
                 }
             }
-            return Err(UNAVAILABLE.into());
+            return Err("CONNECTION_SERVICE: The sign-in service could not issue a desktop session. If this continues, ask the site administrator to check the OAuth server logs.".into());
         }
         let value = read_json(reply)?;
         let secret = |key: &str| {

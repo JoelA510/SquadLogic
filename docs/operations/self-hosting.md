@@ -152,7 +152,10 @@ In Supabase Authentication, enable the OAuth server and set the authorization pa
 `/desktop/authorize` on this site's origin. Register **SquadLogic Desktop** as a **public** OAuth
 client with the single callback `http://127.0.0.1:47963/desktop/callback`. This callback belongs
 in the OAuth client's own redirect URI list. The system browser handles consent. The desktop
-uses a one-time authorization code with S256 PKCE. Leave dynamic registration off.
+uses a one-time authorization code with S256 PKCE and requests the `email` scope. It uses
+the access token to verify the signed-in account and its organization memberships. Checking
+**Remember this sign-in** saves the refresh token for that local profile. Leave dynamic
+registration off.
 [Configure a Supabase OAuth public client](https://supabase.com/docs/guides/auth/oauth-server/getting-started)
 
 The bundled `frontend/public/.well-known/squadlogic-desktop.json` identifies the official service.

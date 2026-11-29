@@ -53,6 +53,11 @@ export default function DesktopConnections({
           case 'waiting':
             timer = setTimeout(poll, 1000);
             break;
+          case 'restartRequired':
+            setAttempt(null);
+            setReadError('');
+            setMessage(result.message + ' Start a new sign-in from this profile.');
+            break;
           case 'chooseOrganization':
             setOrgs(result.organizations);
             setOrg('');

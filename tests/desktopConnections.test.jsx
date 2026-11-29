@@ -78,6 +78,27 @@ describe('organization connections', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm forget' }));
     expect(await screen.findByText('Saved sign-in forgotten.')).toBeVisible();
   });
+  it('offers a fresh sign-in after the service rejects a used authorization code', async () => {
+    const invoke = vi.fn(async (_, { request }) => {
+      if (request.type === 'list') return { connections: [] };
+      if (request.type === 'beginOfficial') return { status: 'waiting', attemptId };
+      if (request.type === 'poll')
+        return { status: 'restartRequired', message: 'The service could not issue a session.' };
+      throw Error('Unexpected command');
+    });
+    view(invoke);
+    const start = () => screen.getByRole('button', { name: 'Sign in to official SquadLogic' });
+    fireEvent.click(start());
+    expect(await screen.findByText(/The service could not issue a session/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Retry connection check' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel sign-in' })).toBeNull();
+    fireEvent.click(start());
+    await screen.findByText(/The service could not issue a session/);
+    expect(
+      invoke.mock.calls.filter(([, args]) => args.request.type === 'beginOfficial')
+    ).toHaveLength(2);
+  });
+
   it('lets the user cancel an in-flight request after a polling error', async () => {
     const invoke = vi.fn(async (_, { request }) => {
       if (request.type === 'list') return { connections: [] };

@@ -37,6 +37,10 @@ fn nonce() -> Result<Zeroizing<String>, String> {
 impl Handoff {
     pub fn start(project: &Project) -> Result<(Self, Url), String> {
         let listener = TcpListener::bind(("127.0.0.1", 47963)).map_err(|_| BUSY)?;
+        Self::with_listener(project, listener)
+    }
+
+    fn with_listener(project: &Project, listener: TcpListener) -> Result<(Self, Url), String> {
         listener.set_nonblocking(true).map_err(|_| BUSY)?;
         let state = nonce()?;
         let verifier = nonce()?;
@@ -50,7 +54,9 @@ impl Handoff {
             ("client_id", project.client_id.to_string().as_str()),
             ("redirect_uri", CALLBACK),
             ("response_type", "code"),
-            ("scope", "openid email"),
+            // The desktop uses the access and refresh tokens. Asking for an ID
+            // token would require asymmetric ID-token signing on every deployment.
+            ("scope", "email"),
             ("state", state.as_str()),
             ("code_challenge", &challenge),
             ("code_challenge_method", "S256"),
@@ -223,6 +229,28 @@ fn receive(stream: &mut TcpStream, state: &str) -> Option<ResultCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn desktop_requests_an_access_token_with_pkce_without_requiring_an_id_token() {
+        let project = Project {
+            deployment: crate::local_connections::protocol::Deployment {
+                api_origin: "https://project.example".into(),
+                auth_origin: "https://league.example".into(),
+                public_key: "sb_publishable_example".into(),
+            },
+            client_id: uuid::Uuid::new_v4(),
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let (handoff, url) = Handoff::with_listener(&project, listener).unwrap();
+        let query: std::collections::HashMap<_, _> = url.query_pairs().collect();
+        assert_eq!(query["scope"], "email");
+        assert_eq!(query["redirect_uri"], CALLBACK);
+        assert_eq!(query["code_challenge_method"], "S256");
+        assert_eq!(
+            query["code_challenge"],
+            URL_SAFE_NO_PAD.encode(Sha256::digest(handoff.verifier.as_bytes()))
+        );
+    }
+
     #[test]
     fn callback_waits_for_a_browser_to_finish_its_request() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

@@ -64,6 +64,12 @@ impl Settings {
     }
 }
 
+pub(crate) fn validate_portable_season(value: &Value) -> std::result::Result<(), String> {
+    let settings: Settings = serde_json::from_value(value.clone())
+        .map_err(|_| "ARCHIVE_INVALID: The season settings are incomplete.")?;
+    settings.validate().map_err(|error| error.0)
+}
+
 pub(super) fn settings(db: &Connection, season: &str) -> Result<Option<Settings>> {
     let data: (Option<String>, Option<String>, Option<String>) = db.query_row(
         "SELECT time_zone,start_date,end_date FROM local_seasons WHERE id=?",

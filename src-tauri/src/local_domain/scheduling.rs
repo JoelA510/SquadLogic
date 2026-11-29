@@ -88,6 +88,124 @@ pub(super) struct Review {
     findings: Vec<Finding>,
 }
 
+pub(crate) fn validate_portable_schedule_review(value: &Value) -> std::result::Result<(), String> {
+    let review: Review = serde_json::from_value(value.clone())
+        .map_err(|_| "ARCHIVE_INVALID: Invalid schedule review.")?;
+    for row in review.assignments {
+        validate_portable_fixture(review.kind.name(), &row, false)?;
+    }
+    for absence in &review.unplaced {
+        for v in [
+            Some(&absence.id),
+            Some(&absence.division_id),
+            absence.team_id.as_ref(),
+            absence.home_team_id.as_ref(),
+            absence.away_team_id.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            id(v).map_err(|e| e.0)?;
+        }
+        label(&absence.reason, 80).map_err(|e| e.0)?;
+        if !absence
+            .reason
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b == b'-' || b.is_ascii_digit())
+        {
+            return Err("ARCHIVE_INVALID: Invalid unplaced fixture reason.".into());
+        }
+        if let Some(unit) = &absence.unit_id {
+            label(unit, 96).map_err(|e| e.0)?;
+        }
+    }
+    for bye in review.byes {
+        id(&bye.division_id).map_err(|e| e.0)?;
+        id(&bye.team_id).map_err(|e| e.0)?;
+        if bye.week_index == 0 {
+            return Err("ARCHIVE_INVALID: Invalid bye week.".into());
+        }
+    }
+    for finding in review.findings {
+        label(&finding.code, 80).map_err(|e| e.0)?;
+        if !finding
+            .code
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b == b'-')
+        {
+            return Err("ARCHIVE_INVALID: Invalid schedule finding.".into());
+        }
+        for v in [finding.team_id, finding.slot_id, finding.record_id]
+            .into_iter()
+            .flatten()
+        {
+            id(&v).map_err(|e| e.0)?;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_portable_fixture(
+    kind: &str,
+    value: &Value,
+    with_score: bool,
+) -> std::result::Result<(), String> {
+    let error = "ARCHIVE_INVALID: Invalid scheduled assignment.";
+    if kind == "games" {
+        let mut data = value.clone();
+        if with_score {
+            if let Some(score) = data.as_object_mut().and_then(|v| v.remove("score")) {
+                if !score.is_null()
+                    && !(score.as_object().is_some_and(|o| o.len() == 2)
+                        && ["homeScore", "awayScore"]
+                            .iter()
+                            .all(|k| score[k].as_u64().is_some_and(|n| n <= 32767)))
+                {
+                    return Err(error.into());
+                }
+            }
+        }
+        let g: Game = serde_json::from_value(data).map_err(|_| error)?;
+        for key in [
+            &g.id,
+            &g.division_id,
+            &g.home_team_id,
+            &g.away_team_id,
+            &g.slot_id,
+        ] {
+            id(key).map_err(|e| e.0)?;
+        }
+        let start = chrono::DateTime::parse_from_rfc3339(&g.start).map_err(|_| error)?;
+        let end = chrono::DateTime::parse_from_rfc3339(&g.end).map_err(|_| error)?;
+        if start >= end || g.home_team_id == g.away_team_id || g.week_index == 0 {
+            return Err(error.into());
+        }
+    } else if kind == "practices" {
+        let p: Practice = serde_json::from_value(value.clone()).map_err(|_| error)?;
+        for key in [&p.id, &p.division_id, &p.team_id, &p.slot_id] {
+            id(key).map_err(|e| e.0)?;
+        }
+        facilities::date_range(Some(&p.first_date), Some(&p.last_date)).map_err(|e| e.0)?;
+    } else {
+        return Err(error.into());
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_restored_schedule(
+    db: &Connection,
+    league: &str,
+    season: &str,
+) -> std::result::Result<(), String> {
+    let valid = || -> Result<()> {
+        let facilities = facilities::read(db, league, season, 0)?;
+        validation::game_placements(&facilities, &records::saved_games(db, season)?)?;
+        validation::practice_placements(&facilities, &records::saved_practices(db, season)?)?;
+        Ok(())
+    };
+    valid().map_err(|error| error.0)
+}
+
 #[derive(Deserialize)]
 #[serde(
     tag = "type",

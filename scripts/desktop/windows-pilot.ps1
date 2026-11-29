@@ -251,7 +251,7 @@ function Invoke-InstalledUi([string]$Label, [string]$Phase, [switch]$FromShortcu
                 @($children | Where-Object { $_.CommandLine -like "*--proxy-server=$proxy*" -and $_.CommandLine -like "*--remote-debugging-port=$port*" }).Count -gt 0
             } 'The actual installed WebView did not receive the test network boundary.'
         }
-        & node (Join-Path $PSScriptRoot 'installed-client-smoke.mjs') $port $expected.version $receipt.commit.Substring(0, 8) $Phase $marker $receipt.configuration $localReference
+        & node (Join-Path $PSScriptRoot 'installed-client-smoke.mjs') $port $expected.version $receipt.commit.Substring(0, 8) $Phase $marker $receipt.configuration $localReference $launched.Id
         if ($LASTEXITCODE -ne 0) {
             $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($launched.Id) AND Name='msedgewebview2.exe'")
             $withPort = @($children | Where-Object { $_.CommandLine -like "*--remote-debugging-port=$port*" })
@@ -374,6 +374,14 @@ try {
         $guard = Start-OfflineGuard
     }
     Invoke-InstalledUi 'predecessor' 'initial'
+    if ($guard) {
+        $archive = Join-Path $userFiles 'Pilot league.squadlogic'
+        $proof = Get-Content -Raw -LiteralPath $localReference | ConvertFrom-Json
+        if ($proof.archive.digest -notmatch '^[a-f0-9]{64}$' -or (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $proof.archive.digest) {
+            throw 'The saved archive differs from the file opened by the recipient.'
+        }
+        $exports[$archive] = $proof.archive.digest
+    }
     Invoke-InstalledUi 'predecessor' 'relaunch'
     Install-Pilot 'candidate'
     Invoke-InstalledUi 'candidate' 'upgraded'
@@ -418,7 +426,7 @@ try {
             Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value @('### Tested Windows pilot', '```json', $json, '```')
         }
     }
-    # Only the two synthetic files created by this smoke are removed after verifying their hashes.
+    # Only exports created by this smoke are removed after verifying their hashes.
     foreach ($file in $exports.Keys) { Remove-Item -LiteralPath $file }
     if (Test-Path -LiteralPath $localReference -PathType Leaf) { Remove-Item -LiteralPath $localReference }
     Remove-Item -LiteralPath $userFiles

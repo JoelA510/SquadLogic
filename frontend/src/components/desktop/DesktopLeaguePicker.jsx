@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import Button from '../ui/Button.jsx';
+import DesktopLeagueFiles from './DesktopLeagueFiles.jsx';
 import { useDesktopAction } from './useDesktopAction.js';
 
 const fresh = () => ({
@@ -23,7 +24,12 @@ function leagueLabel(league, leagues) {
   return `${league.name} · ${identifier}`;
 }
 
-export default function DesktopLeaguePicker({ client, onOpen }) {
+export default function DesktopLeaguePicker({
+  client,
+  onOpen,
+  archive = undefined,
+  profile = undefined,
+}) {
   const [leagues, setLeagues] = useState(null);
   const [draft, setDraft] = useState(null);
   const [readAttempt, setReadAttempt] = useState(0);
@@ -154,6 +160,14 @@ export default function DesktopLeaguePicker({ client, onOpen }) {
                 <p>Create a league and its first season to import registrations.</p>
               )}
               <Button onClick={() => setDraft(fresh())}>Create league</Button>
+              {archive && (
+                <DesktopLeagueFiles
+                  archive={archive}
+                  league={null}
+                  profile={profile}
+                  onImported={(id) => onOpen(id)}
+                />
+              )}
             </>
           )}
         </section>

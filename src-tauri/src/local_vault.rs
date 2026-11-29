@@ -90,11 +90,13 @@ struct Active {
     session: Zeroizing<String>,
     db: Connection,
     _lease: File,
+    preview: Option<crate::local_archives::Staged>,
 }
 
 pub(crate) struct LocalVault {
     root: PathBuf,
     active: Mutex<Option<Active>>,
+    transfer: Mutex<()>,
 }
 
 fn safe_entry(path: &Path, directory: bool) -> Result<(), String> {
@@ -267,6 +269,7 @@ fn open_database(path: &Path, key: &[u8], id: &str, create: bool) -> Result<Conn
         return Err(UNAVAILABLE.into());
     }
     crate::local_domain::migrate(&mut db)?;
+    crate::local_archives::migrate(&mut db)?;
     Ok(db)
 }
 
@@ -275,11 +278,20 @@ impl LocalVault {
         Self {
             root: app_local_data.join("profiles"),
             active: Mutex::new(None),
+            transfer: Mutex::new(()),
         }
     }
 
     fn guard(&self) -> Result<MutexGuard<'_, Option<Active>>, String> {
         self.active.lock().map_err(|_| UNAVAILABLE.into())
+    }
+    pub(crate) fn claim_transfer(&self) -> Result<MutexGuard<'_, ()>, String> {
+        self.transfer.try_lock().map_err(|error| match error {
+            std::sync::TryLockError::WouldBlock => {
+                "ARCHIVE_BUSY: Finish the current file operation before opening another.".into()
+            }
+            std::sync::TryLockError::Poisoned(_) => UNAVAILABLE.into(),
+        })
     }
 
     fn directory(&self) -> Result<&Path, String> {
@@ -418,6 +430,7 @@ impl LocalVault {
         let session = Uuid::new_v4().to_string();
         if let Some(current) = active.as_mut().filter(|item| item.profile_id == id) {
             let (profile, _key) = authenticate()?;
+            current.preview = None;
             current.session = Zeroizing::new(session.clone());
             return Ok(Unlocked { profile, session });
         }
@@ -447,6 +460,7 @@ impl LocalVault {
             session: Zeroizing::new(session.clone()),
             db,
             _lease: lease,
+            preview: None,
         });
         Ok(Unlocked { profile, session })
     }
@@ -544,6 +558,30 @@ impl LocalVault {
             .filter(|item| item.session.as_str() == session)
             .ok_or(LOCKED)?;
         operation(&mut current.db, &current.profile_id)
+    }
+
+    pub(crate) fn with_archive<T>(
+        &self,
+        session: &str,
+        operation: impl FnOnce(
+            &mut Connection,
+            &Profile,
+            &Path,
+            &mut Option<crate::local_archives::Staged>,
+        ) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut active = self.guard()?;
+        let current = active
+            .as_mut()
+            .filter(|item| item.session.as_str() == session)
+            .ok_or(LOCKED)?;
+        let profile = get_envelope(&self.root, &current.profile_id)?.profile;
+        operation(
+            &mut current.db,
+            &profile,
+            self.root.parent().ok_or(UNAVAILABLE)?,
+            &mut current.preview,
+        )
     }
 }
 

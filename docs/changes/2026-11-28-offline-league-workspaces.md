@@ -72,6 +72,10 @@ The installed connection tests must cover unexpected network loss before an admi
 
 For history, reschedule a game and a practice, move a player between two named teams, then make an unrelated later change. After relaunch, open the game, practice, both rosters and the player's team history. Verify their actor and before/after values, restore one chosen change and confirm the unrelated edit remains in place.
 
+## Portable league files
+
+An administrator can export the open league to an encrypted `.squadlogic` file with a separate passphrase. On another offline profile, use **Open league file as a copy** to preview the selected file's digest, season and contents before importing it. The copy receives independent local IDs and retains the relationships between players, teams, fields and fixtures. **Update from league file** compares a related file with the open league and asks the administrator to review overlapping edits. The app rechecks the destination revision at confirmation. A canceled or unsuccessful preview leaves the open league available.
+
 ## Risks, rollback and decision
 
 Offline administrators can explicitly rename or lock a saved team. A locked roster must be

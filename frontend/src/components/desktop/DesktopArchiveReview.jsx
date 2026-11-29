@@ -1,0 +1,198 @@
+import { useState } from 'react';
+import Button from '../ui/Button.jsx';
+
+function display(value) {
+  if (value == null) return 'Empty';
+  if (typeof value === 'object' && Array.isArray(value.sample) && Number.isInteger(value.count))
+    return (
+      value.count +
+      ' entries' +
+      (value.sample.length ? ' · ' + value.sample.map(display).join(', ') : '')
+    );
+  if (typeof value === 'object' && Array.isArray(value.fields)) return value.fields.join(', ');
+  return typeof value === 'object' ? JSON.stringify(value) : String(value);
+}
+const PAGE_SIZE = 20;
+
+export default function DesktopArchiveReview({
+  preview,
+  mode,
+  destination,
+  chosen,
+  setChosen,
+  step,
+  setStep,
+  busy,
+  onApply,
+  onCancel,
+  profile,
+}) {
+  const [page, setPage] = useState(0);
+  const [conflictsOnly, setConflictsOnly] = useState(preview.conflicts.length > 0);
+  const records = conflictsOnly ? preview.changes.filter((item) => item.conflict) : preview.changes;
+  const changeChoice = (id) =>
+    setChosen(chosen.includes(id) ? chosen.filter((value) => value !== id) : [...chosen, id]);
+  const actor = (value) => (value === profile.id ? profile.name : value || 'Unrecorded');
+  const overwrite =
+    mode === 'update' &&
+    preview.changes.some(
+      (row) => row.action !== 'add' && (!row.conflict || chosen.includes(row.id))
+    );
+  return (
+    <div className="local-fields">
+      <h3>
+        {preview.source.leagueName} · revision {preview.source.revision}
+      </h3>
+      <p>
+        {preview.fileName} · exported {preview.source.exportedAt} by SquadLogic{' '}
+        {preview.source.applicationVersion}
+      </p>
+      <details>
+        <summary>File digest</summary>
+        <code>{preview.sha256}</code>
+      </details>
+      <p>
+        {Object.entries(preview.counts)
+          .map(([kind, count]) => kind + ' ' + count)
+          .join(' · ')}
+      </p>
+      {step === 'confirm' ? (
+        <>
+          <h3>Confirm changes to {destination}</h3>
+          <p>
+            This applies the reviewed changes, including any listed removals. {chosen.length}{' '}
+            conflicting {chosen.length === 1 ? 'record will' : 'records will'} use incoming changes.{' '}
+            {preview.conflicts.length - chosen.length} will keep their current values.
+          </p>
+          {chosen.length > 0 && (
+            <ul>
+              {preview.changes
+                .filter((item) => chosen.includes(item.id))
+                .map((item) => (
+                  <li key={item.id}>
+                    {item.kind} · {item.label}
+                  </li>
+                ))}
+            </ul>
+          )}
+          <div className="local-actions">
+            <Button disabled={busy} variant="secondary" onClick={() => setStep('review')}>
+              Back to changes
+            </Button>
+            <Button disabled={busy} variant={overwrite ? 'danger' : 'primary'} onClick={onApply}>
+              {overwrite ? 'Confirm reviewed overwrites' : 'Confirm import'}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <h3>
+            {mode === 'copy' ? 'Review independent copy' : 'Review changes to ' + destination}
+          </h3>
+          <p>
+            {preview.changes.length} changed records · {preview.conflicts.length} conflicts
+          </p>
+          {preview.conflicts.length > 0 && (
+            <>
+              <p>
+                Conflicting records keep their current values unless you select the incoming
+                changes.
+              </p>
+              <label className="local-check">
+                <input
+                  type="checkbox"
+                  checked={conflictsOnly}
+                  onChange={(e) => {
+                    setConflictsOnly(e.target.checked);
+                    setPage(0);
+                  }}
+                />
+                Show conflicts only
+              </label>
+            </>
+          )}
+          {records.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((row) => (
+            <div key={row.id} className="local-fields">
+              <details>
+                <summary>
+                  {
+                    { add: 'Add', update: 'Update', remove: 'Remove', restore: 'Restore' }[
+                      row.action
+                    ]
+                  }{' '}
+                  {row.kind} · {row.label}
+                  {row.conflict ? ' (conflict)' : ''}
+                </summary>
+                {row.fields.length > 0 && (
+                  <ul>
+                    {row.fields.map((entry) => (
+                      <li key={entry.field}>
+                        <strong>{entry.field}</strong> · Current {display(entry.before)} → Incoming{' '}
+                        {display(entry.incoming)}
+                        {entry.conflict ? ' (conflict)' : ''}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {row.action !== 'add' && (
+                  <p>
+                    Current editor · {actor(row.previousActor)}
+                    {row.previousAt ? ' · ' + row.previousAt : ''}
+                  </p>
+                )}
+                {(row.actor || row.at) && (
+                  <p>
+                    Source editor · {actor(row.actor)}
+                    {row.at ? ' · ' + row.at : ''}
+                  </p>
+                )}
+              </details>
+              {row.blockedReason && <p>{row.blockedReason}</p>}
+              {row.conflict && !row.blockedReason && (
+                <label className="local-check">
+                  <input
+                    type="checkbox"
+                    checked={chosen.includes(row.id)}
+                    onChange={() => changeChoice(row.id)}
+                  />
+                  Use incoming changes for {row.kind} {row.label}
+                </label>
+              )}
+            </div>
+          ))}
+          {records.length > PAGE_SIZE && (
+            <nav className="local-actions" aria-label="Archive change pages">
+              <Button variant="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>
+                Previous
+              </Button>
+              <span>
+                Page {page + 1} of {Math.ceil(records.length / PAGE_SIZE)}
+              </span>
+              <Button
+                variant="secondary"
+                disabled={(page + 1) * PAGE_SIZE >= records.length}
+                onClick={() => setPage(page + 1)}
+              >
+                Next
+              </Button>
+            </nav>
+          )}
+          <div className="local-actions">
+            <Button
+              disabled={busy}
+              onClick={() => {
+                if (mode === 'update') setStep('confirm');
+                else onApply();
+              }}
+            >
+              {mode === 'copy' ? 'Create independent copy' : 'Continue to confirmation'}
+            </Button>
+          </div>
+        </>
+      )}
+      <Button variant="ghost" disabled={busy} onClick={onCancel}>
+        Cancel import
+      </Button>
+    </div>
+  );
+}

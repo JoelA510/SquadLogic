@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::ptr::null_mut;
+mod local_archives;
 mod local_domain;
 mod local_vault;
 use local_vault::{LocalVault, Profile, Unlocked};
@@ -96,6 +97,39 @@ fn local_league_action(
 }
 
 #[tauri::command]
+async fn local_league_archive(
+    window: WebviewWindow,
+    session: String,
+    request: local_archives::Action,
+) -> Result<serde_json::Value, String> {
+    require_local_workspace(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = window.state::<LocalVault>();
+        local_archives::run(&state, &session, request, |save| {
+            let (result, receiver) = std::sync::mpsc::sync_channel(1);
+            let dialog = window.clone();
+            window
+                .run_on_main_thread(move || {
+                    let selection = dialog
+                        .hwnd()
+                        .map_err(|_| {
+                            "ARCHIVE_DIALOG: Windows could not find the local workspace.".to_owned()
+                        })
+                        .and_then(|owner| local_archives::choose(owner.0, save));
+                    // A closing workspace can drop the waiting worker.
+                    let _ = result.send(selection);
+                })
+                .map_err(|_| "ARCHIVE_DIALOG: Windows could not display the file picker.")?;
+            receiver
+                .recv()
+                .map_err(|_| "ARCHIVE_DIALOG: The workspace closed before choosing a file.")?
+        })
+    })
+    .await
+    .map_err(|_| "ARCHIVE_IO: The file operation was interrupted.")?
+}
+
+#[tauri::command]
 fn change_local_profile_lock(
     window: WebviewWindow,
     state: State<'_, LocalVault>,
@@ -170,7 +204,8 @@ fn main() {
             unlock_local_profile,
             lock_local_profile,
             change_local_profile_lock,
-            local_league_action
+            local_league_action,
+            local_league_archive
         ])
         .setup(|app| {
             app.manage(LocalVault::new(app.path().app_local_data_dir()?));

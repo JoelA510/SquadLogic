@@ -164,7 +164,7 @@ describe('applied import history', () => {
       })
     );
     expect(screen.getByText('same.csv — Rolled back.')).toBeVisible();
-    expect(screen.getByText('same.csv — Rolled back.')).toHaveFocus();
+    await waitFor(() => expect(screen.getByText('same.csv — Rolled back.')).toHaveFocus());
   });
 
   it('announces the reasons in a live field rollback result', async () => {
@@ -186,7 +186,7 @@ describe('applied import history', () => {
     const notice = await screen.findByText(
       'same.csv — 2 records remain (game slot in use, practice slot in use).'
     );
-    expect(notice).toHaveFocus();
+    await waitFor(() => expect(notice).toHaveFocus());
   });
 
   it('recovers a failed history read without invoking rollback', async () => {

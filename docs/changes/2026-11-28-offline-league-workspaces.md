@@ -90,6 +90,14 @@ The installed connection tests must cover unexpected network loss before an admi
 
 For history, reschedule a game and a practice, move a player between two named teams, then make an unrelated later change. After relaunch, open the game, practice, both rosters and the player's team history. Verify their actor and before/after values, restore one chosen change and confirm the unrelated edit remains in place.
 
+## Using a local league through the season
+
+Open **Registration and teams** to import registrations, review pending players and edit a saved roster. The league's **Season settings** include the calendar, division rules and a preview for the next season. Activate the new season after reviewing the settings it will inherit. Prior seasons stay available in the same league.
+
+Use **Fields and availability** to enter venues, book field time and attach facility permits. In **Practices** and **Games**, review generated placements or import a schedule, inspect conflicts and confirm the changes. Review a single practice occurrence when a change applies to one date. **Reports and exports** reads the selected season. **Operation history** shows saved results and the rollback choices available for that operation.
+
+Two profiles on one Windows account can work on the same league. From the owner's open league, choose **Local league access** and select the other profile. That person can open the league from their own profile. Use an encrypted league file to give someone on another device an independent copy.
+
 ## Portable league files
 
 An administrator can export the open league to an encrypted `.squadlogic` file with a separate passphrase. On another offline profile, use **Open league file as a copy** to preview the selected file's digest, season and contents before importing it. The copy receives independent local IDs and retains the relationships between players, teams, fields and fixtures. **Update from league file** compares a related file with the open league and asks the administrator to review overlapping edits. The app rechecks the destination revision at confirmation. A canceled or unsuccessful preview leaves the open league available.

@@ -6,9 +6,12 @@ import Button from '../ui/Button.jsx';
 import { useDesktopAction } from './useDesktopAction.js';
 import DesktopRosterLimits from './DesktopRosterLimits.jsx';
 import DesktopTeamActions from './DesktopTeamActions.jsx';
+import DesktopRecordHistory from './DesktopRecordHistory.jsx';
+import DesktopPlayerStatus from './DesktopPlayerStatus.jsx';
 
 export default function DesktopRosterEditor({
   client,
+  historyClient = undefined,
   snapshot,
   onSaved,
   divisionChoice,
@@ -23,6 +26,7 @@ export default function DesktopRosterEditor({
   const divisionId = division?.id || '';
   const [requestedCount, setRequestedCount] = useState(null);
   const [draft, setDraft] = useState(null);
+  const [historyPlayer, setHistoryPlayer] = useState('');
   const action = useDesktopAction();
   const players = new Map(snapshot.players.map((player) => [player.id, player]));
   const saved = snapshot.teams.filter((team) => team.divisionId === divisionId);
@@ -143,6 +147,22 @@ export default function DesktopRosterEditor({
               )}
               <PlacementReviewList results={draft.reviewResults} />
               <PlayUpList results={draft.reviewResults} divisions={snapshot.divisions} />
+              {draft.enrollmentReview?.length > 0 && (
+                <section>
+                  <h4>Inactive and pending registrations</h4>
+                  <ul>
+                    {draft.enrollmentReview.map((p) => (
+                      <li key={p.playerId}>
+                        {p.name} · {p.status} ·{' '}
+                        {p.teamId
+                          ? 'Retains seat on ' +
+                            (saved.find((t) => t.id === p.teamId)?.name ?? p.teamId)
+                          : 'No seat assigned'}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
               <div className="local-actions">
                 <Button disabled={action.busy || !draft.teams.length} onClick={save}>
                   Save roster
@@ -194,6 +214,17 @@ export default function DesktopRosterEditor({
               <h3 id="saved-roster-name" tabIndex={-1} ref={teamHeadingRef}>
                 {selectedTeam.name}
               </h3>
+              {historyClient && (
+                <DesktopRecordHistory
+                  key={selectedTeam.id}
+                  client={historyClient}
+                  league={snapshot.league}
+                  kind="roster"
+                  entityId={selectedTeam.id}
+                  name={selectedTeam.name}
+                  onSaved={onSaved}
+                />
+              )}
               <DesktopTeamActions
                 key={selectedTeam.id}
                 team={selectedTeam}
@@ -228,6 +259,45 @@ export default function DesktopRosterEditor({
             Reload season
           </Button>
         </>
+      )}
+      {(historyClient || client.setPlayerStatus) && snapshot.players.length > 0 && (
+        <section className="local-fields">
+          <h3>Player registration and team history</h3>
+          <label>
+            Player
+            <select value={historyPlayer} onChange={(e) => setHistoryPlayer(e.target.value)}>
+              <option value="">Choose a player</option>
+              {snapshot.players.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {playerName(p.id)} ·{' '}
+                  {snapshot.divisions.find((d) => d.id === p.division_id)?.name ||
+                    'Division unassigned'}
+                </option>
+              ))}
+            </select>
+          </label>
+          {historyPlayer && client.setPlayerStatus && (
+            <DesktopPlayerStatus
+              key={historyPlayer}
+              player={players.get(historyPlayer)}
+              league={snapshot.league}
+              client={client}
+              team={snapshot.teams.find((t) => t.playerIds.includes(historyPlayer))}
+              onSaved={onSaved}
+            />
+          )}
+          {historyClient && historyPlayer && (
+            <DesktopRecordHistory
+              key={historyPlayer}
+              client={historyClient}
+              league={snapshot.league}
+              kind="playerAssignment"
+              entityId={historyPlayer}
+              name={playerName(historyPlayer)}
+              onSaved={onSaved}
+            />
+          )}
+        </section>
       )}
     </section>
   );

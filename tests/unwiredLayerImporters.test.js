@@ -906,12 +906,14 @@ const LAYERS = Object.freeze([
       'lightingOverrideWindowOf',
     ]),
     importers: Object.freeze([
+      'frontend/src/lib/localPracticeOccurrenceClient.js',
       'frontend/src/utils/lightingOverrides.js',
       // The duration-phase adapter reads the approved windows through it.
       'packages/core/src/practice/durationPhaseAdapter.js',
       'packages/core/src/practice/index.js',
     ]),
     consumers: Object.freeze([
+      'frontend/src/lib/localPracticeOccurrenceClient.js',
       'packages/core/src/practice/durationPhaseAdapter.js',
       'supabase/functions/_shared/engines/practice-lighting-overrides.ts',
       'supabase/functions/_shared/tests/lighting-overrides_test.ts',
@@ -920,11 +922,13 @@ const LAYERS = Object.freeze([
       'tests/practiceLightingOverridesMock.test.js',
     ]),
     expectedProductionConsumers: Object.freeze([
+      'frontend/src/lib/localPracticeOccurrenceClient.js',
       'packages/core/src/practice/durationPhaseAdapter.js',
       'supabase/functions/_shared/engines/practice-lighting-overrides.ts',
       'supabase/functions/_shared/tests/lighting-overrides_test.ts',
     ]),
     expectedExternalProductionConsumers: Object.freeze([
+      'frontend/src/lib/localPracticeOccurrenceClient.js',
       'supabase/functions/_shared/engines/practice-lighting-overrides.ts',
       'supabase/functions/_shared/tests/lighting-overrides_test.ts',
     ]),
@@ -957,6 +961,8 @@ const LAYERS = Object.freeze([
       // Phase D C2: the rule form checks a form with the schema, and consults no judging function.
       'frontend/src/components/preferences/RuleForm.jsx',
       'frontend/src/hooks/useCoachPracticePreferences.js',
+      'frontend/src/lib/localPracticePreferenceClient.js',
+      'frontend/src/lib/localPracticePreferenceGate.js',
       'frontend/src/utils/coachPreferencePreview.js',
       // Phase D C2: the conflicts view and Accept all's confirmation judge with core.
       'frontend/src/utils/practiceMustConflicts.js',
@@ -968,6 +974,7 @@ const LAYERS = Object.freeze([
       'packages/core/src/practice/repairAdapter.js',
     ]),
     consumers: Object.freeze([
+      'frontend/src/lib/localPracticePreferenceGate.js',
       'frontend/src/utils/coachPreferencePreview.js',
       'frontend/src/utils/practiceMustConflicts.js',
       'packages/core/src/practice/repair.js',
@@ -978,6 +985,7 @@ const LAYERS = Object.freeze([
       'tests/reasonCodeReachability.test.js',
     ]),
     expectedProductionConsumers: Object.freeze([
+      'frontend/src/lib/localPracticePreferenceGate.js',
       'frontend/src/utils/coachPreferencePreview.js',
       'frontend/src/utils/practiceMustConflicts.js',
       'packages/core/src/practice/repair.js',
@@ -988,6 +996,7 @@ const LAYERS = Object.freeze([
       'supabase/functions/_shared/tests/coach-preferences_test.ts',
     ]),
     expectedExternalProductionConsumers: Object.freeze([
+      'frontend/src/lib/localPracticePreferenceGate.js',
       'frontend/src/utils/coachPreferencePreview.js',
       'frontend/src/utils/practiceMustConflicts.js',
       'supabase/functions/_shared/engines/coach-preference-load.ts',

@@ -74,15 +74,10 @@ fn needs_actual_iana_dates_and_reopens_the_same_venue_unknown_lighting_and_utc_g
     assert!(dispatch(&mut db, PERSON, band.clone())
         .unwrap_err()
         .starts_with("NOT_FOUND"));
-    // Use the same native registration workflow that creates a division before editing its bands.
-    let rows = json!([{"first_name":"River","last_name":"Example","natural_age":8,"external_registration_id":"S1","division_name":"Juniors","status":"active"}]);
-    let review = call(
-        &mut db,
-        json!({"type":"previewRegistrations","leagueId":l,"seasonId":s,"expectedRevision":4,"rows":rows}),
-    );
+    // Set the eligibility window before importing players: natural ages are fixed at import.
     call(
         &mut db,
-        json!({"type":"applyRegistrations","leagueId":l,"seasonId":s,"expectedRevision":4,"operationId":op(),"previewToken":review["previewToken"],"rows":rows}),
+        json!({"type":"createDivision","leagueId":l,"seasonId":s,"expectedRevision":4,"operationId":op(),"name":"Juniors"}),
     );
     let opened =
         |db: &mut Connection| call(db, json!({"type":"readLeague","leagueId":l,"seasonId":s}));

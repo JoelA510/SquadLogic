@@ -1,9 +1,22 @@
 import { useEffect, useState } from 'react';
 import { seasonCalendarDate } from '@squadlogic/core/timing/seasonClock.js';
 import { prepareLocalSchedule } from '../../lib/localSchedulePlanner.js';
+import DesktopPracticePreferences, {
+  describeDesktopPreference,
+} from './DesktopPracticePreferences.jsx';
+import { DIMENSION_LABEL } from '../../utils/coachPreferencePreview.js';
+import DesktopPracticeDates from './DesktopPracticeDates.jsx';
 import Button from '../ui/Button.jsx';
+import DesktopScheduleFileImport from './DesktopScheduleFileImport.jsx';
 import DesktopFixtureDetails, { describeLocalSlot } from './DesktopFixtureDetails.jsx';
 import { useDesktopAction } from './useDesktopAction.js';
+
+const fieldFindingLabels = {
+  'ground-availability-ended': 'The field or venue is unavailable after its last date',
+  'field-age-limit': 'The division exceeds the field’s age limit',
+  'field-age-review-needed': 'Review the field age limit and division age band',
+  'field-age-reservation-needed': 'Reserve this slot for an eligible division',
+};
 
 function Fixtures({ rows, kind, teamName, facilities, onSelect }) {
   const [page, setPage] = useState(0);
@@ -69,7 +82,28 @@ function Fixtures({ rows, kind, teamName, facilities, onSelect }) {
     </>
   );
 }
-function ScheduleNotes({ unplaced, byes, findings, teamName, facilities, onSelect = null }) {
+function ScheduleNotes({
+  unplaced,
+  byes,
+  findings,
+  teamName,
+  facilities,
+  ruleName,
+  onSelect = null,
+}) {
+  function preferenceNotes(row) {
+    if (!row.rules?.length && !row.dimensions?.length) return null;
+    return (
+      <ul>
+        {row.dimensions?.length > 0 && (
+          <li>{row.dimensions.map((key) => DIMENSION_LABEL[key] ?? key).join(', ')}</li>
+        )}
+        {row.rules?.map((id) => (
+          <li key={id}>{ruleName(id)}</li>
+        ))}
+      </ul>
+    );
+  }
   return (
     <>
       {unplaced.length > 0 && (
@@ -83,6 +117,7 @@ function ScheduleNotes({ unplaced, byes, findings, teamName, facilities, onSelec
                   : teamName(row.homeTeamId) + ' vs ' + teamName(row.awayTeamId)}{' '}
                 · {row.reason}
                 {row.weekIndex ? ' · Week ' + row.weekIndex : ''}
+                {preferenceNotes(row)}
                 {onSelect && (
                   <Button variant="ghost" size="sm" onClick={() => onSelect(row)}>
                     Assign a slot
@@ -115,9 +150,10 @@ function ScheduleNotes({ unplaced, byes, findings, teamName, facilities, onSelec
               );
               return (
                 <li key={i}>
-                  {f.code}
+                  {fieldFindingLabels[f.code] ?? f.code}
                   {f.teamId ? ' · ' + teamName(f.teamId) : ''}
                   {slot ? ' · ' + describeLocalSlot(slot, facilities) : ''}
+                  {preferenceNotes(f)}
                 </li>
               );
             })}
@@ -128,7 +164,21 @@ function ScheduleNotes({ unplaced, byes, findings, teamName, facilities, onSelec
   );
 }
 
-export default function DesktopSchedule({ kind, snapshot, facilityClient, client, onSaved }) {
+export default function DesktopSchedule({
+  kind,
+  snapshot,
+  facilityClient,
+  client,
+  importClient = undefined,
+  historyClient = undefined,
+  preferenceClient = undefined,
+  occurrenceClient = undefined,
+  calendarSelection = undefined,
+  onCalendarChange = undefined,
+  profile = undefined,
+  peopleClient = undefined,
+  onSaved,
+}) {
   const { league } = snapshot;
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -141,24 +191,34 @@ export default function DesktopSchedule({ kind, snapshot, facilityClient, client
   const [authorize, setAuthorize] = useState(false);
   const action = useDesktopAction();
   const game = kind === 'games';
-  const teamName = (id) => snapshot.teams.find((team) => team.id === id)?.name ?? 'Team ' + id;
+  const teamName = (id) =>
+    [...snapshot.teams, ...(snapshot.externalTeams ?? [])].find((team) => team.id === id)?.name ??
+    'Team ' + id;
   useEffect(() => {
     let current = true;
     Promise.all([
       facilityClient.readFacilities(league.id, league.seasonId),
       client.readSchedule(league.id, league.seasonId),
+      !game && preferenceClient && peopleClient
+        ? preferenceClient.readPracticePreferences(league.id, league.seasonId)
+        : null,
+      !game && preferenceClient && peopleClient
+        ? peopleClient.readCoaches(league.id, league.seasonId)
+        : null,
     ])
-      .then(([facilities, schedule]) => {
+      .then(([facilities, schedule, preferences, people]) => {
         if (
-          [facilities, schedule].some(
-            (v) =>
-              v.leagueId !== league.id ||
-              v.seasonId !== league.seasonId ||
-              v.revision !== league.revision
-          )
+          [facilities, schedule, preferences, people]
+            .filter(Boolean)
+            .some(
+              (v) =>
+                v.leagueId !== league.id ||
+                v.seasonId !== league.seasonId ||
+                v.revision !== league.revision
+            )
         )
           throw new Error('The league changed. Reload the season before scheduling.');
-        if (current) setData({ facilities, schedule });
+        if (current) setData({ facilities, schedule, preferences, people });
       })
       .catch((cause) => {
         if (current) setError(cause.message || 'Could not open the schedule.');
@@ -166,7 +226,16 @@ export default function DesktopSchedule({ kind, snapshot, facilityClient, client
     return () => {
       current = false;
     };
-  }, [client, facilityClient, league.id, league.seasonId, league.revision]);
+  }, [
+    client,
+    facilityClient,
+    league.id,
+    league.seasonId,
+    league.revision,
+    game,
+    preferenceClient,
+    peopleClient,
+  ]);
   if (error)
     return (
       <section>
@@ -178,6 +247,14 @@ export default function DesktopSchedule({ kind, snapshot, facilityClient, client
     );
   if (!data) return <p role="status">Reading {kind}…</p>;
   const { schedule, facilities } = data;
+  const locationNames = new Map(facilities.locations.map((v) => [v.id, v.name]));
+  function ruleName(id) {
+    const rule = data.preferences?.rules.find((r) => r.id === id);
+    if (!rule) return 'Historical rule ' + id;
+    const coach =
+      data.people.coaches.find((c) => c.id === rule.coachId)?.fullName ?? 'Former coach';
+    return coach + ' · ' + describeDesktopPreference(rule, teamName(rule.teamId), locationNames);
+  }
   const staged = schedule.staged[kind];
   const review = draft || staged?.review;
   const saved = game ? schedule.games : schedule.practices;
@@ -197,6 +274,28 @@ export default function DesktopSchedule({ kind, snapshot, facilityClient, client
   }
   return (
     <div className="local-grid">
+      {!game && occurrenceClient && profile && (
+        <DesktopPracticeDates
+          calendarSelection={calendarSelection}
+          onCalendarChange={onCalendarChange}
+          snapshot={snapshot}
+          facilities={facilities}
+          schedule={schedule}
+          client={occurrenceClient}
+          profile={profile}
+          onSaved={onSaved}
+        />
+      )}
+      {data.preferences && (
+        <DesktopPracticePreferences
+          snapshot={{ ...snapshot, coaches: data.people.coaches }}
+          facilities={facilities}
+          preferences={data.preferences}
+          today={asOf}
+          client={preferenceClient}
+          onSaved={onSaved}
+        />
+      )}
       <section className="card local-panel">
         <h2>{game ? 'Game schedule' : 'Practice schedule'}</h2>
         <Fixtures
@@ -208,6 +307,7 @@ export default function DesktopSchedule({ kind, snapshot, facilityClient, client
         />
         <ScheduleNotes
           unplaced={schedule.unplaced[kind]}
+          ruleName={ruleName}
           byes={game ? schedule.byes : []}
           findings={[]}
           teamName={teamName}
@@ -255,6 +355,7 @@ export default function DesktopSchedule({ kind, snapshot, facilityClient, client
             />
             <ScheduleNotes
               {...review}
+              ruleName={ruleName}
               findings={review.findings}
               teamName={teamName}
               facilities={facilities}
@@ -325,6 +426,7 @@ export default function DesktopSchedule({ kind, snapshot, facilityClient, client
       </section>
       {record && (
         <DesktopFixtureDetails
+          historyClient={historyClient}
           key={record.id}
           record={record}
           kind={kind}
@@ -333,6 +435,15 @@ export default function DesktopSchedule({ kind, snapshot, facilityClient, client
           client={client}
           teamName={teamName}
           onClose={() => setRecord(null)}
+          onSaved={onSaved}
+        />
+      )}
+      {importClient && (
+        <DesktopScheduleFileImport
+          kind={kind}
+          snapshot={snapshot}
+          facilityClient={facilityClient}
+          client={importClient}
           onSaved={onSaved}
         />
       )}

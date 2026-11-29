@@ -122,10 +122,14 @@ describe('portable league files', () => {
       expect(screen.getByRole('button', { name: 'Choose file to preview' })).toBeEnabled()
     );
     fireEvent.click(screen.getByRole('button', { name: 'Choose file to preview' }));
+    fireEvent.change(await screen.findByLabelText(/Name for this local copy/), {
+      target: { value: 'Practice sandbox' },
+    });
     fireEvent.click(await screen.findByRole('button', { name: 'Create independent copy' }));
     await waitFor(() => expect(imported).toHaveBeenCalledOnce());
     expect(archive.mock.calls[1][0]).not.toHaveProperty('leagueId');
     expect(archive.mock.calls[2][0].overrides).toEqual([]);
+    expect(archive.mock.calls[2][0].copyName).toBe('Practice sandbox');
   });
   it('verifies a matching export passphrase and shows the actual native file receipt', async () => {
     const archive = vi.fn().mockResolvedValue({

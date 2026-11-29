@@ -31,8 +31,11 @@ export function prepareLocalTeams(snapshot, { divisionId, teamCount, seed = unde
   const heldSeats = new Map(
     snapshot.teams.flatMap((team) => team.playerIds.map((id) => [id, team.divisionId]))
   );
+  const paused = new Set(
+    snapshot.players.filter((p) => ['pending', 'inactive'].includes(p.status)).map((p) => p.id)
+  );
   const players = snapshot.players
-    .filter((row) => row.division_id)
+    .filter((row) => row.division_id && (heldSeats.has(row.id) || !paused.has(row.id)))
     .map((row) => ({
       ...row,
       division: row.division_id,
@@ -45,10 +48,20 @@ export function prepareLocalTeams(snapshot, { divisionId, teamCount, seed = unde
   const { players: prepared, diagnostics } = prepareTeamingInput({
     players,
     roster: snapshot.players,
-    coaches: [],
+    coaches: (snapshot.coaches ?? [])
+      .filter((c) => c.status !== 'inactive')
+      .map((c) => ({
+        id: c.id,
+        children: c.childPlayerIds
+          .filter((id) => !paused.has(id))
+          .map((player_id) => ({ player_id })),
+        can_coach_multiple_teams: c.canCoachMultipleTeams,
+      })),
     divisions: snapshot.divisions,
     seasonYear: snapshot.league.seasonYear,
     cutoffMode: snapshot.league.ageCutoffMode,
+    cutoffMonth: snapshot.league.ageCutoffMonth,
+    cutoffDay: snapshot.league.ageCutoffDay,
     heldSeats,
   });
   const existingSnapshot = prior.length
@@ -57,6 +70,7 @@ export function prepareLocalTeams(snapshot, { divisionId, teamCount, seed = unde
         teamsByDivision: {
           [divisionId]: shells.map((team) => ({
             ...team,
+            coachId: team.leadCoachId ?? null,
             division: divisionId,
             players: team.playerIds.map((id) => ({ id })),
           })),
@@ -83,8 +97,14 @@ export function prepareLocalTeams(snapshot, { divisionId, teamCount, seed = unde
   const known = new Map(shells.map((team) => [team.id, team]));
   const teams = (result.teamsByDivision[divisionId] || []).map((team) => ({
     id: known.has(team.id) ? team.id : createUuid(),
-    name: team.name,
+    name: known.get(team.id)?.name ?? team.name,
     locked: known.get(team.id)?.locked ?? false,
+    ...((known.has(team.id) ? known.get(team.id).leadCoachId : team.coachId)
+      ? { leadCoachId: known.get(team.id)?.leadCoachId ?? team.coachId }
+      : {}),
+    ...(known.get(team.id)?.assistantCoachIds?.length
+      ? { assistantCoachIds: known.get(team.id).assistantCoachIds }
+      : {}),
     playerIds: team.players.map((p) => p.id),
   }));
   const playUpListing = diagnostics.playUp.listing.filter((entry) =>
@@ -97,8 +117,25 @@ export function prepareLocalTeams(snapshot, { divisionId, teamCount, seed = unde
   return {
     teams,
     divisionId,
+    waitlistPromotions: waitlistExceptions
+      .filter((e) =>
+        teams.some((t) => t.playerIds.includes(e.playerId) && t.playerIds.includes(e.childId))
+      )
+      .map(({ playerId, childId, coachId }) => ({ playerId, childId, coachId })),
     unplaced,
     placementReview: playUpListing,
+    enrollmentReview: snapshot.players
+      .filter(
+        (p) =>
+          ['pending', 'inactive'].includes(p.status) &&
+          (p.division_id === divisionId || heldSeats.get(p.id) === divisionId)
+      )
+      .map((p) => ({
+        playerId: p.id,
+        name: [p.first_name, p.last_name].filter(Boolean).join(' '),
+        status: p.status,
+        teamId: prior.find((t) => t.playerIds.includes(p.id))?.id ?? null,
+      })),
     reviewResults: {
       ...result,
       playUpByDivision: { [divisionId]: playUpListing },
@@ -184,5 +221,6 @@ export function restoreLocalRosterReview(_snapshot, run) {
         buddyFactsRecorded: Object.hasOwn(e, 'buddyId'),
       })),
     },
+    waitlistExceptionsByDivision: { [run.divisionId]: run.diagnostics.waitlistExceptions ?? [] },
   };
 }

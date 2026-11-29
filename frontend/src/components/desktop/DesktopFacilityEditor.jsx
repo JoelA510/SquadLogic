@@ -17,7 +17,15 @@ const textOrNull = (value) => String(value ?? '').trim() || null;
 function initial(kind) {
   const shared = { kind, id: null };
   if (kind === 'location')
-    return { ...shared, name: '', latitude: '', longitude: '', lighting_available: null };
+    return {
+      ...shared,
+      name: '',
+      address: null,
+      effective_to: null,
+      latitude: '',
+      longitude: '',
+      lighting_available: null,
+    };
   if (kind === 'field')
     return {
       ...shared,
@@ -25,6 +33,8 @@ function initial(kind) {
       location_id: '',
       surface_type: 'Grass',
       size: '11v11',
+      max_age: null,
+      effective_to: null,
       supports_halves: false,
       priority_rating: 1,
       active: true,
@@ -52,7 +62,7 @@ function initial(kind) {
     capacity: 1,
   };
   return kind === 'practiceSlot'
-    ? { ...slot, day_of_week: 'mon', valid_from: null, valid_until: null }
+    ? { ...slot, label: null, day_of_week: 'mon', valid_from: null, valid_until: null }
     : { ...slot, slot_date: '', week_index: null };
 }
 
@@ -62,6 +72,8 @@ function normalize(draft) {
       ...draft,
       name: draft.name.trim(),
       latitude: numberOrNull(draft.latitude),
+      address: textOrNull(draft.address),
+      effective_to: textOrNull(draft.effective_to),
       longitude: numberOrNull(draft.longitude),
     };
   if (draft.kind === 'field')
@@ -70,6 +82,8 @@ function normalize(draft) {
       name: draft.name.trim(),
       surface_type: textOrNull(draft.surface_type),
       size: textOrNull(draft.size),
+      max_age: textOrNull(draft.max_age),
+      effective_to: textOrNull(draft.effective_to),
       priority_rating: numberOrNull(draft.priority_rating),
     };
   if (draft.kind === 'blackout') {
@@ -95,6 +109,7 @@ function normalize(draft) {
     ? {
         ...slot,
         valid_from: textOrNull(draft.valid_from),
+        label: textOrNull(draft.label),
         valid_until: textOrNull(draft.valid_until),
       }
     : { ...slot, week_index: numberOrNull(draft.week_index) };
@@ -107,6 +122,7 @@ export default function DesktopFacilityEditor({
   facilities,
   divisions,
   client,
+  reviewSharedEdit = undefined,
   onClose,
   onSaved,
 }) {
@@ -176,6 +192,10 @@ export default function DesktopFacilityEditor({
   function save(event) {
     event.preventDefault();
     void action.run(async () => {
+      if (reviewSharedEdit) {
+        reviewSharedEdit(normalize(draft));
+        return;
+      }
       await client.saveFacility(
         facilities.leagueId,
         facilities.seasonId,
@@ -199,6 +219,8 @@ export default function DesktopFacilityEditor({
           {kind === 'location' && (
             <>
               {input('Venue name', 'name', 'text', { required: true, maxLength: 160 })}
+              {input('Venue address', 'address', 'text', { maxLength: 500 })}
+              {input('Last available date (inclusive)', 'effective_to', 'date')}
               <label>
                 Field lighting
                 <select
@@ -227,6 +249,11 @@ export default function DesktopFacilityEditor({
               {input('Field name', 'name', 'text', { required: true, maxLength: 160 })}
               {input('Surface', 'surface_type', 'text', { maxLength: 80 })}
               {input('Field size', 'size', 'text', { maxLength: 80 })}
+              {input('Maximum playing age', 'max_age', 'text', {
+                maxLength: 80,
+                placeholder: 'e.g. U12',
+              })}
+              {input('Last available date (inclusive)', 'effective_to', 'date')}
               {input('Priority', 'priority_rating', 'number', { min: 1, max: 10, required: true })}
               {checkbox('Supports half fields', 'supports_halves')}
               {checkbox('Active field', 'active')}
@@ -246,6 +273,7 @@ export default function DesktopFacilityEditor({
               {select('Division reservation', 'division_id', divisions, false)}
               {kind === 'practiceSlot' ? (
                 <>
+                  {input('Practice slot label', 'label', 'text', { maxLength: 160 })}
                   {select(
                     'Weekday',
                     'day_of_week',
@@ -325,7 +353,9 @@ export default function DesktopFacilityEditor({
             </>
           )}
           <div className="local-actions">
-            <Button type="submit">Save {kindLabel.toLowerCase()}</Button>
+            <Button type="submit">
+              {reviewSharedEdit ? 'Review shared changes' : 'Save ' + kindLabel.toLowerCase()}
+            </Button>
             <Button variant="secondary" onClick={onClose}>
               Cancel
             </Button>

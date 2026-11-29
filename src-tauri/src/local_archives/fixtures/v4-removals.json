@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 4,
+  "archiveId": "00000000-0000-4000-8000-000000000010",
+  "leagueLineage": "00000000-0000-4000-8000-000000000001",
+  "source": {
+    "leagueName": "Archive test league",
+    "revision": 5,
+    "exportedAt": "2026-09-30T12:00:00Z",
+    "applicationVersion": "1.0.0"
+  },
+  "counts": {
+    "league": 1,
+    "season": 1,
+    "removedGame": 1,
+    "removedPractice": 1
+  },
+  "digest": "0770baecfa4563d3f39bccd211f7a2ede74fc2e1576378137c877c099c04032a",
+  "records": [
+    {
+      "lineage": "00000000-0000-4000-8000-000000000001",
+      "content": {
+        "kind": "league",
+        "name": "Archive test league",
+        "activeSeason": "00000000-0000-4000-8000-000000000002"
+      }
+    },
+    {
+      "lineage": "00000000-0000-4000-8000-000000000002",
+      "content": {
+        "kind": "season",
+        "league": "00000000-0000-4000-8000-000000000001",
+        "name": "Fall",
+        "year": 2026
+      }
+    },
+    {
+      "lineage": "00000000-0000-4000-8000-000000000003",
+      "content": {
+        "kind": "removedFixture",
+        "season": "00000000-0000-4000-8000-000000000002",
+        "before": {
+          "entry": "game",
+          "division": "00000000-0000-4000-8000-000000000004",
+          "homeTeam": "00000000-0000-4000-8000-000000000005",
+          "awayTeam": "00000000-0000-4000-8000-000000000006",
+          "slot": "00000000-0000-4000-8000-000000000007",
+          "week": 1,
+          "start": "2026-09-12T10:00:00Z",
+          "end": "2026-09-12T11:00:00Z",
+          "published": true,
+          "score": {
+            "homeScore": 0,
+            "awayScore": 2
+          }
+        }
+      }
+    },
+    {
+      "lineage": "00000000-0000-4000-8000-000000000009",
+      "content": {
+        "kind": "removedFixture",
+        "season": "00000000-0000-4000-8000-000000000002",
+        "before": {
+          "entry": "practice",
+          "division": "00000000-0000-4000-8000-000000000004",
+          "team": "00000000-0000-4000-8000-000000000005",
+          "slot": "00000000-0000-4000-8000-000000000008",
+          "firstDate": "2026-09-01",
+          "lastDate": "2026-09-29",
+          "locked": true
+        }
+      }
+    }
+  ]
+}

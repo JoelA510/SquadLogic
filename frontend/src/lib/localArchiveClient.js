@@ -63,6 +63,7 @@ const ready = z
   }, 'The conflict list does not match the preview.');
 const receipt = z.object({
   leagueId: id,
+  leagueName: label.optional(),
   seasonId: id,
   revision: count,
   applied: count,
@@ -92,6 +93,7 @@ const actions = {
       previewId: id,
       operationId: id,
       overrides: z.array(id),
+      copyName: z.string().trim().min(1).max(120).optional(),
     }),
     receipt,
   ],

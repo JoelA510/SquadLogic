@@ -116,6 +116,8 @@ export function prepareLocalRegistrationRows(text, snapshot) {
         dob,
         seasonYear: snapshot.league.seasonYear,
         cutoffMode: snapshot.league.ageCutoffMode,
+        cutoffMonth: snapshot.league.ageCutoffMonth,
+        cutoffDay: snapshot.league.ageCutoffDay,
         divisions: snapshot.divisions,
       }),
       status: affirmative(take('waitlist', 'waitlisted')) ? 'waitlist' : 'active',

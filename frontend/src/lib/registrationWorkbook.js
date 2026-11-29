@@ -1,5 +1,5 @@
 import Papa from 'papaparse';
-import { unzipSync } from 'fflate';
+import { strFromU8, unzipSync } from 'fflate';
 import readExcelFile from 'read-excel-file/browser';
 import { importFileSizeProblem } from '../utils/importFileLimits.js';
 
@@ -19,7 +19,7 @@ function inspectArchive(bytes, limit) {
       total += entry.originalSize;
       if (entries > MAX_ENTRIES || total > limit) {
         throw new RangeError(
-          'This workbook exceeds the supported expanded size or file count. Export the registration worksheet as CSV.'
+          'This workbook exceeds the supported expanded size or file count. Export the selected worksheet as CSV.'
         );
       }
       if (entry.name === 'xl/workbook.xml') workbook = true;
@@ -53,7 +53,7 @@ export async function readRegistrationWorkbook(
   } catch (error) {
     if (error instanceof RangeError) throw error;
     throw new Error(
-      'Could not read the Excel workbook. Open it in your spreadsheet app and save it as .xlsx or export the registration worksheet as CSV.',
+      'Could not read the Excel workbook. Open it in your spreadsheet app and save it as .xlsx or export the selected worksheet as CSV.',
       { cause: error }
     );
   }
@@ -63,22 +63,67 @@ export async function readRegistrationWorkbook(
   if (names.size !== sheets.length)
     throw new Error('Worksheets must have distinct names before import.');
 
+  function selectCells(name) {
+    const selected = sheets.find(({ sheet }) => sheet === name);
+    if (!selected) throw new Error('Select a worksheet in this workbook.');
+    const { data } = selected;
+    if (!data.length || data.length > 10001 || data.some((row) => row.length > 1200))
+      throw new Error(
+        'The selected worksheet must contain a header, at most 10,000 records and at most 1,200 columns.'
+      );
+    return data.map((row) =>
+      row.map((value) => (value instanceof Date ? new Date(value.getTime()) : value))
+    );
+  }
+  // A vertical merge can assign one team to a whole field rather than two half fields.
+  // Read only worksheet merge addresses and workbook relationships. Cell text stays in selectCells.
+  function selectedMerges(name) {
+    if (!names.has(name)) throw new Error('Select a worksheet in this workbook.');
+    const getXml = (path) => {
+      const part = unzipSync(bytes, { filter: (e) => e.name === path })[path];
+      if (!part) return null;
+      const xml = new DOMParser().parseFromString(strFromU8(part), 'application/xml');
+      if (xml.getElementsByTagName('parsererror').length)
+        throw new Error('The selected worksheet metadata is unreadable.');
+      return xml;
+    };
+    const info = getXml('xl/workbook.xml');
+    const sheet = Array.from(info?.getElementsByTagNameNS('*', 'sheet') ?? []).find(
+      (el) => el.getAttribute('name') === name
+    );
+    const relation =
+      sheet?.getAttributeNS(
+        'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+        'id'
+      ) ?? sheet?.getAttribute('r:id');
+    const rels = getXml('xl/_rels/workbook.xml.rels');
+    const rel = Array.from(rels?.getElementsByTagNameNS('*', 'Relationship') ?? []).find(
+      (el) => el.getAttribute('Id') === relation
+    );
+    const target = rel?.getAttribute('Target') ?? '';
+    const path = target.startsWith('/xl/') ? target.slice(1) : 'xl/' + target;
+    if (
+      rel?.getAttribute('TargetMode') === 'External' ||
+      !/^xl\/worksheets\/[\w. -]+\.xml$/.test(path)
+    )
+      throw new Error('The selected worksheet has an unreadable local file reference.');
+    const xml = getXml(path);
+    if (!xml) throw new Error('The selected worksheet is missing.');
+    return Array.from(xml.getElementsByTagNameNS('*', 'mergeCell'), (el) =>
+      el.getAttribute('ref')
+    ).filter(Boolean);
+  }
   return {
     sheets: sheets.map(({ sheet, data }) => ({ name: sheet, rows: Math.max(0, data.length - 1) })),
+    selectCells,
+    selectedMerges,
     select(name) {
-      const selected = sheets.find(({ sheet }) => sheet === name);
-      if (!selected) throw new Error('Select a worksheet in this workbook.');
-      const { data } = selected;
-      if (!data.length || data.length > 10001 || data.some((row) => row.length > 1200))
-        throw new Error(
-          'The registration worksheet must contain a header, at most 10,000 records and at most 1,200 columns.'
-        );
-      // Excel dates represent civil dates. Keep the UTC date (including leap days)
-      // and quoted cell boundaries when handing the selection to the CSV importer.
-      const values = data.map((row) =>
-        row.map((value) => (value instanceof Date ? value.toISOString().slice(0, 10) : value))
+      // Keep the existing registration CSV civil-date conversion.
+      return Papa.unparse(
+        selectCells(name).map((row) =>
+          row.map((value) => (value instanceof Date ? value.toISOString().slice(0, 10) : value))
+        )
       );
-      return Papa.unparse(values);
     },
   };
 }

@@ -298,6 +298,7 @@ if (@($reserved | Where-Object { Test-Path -LiteralPath $_ }).Count -or @(Get-Re
 }
 Push-Location $root
 $userFiles = $null
+$rosterManifest = $null
 $exports = @{}
 $guard = $null
 $rules = @()
@@ -414,6 +415,19 @@ try {
             $receipt.offlineNetwork = [ordered]@{ defaultCold = $shippingDefault; isolatedLeagueRequests = $attempts.requests; nativeFirewall = ($rules.Count -gt 0) }
         }
     }
+    if ($receipt.configuration -in @('offline','offline-smoke')) {
+        $rosterManifest = Join-Path $userFiles 'roster-exports.txt'
+        $recorded = @(Get-Content -LiteralPath $rosterManifest)
+        if ($recorded.Count -lt 2) { throw 'Expected roster exports from both the first run and a reopened league.' }
+        foreach ($entry in $recorded) {
+            if ($entry -cnotmatch '^([a-f0-9]{64})\t(Verified roster [a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.csv)$') {
+                throw 'The installed roster export receipt has an invalid digest or filename.'
+            }
+            $file = Join-Path $userFiles $Matches[2]
+            if ($exports.ContainsKey($file)) { throw 'A later roster export reused an earlier file.' }
+            $exports[$file] = $Matches[1]
+        }
+    }
     foreach ($file in $exports.Keys) {
         if ((Get-FileHash -LiteralPath $file).Hash -ne $exports[$file]) { throw 'A user-owned export changed.' }
     }
@@ -429,6 +443,8 @@ try {
     # Only exports created by this smoke are removed after verifying their hashes.
     foreach ($file in $exports.Keys) { Remove-Item -LiteralPath $file }
     if (Test-Path -LiteralPath $localReference -PathType Leaf) { Remove-Item -LiteralPath $localReference }
+    if ($rosterManifest) { Remove-Item -LiteralPath $rosterManifest }
+    if (@(Get-ChildItem -LiteralPath $userFiles -Force).Count) { throw 'The installer QA export directory contains an unexpected file.' }
     Remove-Item -LiteralPath $userFiles
 } catch {
     # The preflight required an empty account. Only undo an installation whose payload and

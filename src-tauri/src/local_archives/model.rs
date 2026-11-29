@@ -1,3 +1,4 @@
+pub(crate) const ARCHIVE_SCHEMA_VERSION: u32 = 16;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -29,6 +30,8 @@ pub(super) enum Content {
         active_season: String,
     },
     Season {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lifecycle: Option<super::lifecycle::Lifecycle>,
         league: String,
         name: String,
         year: i32,
@@ -44,7 +47,29 @@ pub(super) enum Content {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         schedule_rules: Option<ScheduleRules>,
     },
+    PracticeException {
+        season: String,
+        data: Value,
+    },
+    PracticeLighting {
+        season: String,
+        data: Value,
+    },
+    OperationReceipt {
+        season: Option<String>,
+        receipt: super::operations::Receipt,
+    },
+    PracticePreference {
+        season: String,
+        rule: Value,
+    },
+    Coach {
+        season: String,
+        data: super::people::Coach,
+    },
     Player {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rating: Option<u8>,
         season: String,
         division: Option<String>,
         external_id: Option<String>,
@@ -53,6 +78,10 @@ pub(super) enum Content {
         modified_at: String,
     },
     Team {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        external: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        staff: Option<super::people::Staff>,
         division: String,
         name: String,
         locked: bool,
@@ -66,21 +95,63 @@ pub(super) enum Content {
         diagnostics: Option<Value>,
     },
     Facility {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sharing: Option<super::shared::Sharing>,
         season: Option<String>,
         data: Value,
     },
     Subfield {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effective_to: Option<String>,
         field: String,
         label: String,
         active: bool,
     },
     RemovedFixture {
         season: String,
-        before: super::schedule::Entry,
+        schedule_kind: String,
+        before: Value,
+    },
+    RemovedFacility {
+        season: String,
+        before: Value,
+    },
+    RemovedCoach {
+        season: String,
+        before: super::people::Coach,
     },
     RemovedBlackout {
         season: String,
         before: Value,
+    },
+    Permit {
+        metadata: crate::local_permits::Permit,
+        file: Option<crate::local_permits::Attachment>,
+    },
+    Publication {
+        season: Option<String>,
+        baseline: super::publication::Baseline,
+    },
+    ScheduleFileJob {
+        season: String,
+        job: super::schedule_files::Job,
+    },
+    HistoricalGame {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        original_fixture: Option<String>,
+        season: String,
+        run: String,
+        data: super::operations::historical_games::PreviousGame,
+    },
+    FixtureSource {
+        season: String,
+        fixture: String,
+        run: String,
+    },
+    ScheduleFileKey {
+        season: String,
+        fixture: String,
+        external_ref: Option<String>,
     },
     Schedule {
         season: String,
@@ -101,6 +172,23 @@ pub(super) enum Content {
 pub(super) struct ScheduleRules {
     pub practices_per_week: u8,
     pub practice_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub practice_minutes: Option<u16>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub practice_pairs: Vec<String>,
+}
+
+impl ScheduleRules {
+    pub(super) fn valid_preferences(&self) -> bool {
+        self.practice_minutes
+            .is_none_or(|v| (15..=240).contains(&v))
+            && (self.practices_per_week == 2 || self.practice_pairs.is_empty())
+            && self
+                .practice_pairs
+                .iter()
+                .all(|s| matches!(s.as_str(), "mon-wed" | "tue-thu" | "wed-fri"))
+            && self.practice_pairs.iter().collect::<HashSet<_>>().len() == self.practice_pairs.len()
+    }
 }
 
 impl Content {
@@ -118,6 +206,11 @@ impl Content {
             Self::League { .. } => "league",
             Self::Season { .. } => "season",
             Self::Division { .. } => "division",
+            Self::PracticeException { .. } => "practiceException",
+            Self::PracticeLighting { .. } => "practiceLighting",
+            Self::OperationReceipt { .. } => "operationReceipt",
+            Self::PracticePreference { .. } => "practicePreference",
+            Self::Coach { .. } => "coach",
             Self::Player { .. } => "player",
             Self::Team { .. } => "team",
             Self::RosterRun { .. } => "rosterRun",
@@ -130,27 +223,18 @@ impl Content {
                 _ => "unknownFacility",
             },
             Self::Subfield { .. } => "subfield",
-            Self::RemovedFixture { before, .. } => {
-                if before.kind() == "game" {
-                    "removedGame"
-                } else {
-                    "removedPractice"
-                }
-            }
+            Self::RemovedFixture { .. } => "removedFixture",
+            Self::RemovedFacility { .. } => "removedFacility",
+            Self::RemovedCoach { .. } => "removedCoach",
             Self::RemovedBlackout { .. } => "removedBlackout",
+            Self::Permit { .. } => "permit",
+            Self::Publication { .. } => "publicationBaseline",
+            Self::ScheduleFileJob { .. } => "scheduleFileJob",
+            Self::HistoricalGame { .. } => "historicalGame",
+            Self::FixtureSource { .. } => "fixtureSource",
+            Self::ScheduleFileKey { .. } => "scheduleFileKey",
             Self::Schedule { data, .. } => data.kind(),
             Self::History { .. } => "history",
-        }
-    }
-
-    pub(super) fn write_phase(&self) -> &'static str {
-        match self {
-            // Release the season's single staged slot before its replacement claims it.
-            Self::Schedule {
-                data: super::schedule::Entry::Run { status, .. },
-                ..
-            } if status != "staged" => "finishedScheduleRun",
-            _ => self.kind(),
         }
     }
 
@@ -160,6 +244,24 @@ impl Content {
             | Self::Season { name, .. }
             | Self::Division { name, .. }
             | Self::Team { name, .. } => name.clone(),
+            Self::PracticeException { data, .. } => format!(
+                "Dated practice change from {}",
+                data["firstDate"].as_str().unwrap_or_default()
+            ),
+            Self::PracticeLighting { data, .. } => format!(
+                "Lighting request from {}",
+                data["firstDate"].as_str().unwrap_or_default()
+            ),
+            Self::OperationReceipt { receipt, .. } => match &receipt.source_label {
+                Some(name) => format!("{} - {}", receipt.operation_kind.label(), name),
+                None => receipt.operation_kind.label().to_owned(),
+            },
+            Self::PracticePreference { rule, .. } => format!(
+                "Practice preference ({}, {})",
+                rule["level"].as_str().unwrap_or_default(),
+                rule["status"].as_str().unwrap_or_default()
+            ),
+            Self::Coach { data, .. } => data.full_name.clone(),
             Self::Player { attributes, .. } => format!(
                 "{} {}",
                 attributes["first_name"].as_str().unwrap_or_default(),
@@ -167,8 +269,40 @@ impl Content {
             ),
             Self::RosterRun { revision, .. } => format!("Roster revision {revision}"),
             Self::Subfield { label, .. } => label.clone(),
+            Self::Permit { metadata, .. } => format!(
+                "{} permit, {} to {}",
+                metadata.issuer, metadata.valid_from, metadata.valid_to
+            ),
+            Self::Publication { baseline, .. } => baseline.label(),
+            Self::ScheduleFileJob { job, .. } => {
+                format!("{} file import, {}", job.schedule_kind, job.at)
+            }
+            Self::HistoricalGame { .. } => "Game from an earlier schedule".into(),
+            Self::FixtureSource { .. } => "Original scheduler run".into(),
+            Self::ScheduleFileKey { external_ref, .. } => external_ref
+                .clone()
+                .unwrap_or_else(|| "Imported fixture".into()),
             Self::Schedule { data, .. } => data.label(),
-            Self::RemovedFixture { before, .. } => before.label(),
+            Self::RemovedFixture {
+                schedule_kind,
+                before,
+                ..
+            } => format!(
+                "Removed {schedule_kind} assignment, {}",
+                before["start"]
+                    .as_str()
+                    .or(before["firstDate"].as_str())
+                    .unwrap_or_default()
+            ),
+            Self::RemovedFacility { before, .. } => format!(
+                "Removed {}",
+                before["name"]
+                    .as_str()
+                    .or(before["label"].as_str())
+                    .or(before["kind"].as_str())
+                    .unwrap_or("facility")
+            ),
+            Self::RemovedCoach { before, .. } => format!("Removed coach {}", before.full_name),
             Self::RemovedBlackout { before, .. } => format!(
                 "{} closure, {}",
                 before["reason"].as_str().unwrap_or_default(),
@@ -213,6 +347,8 @@ pub(super) struct Archive {
     pub digest: String,
     #[serde(deserialize_with = "bounded_records")]
     pub records: Vec<Record>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub attachments: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -230,24 +366,24 @@ pub(super) struct Source {
 pub(super) fn digest(data: &[u8]) -> String {
     format!("{:x}", Sha256::digest(data))
 }
-fn records_digest(records: &[Record]) -> Result<String> {
+pub(super) fn records_digest<T: Serialize>(records: &[T]) -> Result<String> {
     let mut hash = Sha256::new();
     serde_json::to_writer(&mut hash, records).map_err(|_| INVALID)?;
     Ok(format!("{:x}", hash.finalize()))
 }
-fn bounded_records<'de, D: serde::Deserializer<'de>>(
+pub(super) fn bounded_records<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
     decoder: D,
-) -> std::result::Result<Vec<Record>, D::Error> {
-    struct Records;
-    impl<'de> serde::de::Visitor<'de> for Records {
-        type Value = Vec<Record>;
+) -> std::result::Result<Vec<T>, D::Error> {
+    struct Records<T>(std::marker::PhantomData<T>);
+    impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for Records<T> {
+        type Value = Vec<T>;
         fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             f.write_str("a bounded list of league records")
         }
         fn visit_seq<A: serde::de::SeqAccess<'de>>(
             self,
             mut seq: A,
-        ) -> std::result::Result<Vec<Record>, A::Error> {
+        ) -> std::result::Result<Vec<T>, A::Error> {
             let mut result = Vec::new();
             while let Some(row) = seq.next_element()? {
                 if result.len() >= MAX_RECORDS {
@@ -258,26 +394,70 @@ fn bounded_records<'de, D: serde::Deserializer<'de>>(
             Ok(result)
         }
     }
-    decoder.deserialize_seq(Records)
+    decoder.deserialize_seq(Records(std::marker::PhantomData))
 }
 pub(super) fn valid_id(value: &str) -> bool {
     Uuid::parse_str(value).is_ok_and(|id| id.to_string() == value)
 }
-fn text_ok(value: &str, max: usize) -> bool {
+pub(super) fn text_ok(value: &str, max: usize) -> bool {
     !value.trim().is_empty() && value.chars().count() <= max && !value.chars().any(char::is_control)
 }
-fn counts(records: &[Record]) -> BTreeMap<String, usize> {
+pub(super) fn counts(records: &[Record]) -> BTreeMap<String, usize> {
     let mut result = BTreeMap::new();
     for row in records {
         *result.entry(row.content.kind().to_owned()).or_insert(0) += 1;
     }
     result
 }
+pub(super) fn record_actors(records: &[Record]) -> HashSet<&str> {
+    let mut actors: HashSet<&str> = records
+        .iter()
+        .filter_map(|r| match &r.content {
+            Content::Coach { data, .. } | Content::RemovedCoach { before: data, .. } => {
+                Some(data.modified_by.as_str())
+            }
+            Content::History { actor, .. } => Some(actor.as_str()),
+            Content::Publication { baseline, .. } => baseline.recorded_by.as_deref(),
+            Content::OperationReceipt { receipt, .. } => receipt.actor.as_deref(),
+            Content::Player { modified_by, .. } => Some(modified_by.as_str()),
+            _ => None,
+        })
+        .collect();
+    for row in records {
+        if let Content::HistoricalGame { data, .. } = &row.content {
+            actors.extend(data.actors());
+        }
+        if let Content::PracticeException { data, .. } | Content::PracticeLighting { data, .. } =
+            &row.content
+        {
+            actors.extend(
+                ["createdBy", "requestedBy", "decidedBy", "withdrawnBy"]
+                    .iter()
+                    .filter_map(|k| data[k].as_str()),
+            );
+        }
+        if let Content::PracticePreference { rule, .. } = &row.content {
+            actors.extend(
+                ["createdBy", "modifiedBy"]
+                    .iter()
+                    .filter_map(|key| rule[key].as_str()),
+            );
+        }
+    }
+    actors
+}
 impl Archive {
-    pub fn build(league: String, source: Source, mut records: Vec<Record>) -> Result<Self> {
+    pub fn build(
+        league: String,
+        source: Source,
+        mut records: Vec<Record>,
+        attachments: BTreeMap<String, String>,
+        include_files: bool,
+    ) -> Result<Self> {
         records.sort_by(|a, b| a.lineage.cmp(&b.lineage));
         let archive = Self {
-            schema_version: 4,
+            schema_version: ARCHIVE_SCHEMA_VERSION,
+            attachments,
             archive_id: Uuid::new_v4().to_string(),
             league_lineage: league,
             source,
@@ -285,7 +465,10 @@ impl Archive {
             digest: records_digest(&records)?,
             records,
         };
-        archive.validate()?;
+        archive.validate_metadata()?;
+        if include_files {
+            super::permits::validate(&archive.records, &archive.attachments)?;
+        }
         Ok(archive)
     }
 
@@ -304,9 +487,14 @@ impl Archive {
     }
 
     pub fn validate(&self) -> Result<()> {
-        if !(1..=4).contains(&self.schema_version) {
+        self.validate_metadata()?;
+        super::permits::validate(&self.records, &self.attachments)
+    }
+    fn validate_metadata(&self) -> Result<()> {
+        if !(1..=ARCHIVE_SCHEMA_VERSION).contains(&self.schema_version) {
             return Err("ARCHIVE_VERSION: The league archive schema is unsupported.".into());
         }
+        let actors = record_actors(&self.records);
         if !valid_id(&self.archive_id)
             || !valid_id(&self.league_lineage)
             || !text_ok(&self.source.league_name, 160)
@@ -314,11 +502,9 @@ impl Archive {
             || !text_ok(&self.source.application_version, 64)
             || self.source.revision < 0
             || self.source.actors.len() > MAX_RECORDS
-            || self
-                .source
-                .actors
-                .iter()
-                .any(|(id, label)| !valid_id(id) || !text_ok(label, 80))
+            || self.source.actors.iter().any(|(id, label)| {
+                !actors.contains(id.as_str()) || !valid_id(id) || !text_ok(label, 80)
+            })
             || self.records.len() > MAX_RECORDS
             || self.records.is_empty()
             || self.counts != counts(&self.records)
@@ -377,6 +563,7 @@ pub(super) fn validate_graph<'a>(
     }
     let kind = |id: &str, tag: &str| ids.get(id).is_some_and(|row| row.kind() == tag);
     let mut placed = HashSet::new();
+    let mut found_live = false;
     for (lineage, content) in &ids {
         let valid = match content {
             Content::League {
@@ -388,7 +575,14 @@ pub(super) fn validate_graph<'a>(
                 name,
                 year,
                 settings,
+                lifecycle,
             } => {
+                if let Some(life) = lifecycle {
+                    life.validate()?;
+                    if life.status == "active" && std::mem::replace(&mut found_live, true) {
+                        return Err("ARCHIVE_CONFLICT: The selected records would leave two active seasons. Review the season statuses together.".into());
+                    }
+                }
                 if let Some(value) = settings {
                     crate::local_domain::validate_portable_season(value)?;
                 }
@@ -406,7 +600,7 @@ pub(super) fn validate_graph<'a>(
                 }
                 if schedule_rules
                     .as_ref()
-                    .is_some_and(|r| r.practices_per_week > 7)
+                    .is_some_and(|r| r.practices_per_week > 7 || !r.valid_preferences())
                 {
                     return Err(INVALID.into());
                 }
@@ -415,7 +609,65 @@ pub(super) fn validate_graph<'a>(
                 }
                 kind(season, "season") && text_ok(name, 160)
             }
+            Content::PracticeException { season, data }
+            | Content::PracticeLighting { season, data } => super::dated_practice::graph(
+                lineage,
+                season,
+                data,
+                matches!(content, Content::PracticeLighting { .. }),
+                &ids,
+            )?,
+            Content::OperationReceipt { season, receipt } => {
+                receipt.validate()?;
+                season.as_deref().is_none_or(|s| kind(s, "season"))
+                    && match &receipt.effect_set {
+                        super::operations::Effects::ScheduleJob { job_id } => {
+                            matches!(ids.get(job_id.as_str()),Some(Content::ScheduleFileJob{season:s,job}) if Some(s)==season.as_ref() && matches!((job.schedule_kind.as_str(),receipt.operation_kind),("games",super::operations::Kind::Games)|("practices",super::operations::Kind::Practices)))
+                        }
+                        super::operations::Effects::Facilities{records}=>season.as_ref().is_some_and(|season|records.iter().all(|r|{
+                            ids.get(r.entity_id.as_str()).is_none_or(|c|match c{
+                                Content::Facility {season:s,data,..}=>s.as_ref().is_none_or(|s|s==season) && data["kind"]==r.after["kind"],
+                                Content::Subfield{..}=>r.after["kind"]=="subfield",
+                                Content::RemovedFacility{season:s,before}=>s==season && before["kind"]==r.after["kind"],
+                                _=>false})
+                        })),
+                        super::operations::Effects::Coaches{records} => season.as_ref().is_some_and(|season| records.iter().all(|r|{
+                            ids.get(r.entity_id.as_str()).is_none_or(|c| matches!(c, Content::Coach{season:s,..}|Content::RemovedCoach{season:s,..} if s==season))
+                                && r.before.iter().chain(std::iter::once(&r.after)).flat_map(|s| &s.child_player_ids).all(|id|
+                                    ids.get(id.as_str()).is_none_or(|c|matches!(c, Content::Player{season:s,..} if s==season)))
+                        })),
+                        _ => true,
+                    }
+                    && match &receipt.outcome {
+                        super::operations::Outcome::HostedEvaluation(e) => season.is_some() && e.scheduler_run_id.as_deref().is_none_or(|id| match ids.get(id) {
+                            Some(Content::RosterRun { season: s, .. }) => Some(s) == season.as_ref(),
+                            Some(Content::OperationReceipt { season: s, receipt: r }) => s == season && r.operation_kind == super::operations::Kind::Scheduler,
+                            _ => false,
+                        }),
+                        super::operations::Outcome::Rollback{job_id,results} => matches!(ids.get(job_id.as_str()),Some(Content::OperationReceipt{season:owner,receipt:source}) if owner==season && source.operation_kind==receipt.operation_kind && !matches!(&source.outcome,super::operations::Outcome::Rollback{..}) && match &source.effect_set{
+                            super::operations::Effects::Coaches{records}=> {let known:HashSet<_>=records.iter().map(|r|&r.entity_id).collect();results.iter().all(|r|known.contains(&r.id))},
+                            _=>true,
+                        }),
+                        _=>true,
+                    }
+            }
+            Content::PracticePreference { season, rule } => {
+                super::preferences::graph(lineage, season, rule, &ids)?
+            }
+            Content::RemovedFacility { season, before } => {
+                super::operations::facilities::check(before, lineage)?;
+                kind(season, "season")
+            }
+            Content::RemovedCoach { season, before } => {
+                before.validate()?;
+                kind(season, "season")
+            }
+            Content::Coach { season, data } => {
+                data.validate()?;
+                kind(season,"season")&&data.child_player_ids.iter().all(|id|matches!(ids.get(id.as_str()),Some(Content::Player{season:s,..}) if s==season))
+            }
             Content::Player {
+                rating,
                 season,
                 division,
                 external_id,
@@ -423,6 +675,9 @@ pub(super) fn validate_graph<'a>(
                 modified_by,
                 modified_at,
             } => {
+                if rating.is_some_and(|v| !(1..=5).contains(&v)) {
+                    return Err(INVALID.into());
+                }
                 crate::local_domain::validate_portable_player(attributes)?;
                 kind(season,"season") && division.as_ref().is_none_or(|id| matches!(ids.get(id.as_str()), Some(Content::Division{season:s,..}) if s==season)) && external_id.as_deref()==attributes["external_registration_id"].as_str() && valid_id(modified_by) && timestamp(modified_at)
             }
@@ -430,12 +685,17 @@ pub(super) fn validate_graph<'a>(
                 division,
                 name,
                 players,
+                staff,
                 ..
             } => {
                 let Some(Content::Division { season, .. }) = ids.get(division.as_str()) else {
                     return Err(INVALID.into());
                 };
-                text_ok(name,160) && players.iter().all(|id| placed.insert(id) && matches!(ids.get(id.as_str()), Some(Content::Player {season:s,..}) if s==season))
+                if let Some(staff) = staff {
+                    staff.validate()?;
+                    if !staff.lead_coach_id.iter().chain(&staff.assistant_coach_ids).all(|id|matches!(ids.get(id.as_str()),Some(Content::Coach{season:s,..}) if s==season)){return Err(INVALID.into())}
+                }
+                (!matches!(content,Content::Team{external:true,..}) || (players.is_empty()&&staff.is_none())) && text_ok(name,160) && players.iter().all(|id| placed.insert(id) && matches!(ids.get(id.as_str()), Some(Content::Player {season:s,..}) if s==season))
             }
             Content::RosterRun {
                 season,
@@ -448,7 +708,20 @@ pub(super) fn validate_graph<'a>(
                 matches!(ids.get(division.as_str()), Some(Content::Division{season:s,..}) if s==season)
                     && *revision >= 0
             }
-            Content::Facility { season, data } => {
+            Content::Facility {
+                season,
+                data,
+                sharing,
+            } => {
+                if let Some(scope) = sharing {
+                    if !matches!(
+                        data["kind"].as_str(),
+                        Some("practiceSlot" | "gameSlot" | "blackout")
+                    ) || !scope.valid(season.as_deref(), |s| kind(s, "season"))
+                    {
+                        return Err(INVALID.into());
+                    }
+                }
                 crate::local_domain::validate_portable_facility(data)?;
                 if data["id"] != *lineage {
                     return Err(INVALID.into());
@@ -464,17 +737,100 @@ pub(super) fn validate_graph<'a>(
                         _=>false
                     }
             }
-            Content::Subfield { field, label, .. } => {
+            Content::Subfield {
+                field,
+                label,
+                effective_to,
+                ..
+            } => {
+                if effective_to.as_deref().is_some_and(|s| {
+                    s.len() != 10 || chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").is_err()
+                }) {
+                    return Err(INVALID.into());
+                }
                 kind(field, "field") && matches!(label.as_str(), "Full" | "Half A" | "Half B")
             }
-            Content::RemovedFixture { season, before } => {
-                kind(season, "season")
-                    && matches!(before.kind(), "game" | "practice")
-                    && before.validate(season, &ids)?
+            Content::RemovedFixture {
+                season,
+                schedule_kind,
+                before,
+            } => {
+                crate::local_domain::validate_portable_fixture(schedule_kind, before, true)?;
+                matches!(schedule_kind.as_str(), "games" | "practices")
+                    && before["id"] == *lineage
+                    && kind(season, "season")
             }
             Content::RemovedBlackout { season, before } => {
                 crate::local_domain::validate_portable_facility(before)?;
                 before["kind"] == "blackout" && before["id"] == *lineage && kind(season, "season")
+            }
+            Content::Permit { metadata, file } => {
+                metadata.validate()?;
+                if let Some(f) = file {
+                    f.validate()?;
+                }
+                metadata.id.as_deref() == Some(*lineage)
+                    && metadata.location_ids.iter().all(|id| kind(id, "location"))
+                    && metadata.field_ids.iter().all(|id| kind(id, "field"))
+            }
+            Content::Publication { season, baseline } => {
+                baseline.validate()?;
+                season.as_deref().is_none_or(|s| kind(s, "season"))
+                    && baseline.team_ids.values().all(|target| match ids.get(target.as_str()) {
+                        None => true, // A historical team can have disappeared since publication.
+                        Some(Content::Team { division, .. }) => matches!(ids.get(division.as_str()),
+                            Some(Content::Division { season: team_season, .. }) if season.as_ref().is_none_or(|s| s == team_season)),
+                        _ => false,
+                    })
+                    && baseline.field_ids.values().all(|target| ids.get(target.as_str()).is_none_or(|row| row.kind() == "field"))
+            }
+            Content::ScheduleFileJob { season, job } => {
+                job.validate(family, season, lineage)?;
+                kind(season, "season")
+            }
+            Content::HistoricalGame {
+                original_fixture,
+                season,
+                run,
+                data,
+            } => {
+                if original_fixture.as_ref().is_some_and(|id| {
+                    !valid_id(id) || ids.get(id.as_str()).is_some_and(|r|!matches!(r,Content::HistoricalGame{season:s,..}|Content::Schedule{season:s,data:super::schedule::Entry::Game{..}}|Content::RemovedFixture{season:s,..} if s==season))
+                        || super::operations::historical_games::version_id(id, run) != *lineage
+                }) {
+                    return Err(INVALID.into());
+                }
+                kind(season, "season") && data.graph(season, run, &ids)?
+            }
+            Content::FixtureSource {
+                season,
+                fixture,
+                run,
+            } => {
+                let proper = match ids.get(fixture.as_str()) {
+                    Some(Content::Schedule {
+                        season: owner,
+                        data: super::schedule::Entry::Game { .. },
+                    }) if owner == season => Some("game"),
+                    Some(Content::Schedule {
+                        season: owner,
+                        data: super::schedule::Entry::Practice { .. },
+                    }) if owner == season => Some("practice"),
+                    _ => None,
+                };
+                *lineage == super::operations::fixture_source_id(fixture)
+                    && proper.is_some()
+                    && matches!(ids.get(run.as_str()),Some(Content::OperationReceipt{season:Some(owner),receipt})if owner==season&&super::operations::scheduler::scope(receipt)==proper)
+            }
+            Content::ScheduleFileKey {
+                season,
+                fixture,
+                external_ref,
+            } => {
+                kind(season, "season")
+                    && valid_id(fixture)
+                    && external_ref.as_deref().is_none_or(|s| text_ok(s, 160))
+                    && *lineage == super::schedule_files::key_id(fixture)
             }
             Content::Schedule { season, data } => {
                 kind(season, "season") && data.validate(season, &ids)?

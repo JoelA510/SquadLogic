@@ -1,8 +1,18 @@
 import { useMemo, useState } from 'react';
 import { createLocalLeagueClient } from '../../lib/localLeagueClient.js';
+import { createLocalLeagueSharingClient } from '../../lib/localLeagueSharingClient.js';
 import { createLocalFacilityClient } from '../../lib/localFacilityClient.js';
 import { createLocalScheduleClient } from '../../lib/localScheduleClient.js';
+import { createLocalScheduleImportClient } from '../../lib/localScheduleImportClient.js';
+import { createLocalHistoryClient } from '../../lib/localHistoryClient.js';
+import { createLocalTerminalClient } from '../../lib/localTerminalClient.js';
 import { createLocalArchiveClient } from '../../lib/localArchiveClient.js';
+import { createLocalPeopleClient } from '../../lib/localPeopleClient.js';
+import { createLocalPermitClient } from '../../lib/localPermitClient.js';
+import { createDesktopReportClient } from '../../lib/desktopReportClient.js';
+import { createLocalPublicationClient } from '../../lib/localPublicationClient.js';
+import { createLocalPracticePreferenceClient } from '../../lib/localPracticePreferenceClient.js';
+import { createLocalPracticeOccurrenceClient } from '../../lib/localPracticeOccurrenceClient.js';
 import Button from '../ui/Button.jsx';
 import DesktopLeaguePicker from './DesktopLeaguePicker.jsx';
 import DesktopLeagueSeason from './DesktopLeagueSeason.jsx';
@@ -10,8 +20,18 @@ import DesktopProfileSettings from './DesktopProfileSettings.jsx';
 
 export default function DesktopLocalWorkspace({ profile, session, lock, changeLock }) {
   const client = useMemo(() => createLocalLeagueClient(session), [session]);
+  const sharingClient = useMemo(() => createLocalLeagueSharingClient(session), [session]);
+  const publicationClient = useMemo(() => createLocalPublicationClient(session), [session]);
+  const preferenceClient = useMemo(() => createLocalPracticePreferenceClient(session), [session]);
+  const occurrenceClient = useMemo(() => createLocalPracticeOccurrenceClient(session), [session]);
   const facilityClient = useMemo(() => createLocalFacilityClient(session), [session]);
   const scheduleClient = useMemo(() => createLocalScheduleClient(session), [session]);
+  const scheduleImportClient = useMemo(() => createLocalScheduleImportClient(session), [session]);
+  const historyClient = useMemo(() => createLocalHistoryClient(session), [session]);
+  const terminalClient = useMemo(() => createLocalTerminalClient(session), [session]);
+  const peopleClient = useMemo(() => createLocalPeopleClient(session), [session]);
+  const permitClient = useMemo(() => createLocalPermitClient(session), [session]);
+  const reportClient = useMemo(() => createDesktopReportClient(session), [session]);
   const archive = useMemo(() => createLocalArchiveClient(session), [session]);
   const [leagueId, setLeagueId] = useState(null);
   const [settings, setSettings] = useState(false);
@@ -56,6 +76,16 @@ export default function DesktopLocalWorkspace({ profile, session, lock, changeLo
           client={client}
           facilityClient={facilityClient}
           scheduleClient={scheduleClient}
+          scheduleImportClient={scheduleImportClient}
+          historyClient={historyClient}
+          terminalClient={terminalClient}
+          peopleClient={peopleClient}
+          permitClient={permitClient}
+          reportClient={reportClient}
+          publicationClient={publicationClient}
+          preferenceClient={preferenceClient}
+          occurrenceClient={occurrenceClient}
+          sharingClient={sharingClient}
           archive={archive}
           profile={profile}
           leagueId={leagueId}

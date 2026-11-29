@@ -13,6 +13,21 @@ import { createLocalLeagueClient } from '../frontend/src/lib/localLeagueClient.j
 import { summarizePlacementReview } from '../frontend/src/utils/placementReview.js';
 const division = { id: '35503d44-86c4-4448-8c72-e3990cf4e78f', name: 'U10' };
 const league = { seasonYear: 2026, ageCutoffMode: 'school_year_aug_jul' };
+
+it('derives natural ages on both sides of a custom cutoff and the calendar-year boundary without retaining dates', () => {
+  const csv =
+    'Registration ID,First Name,Last Name,Date of Birth,Division\nA,River,Example,2016-06-14,U10\nB,Sky,Example,2016-06-15,U10';
+  const make = (rule) =>
+    prepareLocalRegistrationRows(csv, {
+      league: { seasonYear: 2026, ...rule },
+      divisions: [division],
+    }).rows;
+  const custom = make({ ageCutoffMode: 'custom', ageCutoffMonth: 6, ageCutoffDay: 15 });
+  expect(custom.map((p) => p.natural_age)).toEqual([10, 9]);
+  expect(make({ ageCutoffMode: 'birth_year' }).map((p) => p.natural_age)).toEqual([10, 10]);
+  expect(JSON.stringify(custom)).not.toContain('2016-');
+});
+
 it('sends explicit team edits to the selected season and detects the wrong target in an acknowledgment', async () => {
   const teamId = crypto.randomUUID(),
     leagueId = crypto.randomUUID(),
@@ -363,4 +378,52 @@ it('restores point-in-time eligibility, including one truly unchecked player and
     },
   });
   expect(summarizePlacementReview(checked).totals.unchecked).toBe(0);
+});
+
+it('keeps inactive and pending out of new seats, preserves a reviewed inactive seat, and exposes a coach-linked waitlist release', () => {
+  const ids = Array.from({ length: 15 }, () => crypto.randomUUID());
+  const players = ids.map((id, i) => ({
+    id,
+    external_registration_id: 'R' + i,
+    first_name: 'Player' + i,
+    last_name: 'Example',
+    division_id: division.id,
+    natural_age: 10,
+    status: i === 0 ? 'inactive' : i === 1 ? 'pending' : i === 2 ? 'waitlist' : 'active',
+    ...([2, 3].includes(i) ? { mutual_buddy_code: 'pair' } : {}),
+  }));
+  const coach = crypto.randomUUID();
+  const snapshot = {
+    league,
+    divisions: [division],
+    players,
+    teams: [],
+    coaches: [
+      { id: coach, status: 'active', childPlayerIds: [ids[3]], canCoachMultipleTeams: false },
+    ],
+  };
+  const opts = { divisionId: division.id, teamCount: 1, seed: 3 };
+  const fresh = prepareLocalTeams(snapshot, opts);
+  expect(fresh.teams.flatMap((t) => t.playerIds)).not.toContain(ids[0]);
+  expect(fresh.teams.flatMap((t) => t.playerIds)).not.toContain(ids[1]);
+  expect(fresh.waitlistPromotions).toEqual([{ playerId: ids[2], childId: ids[3], coachId: coach }]);
+  const prior = fresh.teams.map((t) => ({ ...t, divisionId: division.id }));
+  const held = prior[0].playerIds.find(
+    (id) => players.find((x) => x.id === id).status === 'active' && id !== ids[3]
+  );
+  const next = prepareLocalTeams(
+    {
+      ...snapshot,
+      teams: prior,
+      players: players.map((p) => (p.id === held ? { ...p, status: 'inactive' } : p)),
+    },
+    opts
+  );
+  expect(next.teams[0].playerIds).toContain(held);
+  expect(next.enrollmentReview).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ playerId: held, status: 'inactive', teamId: prior[0].id }),
+      expect.objectContaining({ playerId: ids[1], status: 'pending', teamId: null }),
+    ])
+  );
 });

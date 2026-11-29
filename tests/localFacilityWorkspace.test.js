@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createLocalFacilityClient } from '../frontend/src/lib/localFacilityClient.js';
 import {
   checkLocalFacilityRequest,
   checkLocalFacilityResponse,
@@ -83,7 +84,13 @@ describe('season-scoped local facility operations', () => {
       gameSlots: [],
       closures: [],
     };
-    expect(checkLocalFacilityResponse(request, empty)).toEqual(empty);
+    expect(checkLocalFacilityResponse(request, empty)).toEqual({
+      ...empty,
+      sharedAvailability: [],
+      fieldAgeLimits: [],
+      unavailableShared: [],
+      otherSeasonBookings: [],
+    });
     expect(() => checkLocalFacilityResponse(request, { ...empty, seasonId: fieldId })).toThrow(
       /unreadable/i
     );
@@ -161,4 +168,67 @@ describe('season-scoped local facility operations', () => {
       locked: true,
     });
   });
+});
+
+it('binds activation and rollover previews to their named source and current read revision', async () => {
+  const league = crypto.randomUUID(),
+    season = crypto.randomUUID(),
+    other = crypto.randomUUID(),
+    previewToken = 'a'.repeat(64),
+    requests = [];
+  const invoke = async (_command, { request }) => {
+    requests.push(request);
+    return {
+      target: { id: season, name: 'Next' },
+      previous: { id: other, name: 'Past' },
+      revision: 7,
+      previewToken,
+    };
+  };
+  const client = createLocalFacilityClient('session', invoke);
+  expect((await client.previewActivation(league, season, 7)).previous.name).toBe('Past');
+  expect(requests[0].type).toBe('previewActivation');
+  await expect(client.previewActivation(league, other, 7)).rejects.toThrow(/response/);
+  await expect(client.previewActivation(league, season, 8)).rejects.toThrow(/response/);
+  await expect(
+    client.saveSeasonCutoff(league, season, 7, { mode: 'custom', month: 2, day: 30 })
+  ).rejects.toThrow();
+  expect(requests).toHaveLength(3);
+});
+
+it('requires specific seasonal scope and binds the sharing receipt to its reviewed record', async () => {
+  const client = createLocalFacilityClient('test-session', async (_command, { request }) => ({
+    id: request.change.recordId,
+    revision: 3,
+  }));
+  const change = {
+    kind: 'practiceSlot',
+    mode: 'selected',
+    seasonIds: [seasonId],
+    recordId: fieldId,
+  };
+  expect(
+    await client.applyAvailabilitySharing(leagueId, seasonId, 2, change, 'a'.repeat(64), leagueId)
+  ).toEqual({ id: fieldId, revision: 3 });
+  for (const invalid of [
+    { ...change, seasonIds: [] },
+    { ...change, seasonIds: [seasonId, seasonId] },
+    { ...change, mode: 'organization' },
+  ]) {
+    expect(() =>
+      checkLocalFacilityRequest({
+        type: 'previewAvailabilitySharing',
+        leagueId,
+        seasonId,
+        expectedRevision: 2,
+        change: invalid,
+      })
+    ).toThrow();
+  }
+  expect(() =>
+    checkLocalFacilityResponse(
+      { type: 'applyAvailabilitySharing', leagueId, seasonId, expectedRevision: 2, change },
+      { id: seasonId, revision: 3 }
+    )
+  ).toThrow(/unreadable/i);
 });

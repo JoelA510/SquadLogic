@@ -8,7 +8,7 @@ import {
   handlePersistenceRequest,
   persistSnapshotTransactional,
 } from './persistenceHandler.js';
-import { evaluateOverrides } from './utils/snapshot.js';
+import { evaluateOverrides, rosterRowsWithNameIntent } from './utils/snapshot.js';
 
 /**
  * @typedef {import('./persistenceHandler.js').PersistenceSnapshot} PersistenceSnapshot
@@ -149,16 +149,20 @@ function buildSchedulerRunRow({
  * @param {Object} params.supabaseClient
  * @param {PersistenceSnapshot} params.snapshot
  * @param {Object} [params.runMetadata]
+ * @param {Array<any>} [params.overrides]
  * @param {Date} [params.now]
  * @returns {Promise<Object>}
  */
 export async function persistTeamSnapshotTransactional({
   supabaseClient,
   snapshot,
+  overrides = snapshot?.manualOverrides ?? [],
   runMetadata = {},
   now = new Date(),
 }) {
   const { teamRows, teamPlayerRows, runId: snapshotRunId } = normalizeSnapshot(snapshot);
+  const names = rosterRowsWithNameIntent(teamRows, snapshot.payload.teamIdMap, overrides);
+  if (names.error) return { status: 'error', message: names.error };
   const effectiveRunId = runMetadata.runId ?? snapshotRunId;
   const effectiveRunMetadata = { ...runMetadata, runId: effectiveRunId };
 
@@ -179,7 +183,7 @@ export async function persistTeamSnapshotTransactional({
 
       return {
         run_data: runData,
-        teams: teamRows,
+        teams: names.teamRows,
         team_players: teamPlayerRows,
       };
     },

@@ -46,6 +46,8 @@ For the CI-tested package, dispatch **Windows desktop pilot** from main. Supply 
 
 During ordinary use, the native title gives the shell version and commit even while the hosted site updates. The system-browser link opens a separate browser session. To remove the app and its saved sign-in, select **Delete app data** in the uninstaller. An unattended uninstall makes the same selection with `/S /DELETEAPPDATA`. Upgrades preserve the profile. Exports saved outside it remain user files.
 
+The uninstaller embeds a Rust helper for its own product identifier. It obtains the current user's local and roaming application data locations from Windows and retries for up to ten seconds while the WebView releases the profile. If the data remains in use, close the application holding it and run the uninstaller again. A refusal leaves the installation registered for retry. Automated acceptance exercises ordinary invocation and checks the exit code of the actual uninstall worker for persistent and temporary locks. [NSIS uninstaller exit codes](https://nsis.sourceforge.io/Docs/AppendixD.html#D.1)
+
 Coach email links and **Open in Mail App** open a draft through the Windows default mail handler. The receiving application may ask the user to set up an account.
 
 Run workstation acceptance from an unelevated PowerShell. On GitHub's disposable elevated Windows runner, the harness sets a temporary WebView2 policy for the installed SquadLogic executable and removes it after each inspection. [Microsoft's elevated-host guidance](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/security#for-an-elevated-host-app-use-appropriate-override-flags)

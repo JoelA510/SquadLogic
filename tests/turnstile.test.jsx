@@ -167,7 +167,7 @@ describe('with a site key', () => {
     expect(state.signUp).toHaveBeenCalledWith({
       email: 'person@example.test',
       password: 'a-long-test-password',
-      options: { captchaToken: 'token-signup' },
+      options: { captchaToken: 'token-signup', data: { password_length: 20 } },
     });
     await waitFor(() => expect(turnstile.reset).toHaveBeenCalled());
   });
@@ -298,12 +298,13 @@ describe('without a site key', () => {
   it('sign-up and reset send no token either', async () => {
     renderLogin();
     fireEvent.click(screen.getByRole('button', { name: 'Sign Up' }));
-    fill();
+    fill('person@example.test', 'twelve-chars');
     fireEvent.click(screen.getByRole('button', { name: 'Sign Up' }));
     await waitFor(() => expect(state.signUp).toHaveBeenCalledTimes(1));
     expect(state.signUp).toHaveBeenCalledWith({
       email: 'person@example.test',
-      password: 'a-long-test-password',
+      password: 'twelve-chars',
+      options: { data: { password_length: 12 } },
     });
 
     cleanup();

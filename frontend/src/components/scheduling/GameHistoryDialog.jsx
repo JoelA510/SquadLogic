@@ -4,6 +4,7 @@ import Modal from '../ui/Modal.jsx';
 import Button from '../ui/Button.jsx';
 import { formatDateTime } from '../../utils/formatters.js';
 import { readGameHistory } from '../../utils/gamePublishedClient.js';
+import LeagueVersionHistory from './LeagueVersionHistory.jsx';
 import { describeHistoryRow, matchupOf } from '../../utils/gamePublishedText.js';
 
 /**
@@ -19,7 +20,7 @@ import { describeHistoryRow, matchupOf } from '../../utils/gamePublishedText.js'
  * Opened for one game and remounted (a new `key`) for the next, so the read is the dialog's own.
  *
  * @param {{ open: boolean, game: Record<string, any>, organizationId: string, timezone?: string | null,
- *   onClose: () => void, client?: any }} props
+ *   onClose: () => void, onRestored?: () => void, client?: any }} props
  */
 export default function GameHistoryDialog({
   open,
@@ -27,6 +28,7 @@ export default function GameHistoryDialog({
   organizationId,
   timezone = null,
   onClose,
+  onRestored,
   client = undefined,
 }) {
   const headingRef = useRef(/** @type {HTMLHeadingElement | null} */ (null));
@@ -123,6 +125,18 @@ export default function GameHistoryDialog({
         </ol>
       )}
       <p className="text-xs text-text-muted mt-2">
+        Recorded versions show changes to the fixture and its score.
+      </p>
+      <LeagueVersionHistory
+        key={organizationId + game.id}
+        organizationId={organizationId}
+        subject="game"
+        recordId={game.id}
+        label="fixture and score versions"
+        onRestored={onRestored}
+        client={client || undefined}
+      />
+      <p className="text-xs text-text-muted mt-2">
         This is the history of this game as it is saved. A game keeps its history when it is moved
         to another time slot or week. A new game, one that continues no saved game, starts with
         none.
@@ -137,5 +151,6 @@ GameHistoryDialog.propTypes = {
   organizationId: PropTypes.string.isRequired,
   timezone: PropTypes.string,
   onClose: PropTypes.func.isRequired,
+  onRestored: PropTypes.func,
   client: PropTypes.object,
 };

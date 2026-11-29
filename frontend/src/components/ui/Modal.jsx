@@ -50,6 +50,10 @@ export default function Modal({
     (initialFocusRef?.current || first || dialog)?.focus();
 
     const handleKeyDown = (event) => {
+      if (event.key !== 'Escape' && event.key !== 'Tab') return;
+      // Portals are stacked in document order. Only the front dialog owns the keyboard.
+      const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+      if (dialogs[dialogs.length - 1] !== dialog) return;
       if (event.key === 'Escape') {
         event.stopPropagation();
         onCloseRef.current();

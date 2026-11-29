@@ -100,7 +100,7 @@ export default function PublishedControls({ assignment, className = 'mt-2' }) {
           Allow changes
         </button>
       )}
-      {ctx?.canReadHistory && state !== 'not-published' && (
+      {ctx?.canReadHistory && (
         <button
           type="button"
           className="btn btn-subtle sm"

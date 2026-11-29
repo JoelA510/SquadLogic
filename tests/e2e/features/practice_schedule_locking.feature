@@ -11,9 +11,10 @@ Feature: Practice Schedule Locking
   Scenario: Locking a practice slot
     Given the automated schedule has been generated
     And I am on the Practice Scheduling page
-    When I click the "Lock" icon on for "Team A"
-    Then the assignment for "Team A" should show a "Locked" status
-    And the lock state should be persisted to the database
+    When I mark the practice for "Team A" as a manual choice
+    Then the practice for "Team A" should show a staged manual choice
+    When I apply the manual choice
+    Then the practice schedule should report a successful apply
 
   Scenario: Re-running scheduler with locked slots
     Given "Team A" has a locked practice assignment

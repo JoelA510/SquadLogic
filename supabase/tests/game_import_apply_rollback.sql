@@ -1016,7 +1016,10 @@ DECLARE
     --                                 division this import made and its rollback removes takes any value an admin set on
     --                                 it since. Declared, not guarded: a guard here waits for the next replacement of
     --                                 rollback_game_import_job (recorded in that plan).
-    v_allowed constant text[] := ARRAY['teams<-team_calendar_tokens', 'teams<-games', 'game_slots<-games'];
+    -- Original kickoff spellings belong to the game. Individual shortage identities and reasons belong
+    -- to their TIME TBD row. Removing that fixture also removes its transfer metadata.
+    v_allowed constant text[] := ARRAY['teams<-team_calendar_tokens', 'teams<-games', 'game_slots<-games',
+        'game_assignments<-desktop_game_transfer_clocks', 'schedule_tbd<-desktop_tbd_origins'];
     v_bookings text := (SELECT p.prosrc FROM pg_proc p WHERE p.proname = 'field_bookings' AND p.pronamespace = 'public'::regnamespace LIMIT 1);
 BEGIN
     FOR r IN SELECT DISTINCT par.relname AS parent, ch.relname AS child

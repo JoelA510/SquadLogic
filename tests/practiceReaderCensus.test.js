@@ -102,6 +102,18 @@ const REGISTRY = {
     class: 'series-only',
     why: "X13: a booking is judged per row by its last day; relocated targets are 11d's gap (D5)",
   },
+  'sql:desktop_begin_organization_snapshot': {
+    class: 'series-only',
+    why: 'checks the season of each saved practice and exception before transferring either',
+  },
+  'sql:desktop_core_projection': {
+    class: 'series-only',
+    why: 'exports the original series records and their dated exceptions separately',
+  },
+  'sql:check_existing_scoped_bookings': {
+    class: 'series-only',
+    why: 'checks whether a sharing edit would strand a saved series or one of its dated exceptions',
+  },
   'sql:practice_schedule_fingerprint': {
     class: 'series-only',
     why: 'X9: a hash of the schedule; it already covers exception ids and withdrawn_at',
@@ -118,6 +130,10 @@ const REGISTRY = {
     why:
       'PR 5: an existence check before a games-import rollback deletes a team shell it created ' +
       "(20261121010000), as rollback_field_import_job's check is: a shell with a practice row stays",
+  },
+  'sql:desktop_transfer_practice_series': {
+    class: 'writer',
+    why: 'imports reviewed series and their original effective date ranges into the practice calendar',
   },
   'sql:persist_practice_schedule': { class: 'writer', why: 'X10: the practice writer (v3)' },
   'sql:apply_practice_import_job': {

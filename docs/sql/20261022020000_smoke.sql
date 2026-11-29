@@ -39,7 +39,15 @@ LANGUAGE sql STABLE AS $f$
     SELECT string_agg(o, ', ' ORDER BY o) FROM (
         SELECT 'function ' || p.oid::regprocedure::text AS o
           FROM pg_proc p
-         WHERE p.pronamespace = 'public'::regnamespace AND pg_temp.r1_names_dropped(p.prosrc)
+         WHERE p.pronamespace = 'public'::regnamespace AND pg_temp.r1_names_dropped(
+             -- The portable receipt discriminator is a wire value. Remove just the two
+             -- typed enum spellings. A table reference anywhere in either body still fails.
+             CASE p.proname
+               WHEN 'desktop_registration_kind' THEN replace(p.prosrc,
+                 $$p#>>'{receipt,operationKind}' IN ('registrations','coaches')$$, '')
+               WHEN 'desktop_registration_valid_batch' THEN replace(p.prosrc,
+                 '"operationKind":{"enum":["coaches","registrations"]}', '')
+               ELSE p.prosrc END)
         UNION ALL
         SELECT 'view ' || c.relname
           FROM pg_class c

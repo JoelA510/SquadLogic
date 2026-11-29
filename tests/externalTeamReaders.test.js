@@ -47,7 +47,9 @@ const MIGRATIONS = 'supabase/migrations';
 
 /** The filter every `exclude` JS reader carries (PostgREST `is_external <> true`; the mock treats an absent column alike). */
 const JS_EXCLUSION = /\.neq\(\s*['"`]is_external['"`]\s*,\s*true\s*\)/;
-const SQL_EXCLUSION = /\bis_external\b/;
+// Reading the flag to preserve an outside opponent in a transfer does not filter the team.
+const SQL_EXCLUSION =
+  /\bnot\s+(?:\w+\.)?is_external\b|\bis_external\s*(?:=\s*false|is\s+(?:false|not\s+true))\b/i;
 
 /**
  * @typedef {'exclude' | 'include' | 'by-id' | 'tenancy' | 'writer' | 'pending'} ReaderClass
@@ -186,9 +188,45 @@ const REGISTRY = {
     class: 'writer',
     why: 'locks the reviewed team and restores its name or the selected player membership',
   },
+  'sql:fn:desktop_apply_organization_changes': {
+    class: 'writer',
+    why: 'applies the selected roster rename and resolves existing members by their IDs',
+  },
+  'sql:fn:desktop_begin_organization_snapshot': {
+    class: 'include',
+    why: 'checks that every side of a shared game has a portable season and identity',
+  },
+  'sql:fn:desktop_core_projection': {
+    class: 'include',
+    why: 'exports the teams required to identify every fixture side, including an outside opponent',
+  },
+  'sql:fn:desktop_current_game_byes': {
+    class: 'by-id',
+    why: 'resolves the team named by the saved bye in the original season',
+  },
+  'sql:fn:desktop_preview_organization_changes': {
+    class: 'by-id',
+    why: 'validates the team and division of a proposed change',
+  },
+  'sql:fn:desktop_registration_projection': {
+    class: 'by-id',
+    why: 'reads the last saved placement review for this team and division',
+  },
+  'sql:fn:desktop_transfer_registrations': {
+    class: 'writer',
+    why: 'checks the destination before adopting a saved league and its roster',
+  },
   'sql:fn:map_game_import_job': {
     class: 'by-id',
     why: 'validates the team ids the admin mapped against the organization',
+  },
+  'sql:fn:check_fixture_availability_season': {
+    class: 'by-id',
+    why: 'looks up the season of the team assigned to the requested practice slot',
+  },
+  'sql:fn:check_existing_scoped_bookings': {
+    class: 'by-id',
+    why: 'resolves the season of teams which already hold saved practice bookings',
   },
   'sql:fn:apply_practice_import_job': {
     class: 'writer',
@@ -553,6 +591,13 @@ const DIVISION = 'div-1';
  */
 function fakeClient(tables, calls = []) {
   return {
+    rpc(name) {
+      if (name !== 'get_season_availability_exclusions') throw new Error('Unexpected RPC: ' + name);
+      return Promise.resolve({
+        data: { gameSlots: [], practiceSlots: [], blackouts: [] },
+        error: null,
+      });
+    },
     from(table) {
       let rows = [...(tables[table] ?? [])];
       calls.push(table);

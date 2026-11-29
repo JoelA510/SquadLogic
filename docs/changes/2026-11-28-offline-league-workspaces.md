@@ -61,6 +61,12 @@ Apply the same conflict review to a league archive, an ordinary registration or 
 
 **Personal Supabase.** Keep the official service as a preset. Provide **Add deployment** for a compatible project, verify HTTPS, backend capabilities and schema version, and use the project's public client configuration. Complete online authentication on the deployment's approved origin. Isolate native file and database access from remote pages. Extend the operator guide with migrations through the owner's deployment pipeline, Edge Functions, Storage and policies, auth redirects/CAPTCHA where configured, and a connection check. Test a separately provisioned destination with independent accounts. A full database clone is unnecessary to migrate one organization's league. [Existing operator instructions](../operations/self-hosting.md) · [Supabase environments](https://supabase.com/docs/guides/deployment/managing-environments) · [Supabase sessions](https://supabase.com/docs/guides/auth/sessions)
 
+## Organization sync on the server
+
+A signed-in organization administrator can start a consistent download, page through its saved records, and compare a related league before sending changes. Confirmation checks the reviewed organization revision again. A retry with the same request returns its original receipt. The season, team, player, facility and fixture records use portable identifiers so another device can retain its own database keys. A missing original scheduling run or an unavailable record format produces a named refusal before the transfer alters the organization.
+
+The first shared transfer covers registration portfolios, rosters, venues, field sections, season availability, dated practices, games, scores and the supported scheduling reviews. On an existing league, the administrator can review competing edits to the supported records. Fully switching a season created by the hosted workflows also requires transfer of their original import, evaluation and scheduler evidence. Qualify each additional record type against a real saved season and an independently reopened copy.
+
 ## Delivery and acceptance
 
 Each milestone has a failing control before its implementation. Test names below describe planned additions to the existing unit, real-backend and installed Windows suites.

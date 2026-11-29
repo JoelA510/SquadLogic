@@ -1793,7 +1793,9 @@ function rollbackJob(db, job, ctx, env) {
     (db.schedule_tbd || []).some((s) => same(s.run_id ?? '', id)) ||
     attached('practice_assignments', 'run_id', id) ||
     attached('practice_exceptions', 'run_id', id) ||
-    attached('evaluation_runs', 'scheduler_run_id', id);
+    attached('evaluation_runs', 'scheduler_run_id', id) ||
+    attached('desktop_game_transfer_runs', 'run_id', id) ||
+    attached('desktop_imported_roster_runs', 'run_id', id);
   const runsBefore = (db.scheduler_runs || []).length;
   db.scheduler_runs = (db.scheduler_runs || []).filter(
     (r) =>

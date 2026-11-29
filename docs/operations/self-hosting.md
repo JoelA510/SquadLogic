@@ -155,10 +155,10 @@ in the OAuth client's own redirect URI list. The system browser handles consent.
 uses a one-time authorization code with S256 PKCE. Leave dynamic registration off.
 [Configure a Supabase OAuth public client](https://supabase.com/docs/guides/auth/oauth-server/getting-started)
 
-Create `frontend/public/.well-known/squadlogic-desktop.json` in your deployment with the three
-public values below, replacing the examples with your project's API origin and the UUID of that
-OAuth client. Deploy it alongside the consent route and serve it over HTTPS with the
-`application/json` media type.
+The bundled `frontend/public/.well-known/squadlogic-desktop.json` identifies the official service.
+For a personal deployment, replace that file with your own descriptor. Use your project’s API
+origin and the UUID of the public client you registered in that project. Deploy the file alongside
+the consent route and serve it over HTTPS with the `application/json` media type.
 
 ```json
 {

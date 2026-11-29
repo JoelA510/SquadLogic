@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { prepareLocalRegistrations } from '../../lib/localLeagueRegistrations.js';
+import {
+  prepareLocalRegistrationRows,
+  prepareLocalRegistrations,
+} from '../../lib/localLeagueRegistrations.js';
 import Button from '../ui/Button.jsx';
 import { useDesktopAction } from './useDesktopAction.js';
 
@@ -11,30 +14,45 @@ export default function DesktopRegistrationImport({ client, snapshot, profile, o
   const [review, setReview] = useState(null);
   const [confirmation, setConfirmation] = useState(false);
   const [pickerVersion, setPickerVersion] = useState(0);
+  const [book, setBook] = useState(null);
+  const [sheet, setSheet] = useState('');
   const action = useDesktopAction();
   const { league } = snapshot;
 
   function clear() {
     setReview(null);
+    setBook(null);
+    setSheet('');
     setConfirmation(false);
     setPickerVersion((n) => n + 1);
     action.clearError();
   }
   function choose(file) {
     setReview(null);
+    setBook(null);
+    setSheet('');
     setConfirmation(false);
     action.clearError();
     if (!file) return;
     void action.run(async () => {
-      const { rows, warnings } = await prepareLocalRegistrations(file, snapshot);
-      const result = await client.previewRegistrations(league.id, league.revision, rows);
-      setReview({
-        fileName: file.name,
-        rows,
-        warnings,
-        ...result,
-        operationId: crypto.randomUUID(),
-      });
+      if (/\.xlsx$/i.test(file.name)) {
+        const { readRegistrationWorkbook } = await import('../../lib/registrationWorkbook.js');
+        const workbook = await readRegistrationWorkbook(file);
+        setBook({ fileName: file.name, workbook });
+        if (workbook.sheets.length === 1) setSheet(workbook.sheets[0].name);
+        return;
+      }
+      await preview(file.name, await prepareLocalRegistrations(file, snapshot));
+    });
+  }
+  async function preview(fileName, { rows, warnings }) {
+    const result = await client.previewRegistrations(league.id, league.revision, rows);
+    setReview({
+      fileName,
+      rows,
+      warnings,
+      ...result,
+      operationId: crypto.randomUUID(),
     });
   }
   function apply() {
@@ -63,16 +81,61 @@ export default function DesktopRegistrationImport({ client, snapshot, profile, o
         <input
           key={pickerVersion}
           type="file"
-          accept=".csv,text/csv"
+          accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           disabled={action.busy}
           aria-describedby="local-registration-help"
           onChange={(e) => choose(e.target.files?.[0])}
         />
       </label>
       <p id="local-registration-help" className="local-caption">
-        Choose a GotSport player CSV to review changes for this season. Birth dates are used to
-        calculate age and discarded.
+        Choose a GotSport player CSV or Excel workbook to review changes for this season. Birth
+        dates are used to calculate age and discarded.
       </p>
+      {book && (
+        <div className="local-fields">
+          <label>
+            Registration worksheet
+            <select
+              value={sheet}
+              disabled={action.busy}
+              onChange={(event) => {
+                setSheet(event.target.value);
+                setReview(null);
+                setConfirmation(false);
+                action.clearError();
+              }}
+            >
+              <option value="">Choose a worksheet</option>
+              {book.workbook.sheets.map(({ name, rows }) => (
+                <option key={name} value={name}>
+                  {name} · {rows} data rows
+                </option>
+              ))}
+            </select>
+          </label>
+          {!review && (
+            <div className="local-actions">
+              <Button
+                variant="secondary"
+                disabled={!sheet || action.busy}
+                onClick={() =>
+                  void action.run(() =>
+                    preview(
+                      book.fileName + ' · ' + sheet,
+                      prepareLocalRegistrationRows(book.workbook.select(sheet), snapshot)
+                    )
+                  )
+                }
+              >
+                Preview worksheet
+              </Button>
+              <Button variant="ghost" disabled={action.busy} onClick={clear}>
+                Cancel import
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
       {review && (
         <>
           <h3>Review {review.fileName}</h3>

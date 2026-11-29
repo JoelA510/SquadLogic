@@ -67,6 +67,34 @@ describe('local desktop profiles', () => {
     expect(screen.queryByText('Casey workspace')).toBeNull();
   });
 
+  it('hides the workspace during lock and recovers a lost confirmation without reopening it', async () => {
+    const unanswered = Promise.withResolvers();
+    const lockNative = vi
+      .fn()
+      .mockImplementationOnce(() => unanswered.promise)
+      .mockRejectedValueOnce(new Error('LOCAL_LOCKED: Unlock the local profile again.'));
+    const invoke = vi.fn(async (command) => {
+      if (command === 'list_local_profiles') return [first];
+      if (command === 'unlock_local_profile') return { profile: first, session: 'robin-session' };
+      if (command === 'lock_local_profile') return lockNative();
+      throw new Error('Unexpected command');
+    });
+    renderGate(invoke);
+    fireEvent.click(await screen.findByRole('button', { name: first.name }));
+    fireEvent.change(screen.getByLabelText('PIN or password'), { target: { value: 'robin-code' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock profile' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Lock profile' }));
+    expect(screen.queryByText('Robin workspace')).toBeNull();
+    unanswered.reject(new Error('The store did not reply.'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('did not reply');
+    expect(screen.queryByText('Robin workspace')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry lock' }));
+    fireEvent.click(await screen.findByRole('button', { name: first.name }));
+    expect(screen.getByLabelText('PIN or password')).toHaveValue('');
+    expect(lockNative).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Robin workspace')).toBeNull();
+  });
+
   it('recovers the original requested profile after a lost acknowledgment', async () => {
     let firstId;
     const invoke = vi.fn(async (command, args) => {

@@ -77,11 +77,34 @@ export default function DesktopProfileGate({ children, invoke = invokeDesktop })
     };
     const lock = () =>
       action.run(async () => {
-        await invoke('lock_local_profile', { session: unlocked.session });
+        setMode('locking');
+        try {
+          await invoke('lock_local_profile', { session: unlocked.session });
+        } catch (error) {
+          if (!(error instanceof Error && error.message.startsWith('LOCAL_LOCKED:'))) throw error;
+        }
         setProfiles(null);
         setListError('');
+        chooseMode('list');
         setUnlocked(null);
       });
+    if (mode === 'locking') {
+      return (
+        <main className="local-main local-narrow">
+          <h1>Lock profile</h1>
+          {action.error ? (
+            <>
+              <p role="alert">{action.error}</p>
+              <Button onClick={lock} disabled={action.busy}>
+                Retry lock
+              </Button>
+            </>
+          ) : (
+            <p role="status">Locking the local profile…</p>
+          )}
+        </main>
+      );
+    }
     return (
       <>
         {action.error && <p role="alert">{action.error}</p>}

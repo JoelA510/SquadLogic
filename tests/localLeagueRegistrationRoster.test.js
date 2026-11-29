@@ -3,9 +3,13 @@ import {
   prepareLocalRegistrationRows,
   prepareLocalRegistrations,
 } from '../frontend/src/lib/localLeagueRegistrations.js';
-import { prepareLocalTeams } from '../frontend/src/lib/localLeagueTeaming.js';
+import {
+  prepareLocalTeams,
+  restoreLocalRosterReview,
+} from '../frontend/src/lib/localLeagueTeaming.js';
 import { parseLocalLeagueResponse } from '../frontend/src/lib/localLeagueSchemas.js';
 
+import { summarizePlacementReview } from '../frontend/src/utils/placementReview.js';
 const division = { id: '35503d44-86c4-4448-8c72-e3990cf4e78f', name: 'U10' };
 const league = { seasonYear: 2026, ageCutoffMode: 'school_year_aug_jul' };
 const initial = { league, divisions: [division], players: [], teams: [], runs: [] };
@@ -194,4 +198,141 @@ describe('offline league registrations and rosters', () => {
       }
     expect(next.teams.flatMap((t) => t.playerIds)).toContain(late.id);
   });
+});
+
+it('increases two reviewed teams to exactly three, preserves incumbents including a newly waitlisted player, and refuses a reduction', () => {
+  const all = Array.from({ length: 30 }, (_, i) => ({
+    id: crypto.randomUUID(),
+    first_name: 'Player' + i,
+    last_name: 'Example',
+    division_id: division.id,
+    status: 'active',
+    natural_age: 10,
+  }));
+  const options = { divisionId: division.id, teamCount: 2, seed: 4 };
+  const current = prepareLocalTeams({ ...initial, players: all.slice(0, 24) }, options);
+  const held = current.teams[0].playerIds[0];
+  const saved = current.teams.map((t, i) => ({
+    ...t,
+    divisionId: division.id,
+    locked: i === 0,
+    name: i === 0 ? 'U10 Team 03' : t.name,
+  }));
+  const snapshot = {
+    ...initial,
+    players: all.map((p) => ({ ...p, status: p.id === held ? 'waitlist' : 'active' })),
+    teams: saved,
+  };
+  const next = prepareLocalTeams(snapshot, { ...options, teamCount: 3 });
+  expect(next.teams).toHaveLength(3);
+  for (const t of saved)
+    expect(next.teams.find((r) => r.id === t.id)).toMatchObject({
+      name: t.name,
+      locked: t.locked,
+      playerIds: expect.arrayContaining(t.playerIds),
+    });
+  expect(new Set(next.teams.map((t) => t.name)).size).toBe(3);
+  expect(new Set(next.teams.flatMap((t) => t.playerIds))).toEqual(new Set(all.map((p) => p.id)));
+  expect(next.unplaced).toEqual([]);
+  expect(() => prepareLocalTeams(snapshot, { ...options, teamCount: 1 })).toThrow(
+    /already has 2 saved teams/i
+  );
+  expect(
+    prepareLocalTeams(
+      { ...snapshot, players: snapshot.players.slice(0, 24) },
+      { ...options, teamCount: 4 }
+    ).teams
+  ).toHaveLength(4);
+});
+
+it('sends the same buddy and played division shown in a genuine mutually requested play-up proposal', () => {
+  const id = crypto.randomUUID();
+  const band = { ...division, id, min_age: 10, max_age: 11 };
+  const rows = ['North', 'South'].map((n) => ({
+    id: crypto.randomUUID(),
+    first_name: n,
+    last_name: 'Example',
+    division_id: id,
+    natural_age: 9,
+    play_up_requested: true,
+    mutual_buddy_code: 'shared',
+    status: 'active',
+  }));
+  const draft = prepareLocalTeams(
+    { ...initial, divisions: [band], players: rows },
+    { divisionId: id, teamCount: 1, seed: 8 }
+  );
+  expect(draft.placementReview).toHaveLength(2);
+  for (const review of draft.placementReview) {
+    expect(review.buddyId).toBe(rows.find((p) => p.id !== review.playerId).id);
+    expect(draft.diagnostics.playUp.find((p) => p.playerId === review.playerId)).toMatchObject({
+      buddyFacts: { playerId: review.buddyId, divisionId: review.buddyDivision },
+    });
+  }
+});
+
+it('restores point-in-time eligibility, including one truly unchecked player and one waitlisted incumbent', () => {
+  const divisionWithBand = { ...division, min_age: 8, max_age: 10 };
+  const players = Array.from({ length: 24 }, (_, i) => ({
+    id: crypto.randomUUID(),
+    first_name: 'River' + i,
+    last_name: 'Example',
+    division_id: division.id,
+    status: 'active',
+    natural_age: 10,
+  }));
+  const saved = prepareLocalTeams(
+    { ...initial, divisions: [divisionWithBand], players },
+    { divisionId: division.id, teamCount: 2, seed: 9 }
+  );
+  const now = players.map((p, i) => ({
+    ...p,
+    status: i === 0 ? 'waitlist' : 'active',
+    natural_age: i === 1 ? null : 10,
+  }));
+  const draft = prepareLocalTeams(
+    {
+      ...initial,
+      divisions: [divisionWithBand],
+      players: now,
+      teams: saved.teams.map((t) => ({ ...t, divisionId: division.id })),
+    },
+    { divisionId: division.id, teamCount: 2, seed: 10 }
+  );
+  const original = summarizePlacementReview(draft.reviewResults);
+  expect(original.totals).toMatchObject({ unchecked: 1, needsReview: 1 });
+  /** @type {Map<string,string>} */
+  const names = new Map(now.map((p) => [p.id, p.first_name + ' ' + p.last_name]));
+  const playerFacts = draft.diagnostics.playerFacts.map((f) => ({
+    ...f,
+    name: names.get(f.playerId),
+  }));
+  const stored = {
+    divisionId: division.id,
+    teams: draft.teams,
+    diagnostics: { ...draft.diagnostics, playerFacts },
+  };
+  const refreshed = restoreLocalRosterReview({ ...initial, players: [] }, stored);
+  const after = summarizePlacementReview(refreshed);
+  expect(after.totals).toEqual(original.totals);
+  expect(after.divisions[0].needsReview).toMatchObject([
+    { playerId: players[0].id, waitlisted: true },
+  ]);
+  expect(after.divisions[0].unchecked).toMatchObject([{ playerId: players[1].id }]);
+  const originalChecked = prepareLocalTeams(
+    { ...initial, divisions: [divisionWithBand], players },
+    { divisionId: division.id, teamCount: 2, seed: 9 }
+  );
+  const checked = restoreLocalRosterReview(initial, {
+    divisionId: division.id,
+    teams: originalChecked.teams,
+    diagnostics: {
+      ...originalChecked.diagnostics,
+      playerFacts: originalChecked.diagnostics.playerFacts.map((f) => ({
+        ...f,
+        name: names.get(f.playerId),
+      })),
+    },
+  });
+  expect(summarizePlacementReview(checked).totals.unchecked).toBe(0);
 });

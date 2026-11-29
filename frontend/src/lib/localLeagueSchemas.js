@@ -45,6 +45,17 @@ const player = z.object({
 });
 const team = z.object({ id, name: label, locked: z.boolean(), playerIds: z.array(id) });
 const runDiagnostics = z.object({
+  playerFacts: z
+    .array(
+      z.object({
+        playerId: id,
+        name: label,
+        placement: z.enum(['in_band', 'play_up', 'play_down', 'no_division', 'unknown']),
+        waitlisted: z.boolean(),
+        naturalAge: count.nullable(),
+      })
+    )
+    .optional(),
   unplaced: z.array(z.object({ reason: label, players: z.array(record) })),
   playUp: z.array(
     z.object({
@@ -58,6 +69,13 @@ const runDiagnostics = z.object({
       playedDivision: id.nullable(),
       playedDivisionName: label.nullable(),
       heldSeat: z.boolean(),
+      buddyId: id.nullish(),
+      buddyName: label.nullish(),
+      buddyDivision: id.nullish(),
+      buddyDivisionName: label.nullish(),
+      buddyInPlayedDivision: z.boolean().nullish(),
+      ruleDivision: id.nullish(),
+      ruleDivisionName: label.nullish(),
     })
   ),
 });

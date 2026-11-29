@@ -16,12 +16,14 @@ export default function DesktopRosterEditor({
   const division =
     snapshot.divisions.find((row) => row.id === divisionChoice) ?? snapshot.divisions[0];
   const divisionId = division?.id || '';
-  const [teamCount, setTeamCount] = useState('2');
+  const [requestedCount, setRequestedCount] = useState(null);
   const [draft, setDraft] = useState(null);
   const [selected, setSelected] = useState(null);
   const action = useDesktopAction();
   const players = new Map(snapshot.players.map((player) => [player.id, player]));
   const saved = snapshot.teams.filter((team) => team.divisionId === divisionId);
+  const teamCount =
+    requestedCount?.divisionId === divisionId ? requestedCount.value : String(saved.length || 2);
   const selectedTeam = saved.find((team) => team.id === selected);
   const lastRun = snapshot.runs.find((run) => run.divisionId === divisionId);
   const savedReview = lastRun && restoreLocalRosterReview(snapshot, lastRun);
@@ -82,13 +84,20 @@ export default function DesktopRosterEditor({
                 Number of teams
                 <input
                   type="number"
-                  min="1"
+                  min={Math.max(1, saved.length)}
+                  aria-describedby={saved.length ? 'local-team-count-hint' : undefined}
                   max="1000"
                   required
                   value={teamCount}
-                  onChange={(e) => change(setTeamCount, e.target.value)}
+                  onChange={(e) => change(setRequestedCount, { divisionId, value: e.target.value })}
                 />
               </label>
+              {saved.length > 0 && (
+                <p id="local-team-count-hint">
+                  Keep the {saved.length} saved {saved.length === 1 ? 'team' : 'teams'} or increase
+                  the count to add teams. Existing players keep their seats.
+                </p>
+              )}
               <div>
                 <Button type="submit">Generate teams</Button>
               </div>
@@ -163,6 +172,9 @@ export default function DesktopRosterEditor({
                   <summary>Saved placement review</summary>
                   {savedReview ? (
                     <>
+                      {!savedReview.recordedSeatFacts && (
+                        <p>This run did not record eligibility for seated players.</p>
+                      )}
                       <PlacementReviewList results={savedReview} />
                       <PlayUpList results={savedReview} divisions={snapshot.divisions} />
                     </>

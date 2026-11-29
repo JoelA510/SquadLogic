@@ -9,6 +9,20 @@ const fresh = () => ({
   operationId: crypto.randomUUID(),
 });
 
+function leagueLabel(league, leagues) {
+  const matches = leagues.filter(
+    (other) =>
+      other.id !== league.id &&
+      other.name === league.name &&
+      other.seasonName === league.seasonName &&
+      other.seasonYear === league.seasonYear
+  );
+  if (!matches.length) return league.name;
+  const shortId = league.id.slice(-6);
+  const identifier = matches.some((other) => other.id.endsWith(shortId)) ? league.id : shortId;
+  return `${league.name} · ${identifier}`;
+}
+
 export default function DesktopLeaguePicker({ client, onOpen }) {
   const [leagues, setLeagues] = useState(null);
   const [draft, setDraft] = useState(null);
@@ -128,7 +142,7 @@ export default function DesktopLeaguePicker({ client, onOpen }) {
                         data-league-id={league.id}
                         onClick={() => onOpen(league.id)}
                       >
-                        {league.name}
+                        {leagueLabel(league, leagues)}
                       </Button>
                       <span>
                         {league.seasonName} · {league.seasonYear}

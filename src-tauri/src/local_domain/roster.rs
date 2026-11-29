@@ -101,7 +101,13 @@ pub(super) fn save(
             // The core may place a player in a different division under the play-up/down policy.
             let record=db.query_row("SELECT json_extract(attributes,'$.status') FROM local_players WHERE id=? AND season_id=? AND division_id IS NOT NULL",
                 params![player,season],|r|r.get::<_,String>(0)).optional()?;
-            if record.as_deref() != Some("active") {
+            let retained = existing
+                .get(team.id.as_str())
+                .and_then(|t| t["playerIds"].as_array())
+                .is_some_and(|members| members.iter().any(|v| v.as_str() == Some(player.as_str())));
+            if !(record.as_deref() == Some("active")
+                || record.as_deref() == Some("waitlist") && retained)
+            {
                 return Err(invalid(
                     "A roster member is not an active registered player in this season.",
                 ));

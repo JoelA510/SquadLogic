@@ -341,10 +341,14 @@ try {
         if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and
             $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
             # The runner keeps its own networking. Only these exact setup/application
-            # paths lose non-loopback egress during the offline installation and UI test.
-            $remote = @('0.0.0.0-126.255.255.255','128.0.0.0-255.255.255.255','::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff')
+            # paths lose egress during the offline installation and UI test. The
+            # WebView runs separately and its requests go to the local recording proxy.
             foreach ($program in @($application,(Join-Path $bundle 'predecessor-installer.exe'),(Join-Path $bundle 'candidate-installer.exe'),(Join-Path $env:TEMP 'MicrosoftEdgeWebView2RuntimeInstaller.exe'))) {
-                $rules += New-NetFirewallRule -Name ("SquadLogic-Pilot-" + [guid]::NewGuid()) -DisplayName 'SquadLogic offline installer acceptance' -Program $program -Direction Outbound -Action Block -Profile Any -RemoteAddress $remote
+                $rule = New-NetFirewallRule -Name ("SquadLogic-Pilot-" + [guid]::NewGuid()) -DisplayName 'SquadLogic offline installer acceptance' -Program ([IO.Path]::GetFullPath($program)) -Direction Outbound -Action Block -Profile Any -RemoteAddress Any
+                $rules += $rule
+                if ($rule.Enabled -ne 'True' -or $rule.Action -ne 'Block' -or $rule.Direction -ne 'Outbound') {
+                    throw 'Windows did not enable the outbound block for the offline installer test.'
+                }
             }
         }
     }

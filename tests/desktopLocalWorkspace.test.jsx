@@ -44,6 +44,22 @@ function season(client) {
 }
 
 describe('local league workspace', () => {
+  it('distinguishes identically named local leagues even when their short identifiers collide', async () => {
+    const duplicate = { ...league, id: '01234567-0123-4567-8123-00000f38a882' };
+    const distinct = {
+      ...league,
+      name: 'Valley League',
+      id: '01234567-0123-4567-8123-000000000001',
+    };
+    const client = { listLeagues: vi.fn().mockResolvedValue([league, duplicate, distinct]) };
+    const onOpen = vi.fn();
+    render(<DesktopLeaguePicker client={client} onOpen={onOpen} />);
+    fireEvent.click(await screen.findByRole('button', { name: `River League · ${duplicate.id}` }));
+    fireEvent.click(screen.getByRole('button', { name: `River League · ${league.id}` }));
+    expect(onOpen.mock.calls).toEqual([[duplicate.id], [league.id]]);
+    expect(screen.getByRole('button', { name: 'Valley League' })).toBeVisible();
+  });
+
   it('edits the selected division and keeps it selected after its saved limits reload', async () => {
     const limits = { minRosterSize: 10, targetTeamSize: 12, maxRosterSize: 14 };
     const other = { id: 'u12', name: 'U12', rosterLimits: limits };

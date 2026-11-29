@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 pub(super) struct Diagnostics {
     unplaced: Vec<Unplaced>,
     play_up: Vec<Placement>,
+    player_facts: Option<Vec<PlayerFact>>,
 }
 
 #[derive(Deserialize)]
@@ -20,6 +21,20 @@ struct Unplaced {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PlayerFact {
+    player_id: String,
+    placement: String,
+    waitlisted: bool,
+    natural_age: Option<u8>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct BuddyFacts {
+    player_id: Option<String>,
+    division_id: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Placement {
     player_id: String,
     kind: String,
@@ -28,6 +43,8 @@ struct Placement {
     registered_division: Option<String>,
     played_division: Option<String>,
     held_seat: bool,
+    buddy_facts: Option<BuddyFacts>,
+    rule_division: Option<String>,
 }
 
 fn person(db: &Connection, season: &str, player: &str) -> Result<Value> {
@@ -111,11 +128,86 @@ pub(super) fn capture(
             ));
         }
         let player = person(db, season, &entry.player_id)?;
-        entries.push(json!({"playerId":entry.player_id,"name":player["name"],"kind":entry.kind,"requested":entry.requested,
+        let mut row = json!({"playerId":entry.player_id,"name":player["name"],"kind":entry.kind,"requested":entry.requested,
            "naturalAge":entry.natural_age,"registeredDivision":entry.registered_division,
            "registeredDivisionName":entry.registered_division.as_ref().and_then(|d|divisions.get(d)),
            "playedDivision":entry.played_division,"playedDivisionName":entry.played_division.as_ref().and_then(|d|divisions.get(d)),
-           "heldSeat":entry.held_seat}));
+           "heldSeat":entry.held_seat});
+        if let Some(rule) = entry.rule_division {
+            row["ruleDivisionName"] = json!(divisions
+                .get(&rule)
+                .ok_or_else(|| invalid("A placement rule names a division outside the season."))?);
+            row["ruleDivision"] = json!(rule);
+        }
+        if let Some(buddy) = entry.buddy_facts {
+            if buddy.player_id == Some(entry.player_id.clone())
+                || buddy.player_id.is_none() && buddy.division_id.is_some()
+            {
+                return Err(invalid(
+                    "The saved buddy must be another player in this season.",
+                ));
+            }
+            let person = buddy
+                .player_id
+                .as_deref()
+                .map(|key| person(db, season, key))
+                .transpose()?;
+            let name = buddy
+                .division_id
+                .as_ref()
+                .map(|d| {
+                    divisions
+                        .get(d)
+                        .ok_or_else(|| invalid("The buddy's division is outside the season."))
+                })
+                .transpose()?;
+            row["buddyName"] = person
+                .as_ref()
+                .map(|p| p["name"].clone())
+                .unwrap_or(Value::Null);
+            row["buddyInPlayedDivision"] =
+                json!(buddy
+                    .player_id
+                    .as_ref()
+                    .map(|_| buddy.division_id.is_some()
+                        && buddy.division_id == entry.played_division));
+            row["buddyId"] = json!(buddy.player_id);
+            row["buddyDivision"] = json!(buddy.division_id);
+            row["buddyDivisionName"] = json!(name);
+        }
+        entries.push(row);
     }
-    Ok(json!({"unplaced":unplaced,"playUp":entries}))
+    let mut result = json!({"unplaced":unplaced,"playUp":entries});
+    if let Some(facts) = details.player_facts {
+        let expected: HashSet<&str> = placed
+            .iter()
+            .map(|p| p.as_str())
+            .chain(identified.iter().map(String::as_str))
+            .collect();
+        let mut seen = HashSet::new();
+        let mut records = Vec::with_capacity(facts.len());
+        for fact in facts {
+            if !expected.contains(fact.player_id.as_str())
+                || !seen.insert(fact.player_id.clone())
+                || !matches!(
+                    fact.placement.as_str(),
+                    "in_band" | "play_up" | "play_down" | "no_division" | "unknown"
+                )
+                || fact.natural_age.is_some_and(|a| !(1..=25).contains(&a))
+            {
+                return Err(invalid(
+                    "The saved placement facts must identify each reviewed player exactly once.",
+                ));
+            }
+            let player = person(db, season, &fact.player_id)?;
+            records.push(json!({"playerId":fact.player_id,"name":player["name"],"placement":fact.placement,"waitlisted":fact.waitlisted,"naturalAge":fact.natural_age}));
+        }
+        if seen.len() != expected.len() {
+            return Err(invalid(
+                "A reviewed player is missing their saved eligibility facts.",
+            ));
+        }
+        result["playerFacts"] = json!(records);
+    }
+    Ok(result)
 }

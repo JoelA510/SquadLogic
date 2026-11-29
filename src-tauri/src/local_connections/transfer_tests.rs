@@ -31,12 +31,33 @@ struct Server {
     missed_once: bool,
     apply_calls: usize,
     previews: usize,
+    /// Current facility documents this deployment has not verified yet. While
+    /// any remain it refuses a snapshot with SLP01, as the hosted RPC does.
+    unverified_permits: usize,
+    permit_preparations: usize,
 }
 impl Server {
+    /// The facility-document preparation endpoint: it verifies at most four
+    /// current documents per call and reports whether more remain.
+    fn prepare(&mut self) -> (&'static str, Value) {
+        self.permit_preparations += 1;
+        let verified = self.unverified_permits.min(4);
+        self.unverified_permits -= verified;
+        (
+            "200 OK",
+            json!({"organizationId":self.org,"verified":verified,"complete":verified<4}),
+        )
+    }
     fn respond(&mut self, path: &str, v: Value) -> (&'static str, Value) {
         let revision = self.applied.is_some() as u8;
         let result = match path {
             "desktop_begin_organization_snapshot" => {
+                if self.unverified_permits > 0 {
+                    return (
+                        "400 Bad Request",
+                        json!({"code":"SLP01","message":"Current facility documents are not verified"}),
+                    );
+                }
                 json!({"snapshotId":self.snapshot,"organizationId":self.org,"familyId":self.family,"schemaVersion":1,"archiveSchemaVersion":crate::local_archives::ARCHIVE_SCHEMA_VERSION,"recordCount":self.records.len(),"revision":revision.to_string(),"expiresAt":"2099-01-01T00:00:00Z","canAdoptFamily":self.records.is_empty()})
             }
             "desktop_read_organization_snapshot" => {
@@ -111,12 +132,16 @@ impl FixtureServer {
                         let mut r = BufReader::new(&stream);
                         let mut first = String::new();
                         r.read_line(&mut first).unwrap();
-                        let path = first
-                            .split_whitespace()
-                            .nth(1)
-                            .unwrap()
-                            .strip_prefix("/rest/v1/rpc/")
-                            .unwrap();
+                        let target = first.split_whitespace().nth(1).unwrap().to_owned();
+                        // The preparation endpoint carries no body; every
+                        // other request is an RPC with its arguments.
+                        let prepare = target
+                            .starts_with("/functions/v1/desktop-permit-transfer?organizationId=");
+                        let path = if prepare {
+                            ""
+                        } else {
+                            target.strip_prefix("/rest/v1/rpc/").unwrap()
+                        };
                         let mut size = 0;
                         let mut member = false;
                         loop {
@@ -138,10 +163,14 @@ impl FixtureServer {
                         let mut bytes = vec![0; size];
                         r.read_exact(&mut bytes).unwrap();
                         drop(r);
-                        let (status, body) = server
-                            .lock()
-                            .unwrap()
-                            .respond(path, serde_json::from_slice(&bytes).unwrap());
+                        let mut state = server.lock().unwrap();
+                        let (status, body) = if prepare {
+                            assert!(bytes.is_empty());
+                            state.prepare()
+                        } else {
+                            state.respond(path, serde_json::from_slice(&bytes).unwrap())
+                        };
+                        drop(state);
                         let body = body.to_string();
                         write!(stream,"HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
                     }
@@ -450,4 +479,191 @@ fn a_shared_league_routes_each_members_review_and_cold_receipt_without_exposing_
         status(&owner_vault, &owner.session, owner_id).unwrap()["bound"],
         true
     );
+}
+
+#[test]
+fn an_ordinary_snapshot_never_prepares_facility_documents() {
+    // An older deployment answers the snapshot without asking for anything,
+    // and another refusal keeps its own message.
+    let mut prepared = 0;
+    assert_eq!(
+        with_prepared_attachments(
+            || Ok::<u8, String>(7),
+            || {
+                prepared += 1;
+                Ok(Prepared::Verified {
+                    count: 0,
+                    complete: true,
+                })
+            },
+        )
+        .unwrap(),
+        7
+    );
+    let expired = with_prepared_attachments(
+        || Err::<u8, String>("SYNC_EXPIRED: The organization snapshot expired.".into()),
+        || {
+            prepared += 1;
+            Ok(Prepared::Verified {
+                count: 0,
+                complete: true,
+            })
+        },
+    )
+    .unwrap_err();
+    assert!(expired.starts_with("SYNC_EXPIRED"), "{expired}");
+    assert_eq!(prepared, 0);
+}
+
+#[test]
+fn a_refused_snapshot_prepares_the_current_documents_and_starts_again() {
+    let mut snapshots = 0;
+    let mut prepared = 0;
+    let taken = with_prepared_attachments(
+        || {
+            snapshots += 1;
+            if snapshots == 1 {
+                return Err(protocol::PERMITS_PENDING.into());
+            }
+            Ok(9u8)
+        },
+        || {
+            prepared += 1;
+            Ok(Prepared::Verified {
+                count: if prepared < 3 { 4 } else { 1 },
+                complete: prepared == 3,
+            })
+        },
+    )
+    .unwrap();
+    assert_eq!((taken, snapshots, prepared), (9, 2, 3));
+}
+
+#[test]
+fn a_snapshot_refused_after_every_preparation_stops_with_an_actionable_message() {
+    let mut snapshots = 0;
+    let mut prepared = 0;
+    let error = with_prepared_attachments(
+        || {
+            snapshots += 1;
+            Err::<u8, String>(protocol::PERMITS_PENDING.into())
+        },
+        || {
+            prepared += 1;
+            Ok(Prepared::Verified {
+                count: 1,
+                complete: true,
+            })
+        },
+    )
+    .unwrap_err();
+    assert!(error.starts_with("SYNC_ATTACHMENTS:"), "{error}");
+    assert!(error.contains("again"), "{error}");
+    assert_eq!(
+        (snapshots, prepared),
+        (SNAPSHOT_PREPARATIONS, SNAPSHOT_PREPARATIONS - 1)
+    );
+}
+
+#[test]
+fn no_progress_and_repeated_contention_both_end_the_preparation() {
+    for contended in [true, false] {
+        let mut prepared = 0;
+        let error = with_prepared_attachments(
+            || Err::<u8, String>(protocol::PERMITS_PENDING.into()),
+            || {
+                prepared += 1;
+                Ok(if contended {
+                    Prepared::Contended
+                } else {
+                    // The deployment reports remaining work it did not do.
+                    Prepared::Verified {
+                        count: 0,
+                        complete: false,
+                    }
+                })
+            },
+        )
+        .unwrap_err();
+        assert!(error.starts_with("SYNC_ATTACHMENTS:"), "{error}");
+        assert_eq!(prepared, PREPARE_IDLE, "contended: {contended}");
+    }
+}
+
+#[test]
+fn a_preparation_that_keeps_finding_work_is_bounded() {
+    let mut prepared = 0;
+    let error = with_prepared_attachments(
+        || Err::<u8, String>(protocol::PERMITS_PENDING.into()),
+        || {
+            prepared += 1;
+            Ok(Prepared::Verified {
+                count: 4,
+                complete: false,
+            })
+        },
+    )
+    .unwrap_err();
+    assert!(error.starts_with("SYNC_ATTACHMENTS:"), "{error}");
+    assert_eq!(prepared, PREPARE_CALLS);
+}
+
+#[test]
+fn a_refused_preparation_reaches_the_administrator_unchanged() {
+    for refusal in [
+        "CONNECTION_SIGN_IN: Sign in to this deployment again.",
+        "SYNC_PERMISSION: Administrator access is required for these facility documents.",
+        "SYNC_SETUP: This deployment cannot prepare its facility documents for desktop download.",
+    ] {
+        let error = with_prepared_attachments(
+            || Err::<u8, String>(protocol::PERMITS_PENDING.into()),
+            || Err(refusal.into()),
+        )
+        .unwrap_err();
+        assert_eq!(error, refusal);
+    }
+}
+
+#[test]
+fn a_snapshot_refused_until_current_documents_are_verified_completes_after_preparation() {
+    let files =
+        Files(std::env::temp_dir().join(format!("squadlogic-permit-test-{}", Uuid::new_v4())));
+    let v = LocalVault::new(files.0.clone());
+    let first = v.create("QA profile".into(), None, None).unwrap();
+    let actor = Uuid::parse_str(&first.profile.id).unwrap();
+    let org = Uuid::new_v4();
+    let external = FixtureServer::new(org, actor);
+    // Nine current documents, verified four at a time.
+    external.state.lock().unwrap().unverified_permits = 9;
+    let project = Project {
+        deployment: Deployment {
+            api_origin: external.url.clone(),
+            auth_origin: external.url.clone(),
+            public_key: "sb_publishable_synthetic".into(),
+        },
+        client_id: Uuid::new_v4(),
+    };
+    let membership = Membership {
+        organization_id: org,
+        name: "Synthetic".into(),
+        role: "admin".into(),
+    };
+    let id = v
+        .with_deployment(&first.session, |db, _| {
+            Ok(store::save(db, &project, actor, &membership, None)?.id)
+        })
+        .unwrap();
+    let t = member(&v, &first.session, id);
+    assert_eq!(t.snapshot().unwrap().organization_id, org);
+    {
+        let state = external.state.lock().unwrap();
+        assert_eq!(state.unverified_permits, 0);
+        assert_eq!(state.permit_preparations, 3);
+    }
+    // A deployment with nothing left to verify answers the next snapshot
+    // without another preparation.
+    assert_eq!(t.snapshot().unwrap().organization_id, org);
+    assert_eq!(external.state.lock().unwrap().permit_preparations, 3);
+    drop(t);
+    drop(v);
 }

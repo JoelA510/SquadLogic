@@ -1,7 +1,7 @@
 use super::{
     checkpoint::{self, Intent, Scope},
-    credential,
-    protocol::{Grant, Provider},
+    credential, protocol,
+    protocol::{Grant, Prepared, Provider},
     store::{self, Saved},
     sync::{self, Record, Rpc, Snapshot},
     Operations, Reply,
@@ -24,6 +24,7 @@ const CLOSED: &str =
     "SYNC_OPERATION: This review is no longer pending for the selected connection.";
 const PERMISSION: &str =
     "SYNC_PERMISSION: This account must be an administrator of the selected organization.";
+const PERMITS_UNFINISHED:&str="SYNC_ATTACHMENTS: This organization's current facility documents are not ready to download yet. Another administrator may be replacing one. Start the download again in a few minutes.";
 const STALE:&str="SYNC_STALE: The local league has changed since this review. Cancel it and review the current changes.";
 type ContentMap = BTreeMap<Uuid, Option<Value>>;
 
@@ -139,10 +140,82 @@ impl<'a> Transport<'a> {
             .sync_call(&self.row.project, &self.grant.access, rpc, body)
     }
     fn snapshot(&self) -> Result<Snapshot, String> {
-        sync::collect(self.row.org.organization_id, |rpc, args| {
-            self.call(rpc, args)
-        })
+        with_prepared_attachments(
+            || {
+                sync::collect(self.row.org.organization_id, |rpc, args| {
+                    self.call(rpc, args)
+                })
+            },
+            || {
+                // Re-checks the saved connection first, so a revoked
+                // membership or a reopened profile stops the preparation.
+                self.check()?;
+                self.provider.prepare_permits(
+                    &self.row.project,
+                    &self.grant.access,
+                    self.row.org.organization_id,
+                )
+            },
+        )
     }
+}
+
+/// How many times a refused snapshot is prepared for and started again. A
+/// document replaced between the preparation and the next snapshot refuses it
+/// once more, so this is larger than one and still bounded.
+const SNAPSHOT_PREPARATIONS: usize = 3;
+/// How many preparation calls one of those rounds makes. The deployment
+/// verifies at most four documents per call.
+const PREPARE_CALLS: usize = 64;
+/// Consecutive preparation calls that may report no verified document before
+/// the round is abandoned.
+const PREPARE_IDLE: usize = 3;
+
+/// Takes a snapshot, preparing this organization's current facility documents
+/// whenever the deployment refuses one until it has verified them.
+///
+/// A deployment that does not ask for the preparation never reaches
+/// `prepare`, so an ordinary snapshot is unchanged. Every other refusal,
+/// including a lost membership, a missing or changed document and an expired
+/// snapshot, is returned as it was, with its own message.
+fn with_prepared_attachments<T>(
+    mut snapshot: impl FnMut() -> Result<T, String>,
+    mut prepare: impl FnMut() -> Result<Prepared, String>,
+) -> Result<T, String> {
+    for round in 0..SNAPSHOT_PREPARATIONS {
+        match snapshot() {
+            Err(refusal) if refusal == protocol::PERMITS_PENDING => {
+                if round + 1 == SNAPSHOT_PREPARATIONS {
+                    return Err(PERMITS_UNFINISHED.into());
+                }
+            }
+            outcome => return outcome,
+        }
+        let mut idle = 0;
+        let mut prepared = false;
+        for _ in 0..PREPARE_CALLS {
+            match prepare()? {
+                Prepared::Verified { complete: true, .. } => {
+                    prepared = true;
+                    break;
+                }
+                // The deployment filled a batch, so more documents remain.
+                Prepared::Verified { count, .. } if count > 0 => idle = 0,
+                // It verified nothing, or reported a document another
+                // administrator holds: progress has stopped.
+                _ => {
+                    idle += 1;
+                    if idle == PREPARE_IDLE {
+                        return Err(protocol::PERMITS_BLOCKED.into());
+                    }
+                }
+            }
+        }
+        if !prepared {
+            return Err(PERMITS_UNFINISHED.into());
+        }
+    }
+    Err(PERMITS_UNFINISHED.into())
 }
 
 pub(crate) fn run(vault: &LocalVault, ops: &Operations, session: &str, request: Action) -> Reply {

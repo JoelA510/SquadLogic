@@ -3,6 +3,8 @@
 use super::*;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
+#[path = "schedule_preferences.rs"]
+mod preference_checks;
 #[path = "schedule_records.rs"]
 mod records;
 #[cfg(test)]
@@ -10,6 +12,16 @@ mod records;
 mod tests;
 #[path = "schedule_validation.rs"]
 mod validation;
+pub(super) use validation::game_slot_availability;
+
+pub(super) fn game_slots_share_ground(
+    facility: &Value,
+    placed: &Value,
+    other_slot_id: &str,
+) -> Result<bool> {
+    let other = validation::find_slot(facility, "gameSlots", other_slot_id)?;
+    validation::same_ground(facility, placed, other)
+}
 
 #[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -55,13 +67,64 @@ struct Practice {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Shortage {
     id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    origin: Option<HostedShortage>,
     division_id: String,
     team_id: Option<String>,
     home_team_id: Option<String>,
     away_team_id: Option<String>,
     week_index: Option<u16>,
     unit_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    external_ref: Option<String>,
     reason: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rules: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    dimensions: Vec<String>,
+}
+#[derive(Deserialize, Serialize, Clone)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct HostedShortage {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    run_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    division_label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    target: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    held: Option<u8>,
+}
+impl HostedShortage {
+    fn validate(&self, kind: Kind) -> Result<()> {
+        if let Some(run) = &self.run_id {
+            id(run)?;
+        }
+        if let Some(name) = &self.division_label {
+            label(name, 160)?;
+            if kind != Kind::Games || name.contains('@') {
+                return Err(invalid(
+                    "Unexpected division label in the recorded scheduling run.",
+                ));
+            }
+        }
+        match (self.target, self.held) {
+            (Some(target), Some(held))
+                if kind == Kind::Practices && target <= 7 && held <= target =>
+            {
+                ()
+            }
+            (None, None) if self.run_id.is_some() || self.division_label.is_some() => (),
+            _ => {
+                return Err(invalid(
+                    "The recorded practice shortage needs its target and held count.",
+                ))
+            }
+        }
+        Ok(())
+    }
 }
 #[derive(Deserialize, Serialize, Clone)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -77,11 +140,19 @@ struct Finding {
     slot_id: Option<String>,
     team_id: Option<String>,
     record_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rules: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    dimensions: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    level: Option<String>,
 }
 #[derive(Deserialize, Serialize, Clone)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Review {
     kind: Kind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    as_of: Option<String>,
     assignments: Vec<Value>,
     unplaced: Vec<Shortage>,
     byes: Vec<Bye>,
@@ -94,7 +165,27 @@ pub(crate) fn validate_portable_schedule_review(value: &Value) -> std::result::R
     for row in review.assignments {
         validate_portable_fixture(review.kind.name(), &row, false)?;
     }
+    if let Some(as_of) = &review.as_of {
+        if review.kind != Kind::Practices {
+            return Err("ARCHIVE_INVALID: Only practice preferences use a planning date.".into());
+        }
+        facilities::date_range(Some(as_of), Some(as_of)).map_err(|e| e.0)?;
+    }
     for absence in &review.unplaced {
+        if let Some(origin) = &absence.origin {
+            origin.validate(review.kind).map_err(|error| error.0)?;
+        }
+        if !absence.rules.is_empty() || !absence.dimensions.is_empty() {
+            if review.kind != Kind::Practices || absence.reason != "coach-preference" {
+                return Err("ARCHIVE_INVALID: Unexpected practice preference details on an unplaced fixture.".into());
+            }
+            preference_checks::check_reference_shape(
+                absence.team_id.as_deref(),
+                &absence.rules,
+                &absence.dimensions,
+            )
+            .map_err(|e| e.0)?;
+        }
         for v in [
             Some(&absence.id),
             Some(&absence.division_id),
@@ -127,6 +218,23 @@ pub(crate) fn validate_portable_schedule_review(value: &Value) -> std::result::R
         }
     }
     for finding in review.findings {
+        if !finding.rules.is_empty() || !finding.dimensions.is_empty() || finding.level.is_some() {
+            if review.kind != Kind::Practices
+                || !matches!(
+                    finding.code.as_str(),
+                    "practice-coach-preference-conflict" | "practice-coach-preference-no-reference"
+                )
+                || !matches!(finding.level.as_deref(), Some("must" | "prefer"))
+            {
+                return Err("ARCHIVE_INVALID: Unexpected practice preference finding.".into());
+            }
+            preference_checks::check_reference_shape(
+                finding.team_id.as_deref(),
+                &finding.rules,
+                &finding.dimensions,
+            )
+            .map_err(|e| e.0)?;
+        }
         label(&finding.code, 80).map_err(|e| e.0)?;
         if !finding
             .code
@@ -196,14 +304,23 @@ pub(crate) fn validate_restored_schedule(
     db: &Connection,
     league: &str,
     season: &str,
+    changed: &HashSet<String>,
+    independent_copy: bool,
 ) -> std::result::Result<(), String> {
     let valid = || -> Result<()> {
-        if let Some(settings) = seasons::settings(db, season)? {
-            seasons::validate_fixture_dates(db, season, &settings)?;
-        }
         let facilities = facilities::read(db, league, season, 0)?;
-        validation::game_placements(&facilities, &records::saved_games(db, season)?)?;
-        validation::practice_placements(&facilities, &records::saved_practices(db, season)?)?;
+        let games = records::saved_games(db, season)?;
+        let practices = booked_practices(
+            db,
+            season,
+            &facilities,
+            &records::saved_practices(db, season)?,
+        )?;
+        let changed: HashSet<&str> = changed.iter().map(String::as_str).collect();
+        validation::game_placements(&facilities, &games, &changed, independent_copy)?;
+        validation::practice_placements(&facilities, &practices, &changed)?;
+        validation::game_people(db, season, &games, &changed)?;
+        validation::practice_people(db, season, &facilities, &practices, &changed)?;
         Ok(())
     };
     valid().map_err(|error| error.0)
@@ -248,10 +365,139 @@ pub(super) enum Edit {
         practices_per_week: u8,
         practice_only: bool,
     },
+    PracticeTiming {
+        division_id: String,
+        practice_minutes: Option<u16>,
+        practice_pairs: Vec<String>,
+    },
 }
 
+pub(super) fn validate_file_shortage(value: &Value) -> Result<Value> {
+    let parsed: Shortage = serde_json::from_value(value.clone())?;
+    id(&parsed.id)?;
+    id(&parsed.division_id)?;
+    let home = id(parsed.home_team_id.as_deref().unwrap_or(""))?;
+    let away = id(parsed.away_team_id.as_deref().unwrap_or(""))?;
+    if home == away
+        || parsed.team_id.is_some()
+        || parsed.unit_id.is_some()
+        || parsed.origin.is_some()
+        || parsed.week_index.unwrap_or(0) == 0
+        || !parsed.rules.is_empty()
+        || !parsed.dimensions.is_empty()
+    {
+        return Err(invalid("Unexpected matchup in the schedule-file history."));
+    }
+    if let Some(day) = &parsed.date {
+        facilities::date_range(Some(day), Some(day))?;
+    }
+    if let Some(reference) = &parsed.external_ref {
+        label(reference, 160)?;
+    }
+    let reason = label(&parsed.reason, 80)?;
+    if !reason
+        .bytes()
+        .all(|c| c.is_ascii_lowercase() || c == b'-' || c.is_ascii_digit())
+    {
+        return Err(invalid(
+            "Unexpected fixture reason in schedule-file history.",
+        ));
+    }
+    Ok(serde_json::to_value(parsed)?)
+}
+pub(super) fn practice_has_occurrence(first: &str, last: &str, day: &str) -> Result<bool> {
+    Ok(validation::weekly_span(first, last, day)?.is_some())
+}
+fn booked_practices(
+    db: &Connection,
+    season: &str,
+    facility: &Value,
+    practices: &[Practice],
+) -> Result<Vec<Practice>> {
+    let exceptions = practice_overrides::exceptions(db, season)?;
+    if exceptions.is_empty() {
+        return Ok(practices.to_vec());
+    }
+    let mut result = Vec::new();
+    for p in practices {
+        if !exceptions
+            .iter()
+            .any(|e| e["practiceId"] == p.id && e["withdrawnAt"].is_null())
+        {
+            result.push(p.clone());
+            continue;
+        }
+        for (slot, from, until) in
+            practice_overrides::spans(&p.id, &p.slot_id, &p.first_date, &p.last_date, &exceptions)?
+        {
+            let supply = validation::find_slot(facility, "practiceSlots", &slot)?;
+            if practice_has_occurrence(&from, &until, validation::text(supply, "day_of_week")?)? {
+                result.push(Practice {
+                    slot_id: slot,
+                    first_date: from,
+                    last_date: until,
+                    ..p.clone()
+                });
+            }
+        }
+    }
+    Ok(result)
+}
+pub(super) fn check_exception_bookings(
+    db: &Connection,
+    league: &str,
+    season: &str,
+    id: &str,
+) -> Result<()> {
+    let facility = facilities::read(db, league, season, 0)?;
+    let booked = booked_practices(
+        db,
+        season,
+        &facility,
+        &records::saved_practices(db, season)?,
+    )?;
+    let changed = HashSet::from([id]);
+    validation::practice_people(db, season, &facility, &booked, &changed)?;
+    validation::practice_placements(&facility, &booked, &changed)
+}
+pub(super) fn imported_practice_breaks_preference(
+    db: &Connection,
+    season: &str,
+    facility: &Value,
+    team: &str,
+    slot: &str,
+    first: &str,
+) -> Result<bool> {
+    let has_must:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM local_practice_preferences WHERE season_id=? AND team_id=? AND status='in_force' AND level='must')",params![season,team],|r|r.get(0))?;
+    if !has_must {
+        return Ok(false);
+    }
+    Ok(preference_checks::first_conflict(
+        db,
+        season,
+        facility,
+        &records::saved_practices(db, season)?,
+        &[(team, slot)],
+        Some(first),
+    )?
+    .is_some())
+}
 pub(super) fn read(db: &Connection, league: &str, season: &str, revision: i64) -> Result<Value> {
-    let games = records::games(db, season)?;
+    let mut games = records::games(db, season)?;
+    let mut query = db.prepare(
+        "SELECT fixture_id,external_ref FROM local_schedule_file_keys WHERE season_id=?",
+    )?;
+    let refs = query
+        .query_map([season], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+        })?
+        .collect::<rusqlite::Result<HashMap<_, _>>>()?;
+    for game in &mut games {
+        if let Some(reference) = game["id"].as_str().and_then(|id| refs.get(id)) {
+            game["imported"] = json!(true);
+            game["externalRef"] = json!(reference);
+        }
+    }
     let practices = records::practices(db, season)?;
     let mut runs = Vec::new();
     let mut staged = json!({"games":null,"practices":null});
@@ -281,7 +527,7 @@ pub(super) fn read(db: &Connection, league: &str, season: &str, revision: i64) -
         }
     }
     Ok(
-        json!({"leagueId":league,"seasonId":season,"revision":revision,"games":games,"practices":practices,"unplaced":unplaced,"byes":byes,"staged":staged,"runs":runs}),
+        json!({"leagueId":league,"seasonId":season,"revision":revision,"games":games,"practices":practices,"practiceExceptions":practice_overrides::exceptions(db,season)?,"lightingOverrides":practice_overrides::lighting(db,league,season)?,"preferenceRules":super::preferences::read(db,season)?,"unplaced":unplaced,"byes":byes,"staged":staged,"runs":runs}),
     )
 }
 
@@ -390,6 +636,9 @@ pub(super) fn write(
             if practices_per_week > 7 {
                 return Err(invalid("Choose zero to seven practices each week."));
             }
+            if practices_per_week != 2 && db.query_row("SELECT EXISTS(SELECT 1 FROM local_divisions WHERE id=? AND season_id=? AND practice_pairs<>'[]')",params![division_id,season],|r|r.get::<_,bool>(0))?{
+                return Err(invalid("Clear the paired-day rules before changing to a different weekly count."));
+            }
             let before=db.query_row("SELECT practices_per_week,practice_only FROM local_divisions WHERE id=? AND season_id=?",params![id(&division_id)?,season],|r|Ok(json!({"practicesPerWeek":r.get::<_,u8>(0)?,"practiceOnly":r.get::<_,bool>(1)?}))).optional()?.ok_or_else(||Error("NOT_FOUND: The division is outside this season.".into()))?;
             db.execute("UPDATE local_divisions SET practices_per_week=?,practice_only=? WHERE id=? AND season_id=?",params![practices_per_week,practice_only,division_id,season])?;
             changed(
@@ -398,6 +647,31 @@ pub(super) fn write(
                 &division_id,
                 before,
                 json!({"practicesPerWeek":practices_per_week,"practiceOnly":practice_only}),
+            )
+        }
+        Edit::PracticeTiming {
+            division_id,
+            practice_minutes,
+            practice_pairs,
+        } => {
+            let prior=db.query_row("SELECT practices_per_week,practice_minutes,practice_pairs FROM local_divisions WHERE id=? AND season_id=?",params![id(&division_id)?,season],|r|Ok((r.get::<_,u8>(0)?,r.get::<_,Option<u16>>(1)?,r.get::<_,String>(2)?))).optional()?.ok_or_else(||invalid("The division is outside this season."))?;
+            let mut seen = HashSet::new();
+            if practice_minutes.is_some_and(|m| !(15..=240).contains(&m))
+                || (prior.0 != 2 && !practice_pairs.is_empty())
+                || practice_pairs.iter().any(|p| {
+                    !matches!(p.as_str(), "mon-wed" | "tue-thu" | "wed-fri") || !seen.insert(p)
+                })
+            {
+                return Err(invalid("Choose a 15–240 minute practice and eligible, distinct paired weekdays for a two-practice division."));
+            }
+            let before = json!({"practiceMinutes":prior.1,"practicePairs":serde_json::from_str::<Vec<String>>(&prior.2)?});
+            db.execute("UPDATE local_divisions SET practice_minutes=?,practice_pairs=? WHERE id=? AND season_id=?",params![practice_minutes,serde_json::to_string(&practice_pairs)?,division_id,season])?;
+            changed(
+                next,
+                season,
+                &division_id,
+                before,
+                json!({"practiceMinutes":practice_minutes,"practicePairs":practice_pairs}),
             )
         }
     }
@@ -415,3 +689,5 @@ fn changed(
         json!({"seasonId":season,"id":key,"before":before,"after":after}),
     ))
 }
+
+pub(super) use validation::weekly_span as practice_span;

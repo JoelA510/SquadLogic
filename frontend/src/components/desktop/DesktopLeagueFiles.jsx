@@ -12,6 +12,7 @@ export default function DesktopLeagueFiles({ archive, league, profile, onImporte
   const [step, setStep] = useState('review');
   const [operationId, setOperation] = useState('');
   const [chosen, setChosen] = useState([]);
+  const [copyName, setCopyName] = useState('');
   const [message, setMessage] = useState('');
   const action = useDesktopAction();
   function reset(next = null) {
@@ -21,6 +22,7 @@ export default function DesktopLeagueFiles({ archive, league, profile, onImporte
     setStep('review');
     setOperation(crypto.randomUUID());
     setChosen([]);
+    setCopyName('');
     setMode(next);
     action.clearError();
   }
@@ -86,6 +88,7 @@ export default function DesktopLeagueFiles({ archive, league, profile, onImporte
         previewId: preview.previewId,
         operationId,
         overrides: chosen,
+        ...(mode === 'copy' && copyName.trim() ? { copyName: copyName.trim() } : {}),
       });
       if (mode === 'update' && result.leagueId !== league.id)
         throw new Error(
@@ -128,9 +131,14 @@ export default function DesktopLeagueFiles({ archive, league, profile, onImporte
         >
           {preview ? (
             <DesktopArchiveReview
+              copyName={copyName}
+              changeCopyName={(value) => {
+                setCopyName(value);
+                setOperation(crypto.randomUUID());
+              }}
               preview={preview}
               mode={mode}
-              destination={league?.name ?? preview.source.leagueName}
+              destination={league?.displayName ?? league?.name ?? preview.source.leagueName}
               profile={profile}
               chosen={chosen}
               setChosen={(values) => {

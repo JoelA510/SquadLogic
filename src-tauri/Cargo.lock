@@ -2964,10 +2964,12 @@ name = "squadlogic"
 version = "1.2.0"
 dependencies = [
  "argon2",
+ "base64 0.22.1",
  "chrono",
  "chrono-tz",
  "dirs",
  "getrandom 0.4.3",
+ "icu_normalizer",
  "openssl",
  "regex",
  "rusqlite",
@@ -2977,6 +2979,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "uuid",
+ "windows",
  "windows-sys 0.61.2",
  "zeroize",
 ]

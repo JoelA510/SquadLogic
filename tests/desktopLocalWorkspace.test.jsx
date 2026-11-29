@@ -66,6 +66,53 @@ describe('local league workspace', () => {
     expect(screen.getByRole('button', { name: 'Valley League' })).toBeVisible();
   });
 
+  it('saves a pending registration for the selected player and shows the current team seat', async () => {
+    const setPlayerStatus = vi.fn().mockResolvedValue({ revision: 5 });
+    const opened = { ...snapshot, league: { ...league, seasonId: 'fall' } };
+    const client = {
+      readLeague: vi.fn().mockResolvedValue(opened),
+      forSeason: () => ({ setPlayerStatus }),
+    };
+    render(
+      <DesktopLeagueSeason
+        facilityClient={{}}
+        leagueId={league.id}
+        profile={profile}
+        client={client}
+        onClose={vi.fn()}
+      />
+    );
+    fireEvent.change(await screen.findByLabelText('Player'), { target: { value: '2' } });
+    expect(screen.getByText(/current seat on Brook/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Registration status'), {
+      target: { value: 'pending' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save registration status' }));
+    expect(await screen.findByText('Registration status saved for Sky Two.')).toBeVisible();
+    expect(setPlayerStatus).toHaveBeenCalledWith(
+      league.id,
+      'fall',
+      4,
+      { playerId: '2', status: 'pending' },
+      expect.any(String)
+    );
+  });
+  it('distinguishes legacy same-name leagues and a copy alias by their accessible buttons', async () => {
+    const duplicate = { ...league, id: crypto.randomUUID() },
+      copy = { ...league, id: crypto.randomUUID(), displayName: 'River League (copy)' };
+    const onOpen = vi.fn();
+    render(
+      <DesktopLeaguePicker
+        client={{ listLeagues: async () => [league, duplicate, copy] }}
+        onOpen={onOpen}
+      />
+    );
+    fireEvent.click(
+      await screen.findByRole('button', { name: league.name + ' · ' + duplicate.id.slice(-6) })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'River League (copy)' }));
+    expect(onOpen.mock.calls).toEqual([[duplicate.id], [copy.id]]);
+  });
   it('requires an explicit unlock and keeps the exact team selected through a rename retry', async () => {
     const locked = { ...brook, locked: true };
     const named = { ...brook, name: 'Waterfall' };
@@ -252,7 +299,14 @@ describe('local league workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm player changes' }));
     expect(await screen.findByText('Registrations saved. Added 0 and updated 1.')).toBeVisible();
     const [first, retry] = client.applyRegistrations.mock.calls;
-    expect(first).toEqual([league.id, 4, expect.any(Array), expect.any(String), 'checked-preview']);
+    expect(first).toEqual([
+      league.id,
+      4,
+      expect.any(Array),
+      expect.any(String),
+      'checked-preview',
+      'synthetic.csv',
+    ]);
     expect(retry).toEqual(first);
     expect(first[2][0]).not.toHaveProperty('date_of_birth');
   });

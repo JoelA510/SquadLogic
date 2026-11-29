@@ -147,6 +147,18 @@ const CODE_REGISTRY = {
     class: 'ready',
     why: 'the mock create_import_job takes games, and the mock serves the games RPCs',
   },
+  'frontend/src/components/desktop/DesktopPeople.jsx': {
+    class: 'not-a-list',
+    why: 'the desktop people screen chooses a staff or player evaluation file',
+  },
+  'frontend/src/lib/localPeopleClient.js': {
+    class: 'not-a-list',
+    why: 'the people adapter dispatches evaluations for a local league',
+  },
+  'frontend/src/lib/localPeopleImports.js': {
+    class: 'not-a-list',
+    why: 'the local people importer reads coach registrations and player evaluations',
+  },
   'frontend/src/lib/mockEvaluations.js': {
     class: 'not-a-list',
     why: "the evaluations finalizer's own mock: it names the type for itself, not in a list",

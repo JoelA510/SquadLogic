@@ -11,17 +11,18 @@ const fresh = () => ({
 });
 
 function leagueLabel(league, leagues) {
+  const name = league.displayName || league.name;
   const matches = leagues.filter(
     (other) =>
       other.id !== league.id &&
-      other.name === league.name &&
+      (other.displayName || other.name) === name &&
       other.seasonName === league.seasonName &&
       other.seasonYear === league.seasonYear
   );
-  if (!matches.length) return league.name;
+  if (!matches.length) return name;
   const shortId = league.id.slice(-6);
   const identifier = matches.some((other) => other.id.endsWith(shortId)) ? league.id : shortId;
-  return `${league.name} · ${identifier}`;
+  return `${name} · ${identifier}`;
 }
 
 export default function DesktopLeaguePicker({

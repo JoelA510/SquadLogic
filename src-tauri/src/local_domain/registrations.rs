@@ -73,7 +73,7 @@ impl Player {
         }
         if self.natural_age.is_some_and(|age| !(1..=25).contains(&age))
             || self.years_played.is_some_and(|years| years > 30)
-            || !matches!(self.status.as_str(), "active" | "waitlist")
+            || !known_status(&self.status)
             || self
                 .skill_tier
                 .as_deref()
@@ -95,7 +95,7 @@ pub(crate) fn validate_portable_player(value: &Value) -> std::result::Result<(),
 
 pub(super) fn read(db: &Connection, season: &str) -> Result<Vec<Value>> {
     let mut query = db.prepare(
-        "SELECT id,division_id,attributes FROM local_players WHERE season_id=? ORDER BY id",
+        "SELECT id,division_id,attributes,rating FROM local_players WHERE season_id=? ORDER BY id",
     )?;
     let mut rows = query.query([season])?;
     let mut result = Vec::new();
@@ -103,6 +103,9 @@ pub(super) fn read(db: &Connection, season: &str) -> Result<Vec<Value>> {
         let mut item: Value = serde_json::from_str(&row.get::<_, String>(2)?)?;
         item["id"] = json!(row.get::<_, String>(0)?);
         item["division_id"] = json!(row.get::<_, Option<String>>(1)?);
+        if let Some(rating) = row.get::<_, Option<u8>>(3)? {
+            item["rating"] = json!(rating);
+        }
         result.push(item);
     }
     Ok(result)
@@ -124,6 +127,9 @@ pub(super) fn apply(
     let mut overwrites = Vec::new();
     for player in rows {
         player.validate()?;
+        if !matches!(player.status.as_str(), "active" | "waitlist") {
+            return Err(invalid("A registration file may mark a player active or waitlisted. Use the player status action for other changes."));
+        }
         if let Some(reg) = &player.external_registration_id {
             if !seen.insert(reg.clone()) {
                 return Err(invalid(
@@ -157,6 +163,13 @@ pub(super) fn apply(
             prior
         {
             let old: Value = serde_json::from_str(&old_json)?;
+            // The GotSport waitlist bit cannot reactivate an inactive or pending enrollment.
+            // This follows the hosted season_enrollment merge, including an explicit waitlist row.
+            if player.status == "active"
+                && matches!(old["status"].as_str(), Some("inactive" | "pending"))
+            {
+                attributes["status"] = old["status"].clone();
+            }
             for (key, val) in attributes.as_object_mut().unwrap() {
                 if val.is_null() && key != "natural_age" {
                     if let Some(previous) = old.get(key) {
@@ -221,9 +234,41 @@ pub(super) fn apply(
 pub(super) fn review_token(
     profile: &str,
     league: &str,
+    season: &str,
     revision: i64,
     rows: &[Player],
 ) -> Result<String> {
-    let data = serde_json::to_vec(&("registration-preview-v1", profile, league, revision, rows))?;
+    let data = serde_json::to_vec(&(
+        "registration-preview-v2",
+        profile,
+        league,
+        season,
+        revision,
+        rows,
+    ))?;
     Ok(format!("{:x}", Sha256::digest(data)))
+}
+
+fn known_status(value: &str) -> bool {
+    matches!(value, "active" | "pending" | "inactive" | "waitlist")
+}
+pub(super) fn set_status(
+    db: &Connection,
+    profile: &str,
+    season: &str,
+    player: &str,
+    status: &str,
+    revision: i64,
+) -> Result<(Value, Value)> {
+    if !known_status(status) {
+        return Err(invalid("Choose active, pending, waitlist or inactive."));
+    }
+    let before: String = db.query_row("SELECT json_extract(attributes,'$.status') FROM local_players WHERE id=? AND season_id=?",params![super::id(player)?,season],|r|r.get(0)).optional()?.ok_or_else(||super::Error("NOT_FOUND: This player is outside the selected season.".into()))?;
+    if before != status {
+        db.execute("UPDATE local_players SET attributes=json_set(attributes,'$.status',?),modified_by=?,modified_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND season_id=?",params![status,profile,player,season])?;
+    }
+    Ok((
+        json!({"id":player,"revision":revision,"status":status}),
+        json!({"action":"player.status_changed","seasonId":season,"playerId":player,"before":before,"after":status}),
+    ))
 }

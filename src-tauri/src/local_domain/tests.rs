@@ -40,6 +40,37 @@ fn saving_division_rules_keeps_each_division_separate_and_checks_retries() {
 const PROFILE: &str = "64024d88-6281-4318-b652-ce80129e5ff8";
 
 #[test]
+fn a_player_preview_cannot_authorize_another_season_in_the_same_league_at_the_same_revision() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db).unwrap();
+    let league = create(&mut db);
+    let spring=dispatch(&mut db,PROFILE,json!({"type":"createSeason","leagueId":league["id"],"expectedRevision":0,"operationId":uuid(),"seasonName":"Spring","seasonYear":2027})).unwrap();
+    let rows = json!([player("001", "River")]);
+    let typed: Vec<registrations::Player> = serde_json::from_value(rows.clone()).unwrap();
+    let digest = |season: &Value| {
+        registrations::review_token(
+            PROFILE,
+            league["id"].as_str().unwrap(),
+            season.as_str().unwrap(),
+            1,
+            &typed,
+        )
+        .map_err(|e| e.0)
+        .unwrap()
+    };
+    assert_ne!(digest(&league["seasonId"]), digest(&spring["seasonId"]));
+    let p=dispatch(&mut db,PROFILE,json!({"type":"previewRegistrations","leagueId":league["id"],"seasonId":league["seasonId"],"expectedRevision":1,"rows":rows})).unwrap();
+    let req = json!({"type":"applyRegistrations","leagueId":league["id"],"seasonId":spring["seasonId"],"expectedRevision":1,"operationId":uuid(),"previewToken":p["previewToken"],"rows":rows});
+    assert!(dispatch(&mut db, PROFILE, req)
+        .unwrap_err()
+        .starts_with("STALE"));
+    assert!(opened(&mut db, &league)["players"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
 fn only_an_explicit_team_edit_unlocks_or_renames_and_stale_form_data_cannot_erase_it() {
     let mut db = Connection::open_in_memory().unwrap();
     migrate(&mut db).unwrap();

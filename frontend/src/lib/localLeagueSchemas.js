@@ -6,6 +6,7 @@ const label = z.string().trim().min(1);
 const league = z.object({
   id,
   name: label,
+  displayName: label.nullish(),
   seasonId: id,
   seasonName: label,
   seasonYear: z.number().int(),
@@ -14,12 +15,17 @@ const league = z.object({
   startDate: z.iso.date().nullish(),
   endDate: z.iso.date().nullish(),
   ageCutoffMode: z.enum(['school_year_aug_jul', 'birth_year', 'custom']),
+  ageCutoffMonth: z.number().int().min(1).max(12).nullish(),
+  ageCutoffDay: z.number().int().min(1).max(31).nullish(),
+  status: z.enum(['draft', 'active', 'completed']).optional(),
+  statusInferred: z.boolean().optional(),
 });
 const record = z.object({ id, name: label });
 const rosterSize = z.number().int().min(1).max(10000);
 const rosterLimits = z
   .object({ minRosterSize: rosterSize, maxRosterSize: rosterSize, targetTeamSize: rosterSize })
   .refine((v) => v.minRosterSize <= v.targetTeamSize && v.targetTeamSize <= v.maxRosterSize);
+const enrollmentStatus = z.enum(['active', 'waitlist', 'pending', 'inactive']);
 const player = z.object({
   id,
   division_id: id.nullable(),
@@ -27,11 +33,12 @@ const player = z.object({
   last_name: label,
   external_registration_id: z.string().nullable(),
   natural_age: z.number().int().min(1).max(25).nullable(),
-  status: z.enum(['active', 'waitlist']),
+  status: enrollmentStatus,
   gender: z.string().nullable(),
   grade: z.string().nullable(),
   preferred_name: z.string().nullable(),
   skill_tier: z.enum(['novice', 'developing', 'advanced']).nullable(),
+  rating: z.number().int().min(1).max(5).nullish(),
   years_played: count.max(30).nullable(),
   play_up_requested: z.boolean().nullable(),
   willing_to_coach: z.boolean().nullable(),
@@ -46,7 +53,14 @@ const player = z.object({
     })
     .default({}),
 });
-const team = z.object({ id, name: label, locked: z.boolean(), playerIds: z.array(id) });
+const team = z.object({
+  id,
+  name: label,
+  locked: z.boolean(),
+  playerIds: z.array(id),
+  leadCoachId: id.nullish(),
+  assistantCoachIds: z.array(id).optional(),
+});
 const runDiagnostics = z.object({
   playerFacts: z
     .array(
@@ -56,6 +70,18 @@ const runDiagnostics = z.object({
         placement: z.enum(['in_band', 'play_up', 'play_down', 'no_division', 'unknown']),
         waitlisted: z.boolean(),
         naturalAge: count.nullable(),
+      })
+    )
+    .optional(),
+  waitlistExceptions: z
+    .array(
+      z.object({
+        division: id,
+        playerId: id,
+        name: label,
+        childId: id,
+        childName: label,
+        coachId: id,
       })
     )
     .optional(),
@@ -109,12 +135,27 @@ const schemas = {
         gender_policy: z.enum(['coed', 'boys', 'girls']).nullish(),
         practices_per_week: z.number().int().min(0).max(7).optional(),
         practice_only: z.boolean().optional(),
+        practice_minutes: z.number().int().min(15).max(240).nullish(),
+        practice_pairs: z.array(z.enum(['mon-wed', 'tue-thu', 'wed-fri'])).optional(),
         birthdate_start: z.iso.date().nullish(),
         birthdate_end: z.iso.date().nullish(),
       })
     ),
     players: z.array(player),
+    coaches: z
+      .array(
+        z.object({
+          id,
+          status: z.enum(['active', 'pending-confirmation', 'inactive']),
+          canCoachMultipleTeams: z.boolean(),
+          childPlayerIds: z.array(id),
+        })
+      )
+      .optional(),
     teams: z.array(team.extend({ divisionId: id })),
+    externalTeams: z
+      .array(z.object({ id, name: z.string(), divisionId: id, isExternal: z.literal(true) }))
+      .optional(),
     runs: z.array(
       z.object({
         id,
@@ -130,8 +171,9 @@ const schemas = {
     previewToken: z.string().regex(/^[a-f0-9]{64}$/),
   }),
   applyRegistrations: registrationReceipt,
-  changeTeam: z.object({ revision: count, id }),
   saveRoster: z.object({ revision: count, runId: id }),
+  changeTeam: z.object({ revision: count, id }),
+  setPlayerStatus: z.object({ id, revision: count, status: enrollmentStatus }),
   saveDivisionRosterLimits: z.object({ revision: count, divisionId: id, rosterLimits }),
 };
 
@@ -153,6 +195,10 @@ export function parseLocalLeagueResponse(request, value) {
         ['minRosterSize', 'maxRosterSize', 'targetTeamSize'].some(
           (key) => result.data.rosterLimits[key] !== request.rosterLimits[key]
         ))) ||
+    (operation === 'setPlayerStatus' &&
+      (result.data.id !== request.playerId ||
+        result.data.status !== request.status ||
+        result.data.revision !== request.expectedRevision + 1)) ||
     (operation === 'changeTeam' && result.data.id !== request.teamId) ||
     (['changeTeam', 'applyRegistrations', 'saveRoster', 'saveDivisionRosterLimits'].includes(
       operation

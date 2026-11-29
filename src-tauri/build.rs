@@ -7,6 +7,12 @@ fn main() {
         "change_local_profile_lock",
         "local_league_action",
         "local_league_archive",
+        "local_facility_permit",
+        "local_facility_permit_preview",
+        "local_facility_permit_pdf_page",
+        "local_save_report",
+        "local_league_history",
+        "local_publication_baseline",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("SquadLogic desktop build configuration is invalid");

@@ -10,6 +10,84 @@ export function createLocalFacilityClient(session, invoke = invokeDesktop) {
     );
   };
   return {
+    previewAvailabilitySharing: (leagueId, seasonId, expectedRevision, change) =>
+      action({ type: 'previewAvailabilitySharing', leagueId, seasonId, expectedRevision, change }),
+    applyAvailabilitySharing: (
+      leagueId,
+      seasonId,
+      expectedRevision,
+      change,
+      previewToken,
+      operationId = crypto.randomUUID()
+    ) =>
+      action({
+        type: 'applyAvailabilitySharing',
+        leagueId,
+        seasonId,
+        expectedRevision,
+        change,
+        previewToken,
+        operationId,
+      }),
+    previewRollover: (leagueId, sourceSeasonId, expectedRevision, settings) =>
+      action({ type: 'previewRollover', leagueId, sourceSeasonId, expectedRevision, settings }),
+    createSeasonFrom: (
+      leagueId,
+      sourceSeasonId,
+      expectedRevision,
+      settings,
+      previewToken,
+      operationId = crypto.randomUUID()
+    ) =>
+      action({
+        type: 'createSeasonFrom',
+        leagueId,
+        sourceSeasonId,
+        expectedRevision,
+        settings,
+        previewToken,
+        operationId,
+      }),
+    previewActivation: (leagueId, seasonId, expectedRevision) =>
+      action({ type: 'previewActivation', leagueId, seasonId, expectedRevision }),
+    activateSeason: (
+      leagueId,
+      seasonId,
+      expectedRevision,
+      previewToken,
+      operationId = crypto.randomUUID()
+    ) =>
+      action({
+        type: 'activateSeason',
+        leagueId,
+        seasonId,
+        expectedRevision,
+        previewToken,
+        operationId,
+      }),
+    saveSeasonCutoff: (
+      leagueId,
+      seasonId,
+      expectedRevision,
+      cutoff,
+      operationId = crypto.randomUUID()
+    ) =>
+      action({
+        type: 'saveSeasonCutoff',
+        leagueId,
+        seasonId,
+        expectedRevision,
+        cutoff,
+        operationId,
+      }),
+    createDivision: (
+      leagueId,
+      seasonId,
+      expectedRevision,
+      name,
+      operationId = crypto.randomUUID()
+    ) =>
+      action({ type: 'createDivision', leagueId, seasonId, expectedRevision, name, operationId }),
     listSeasons: (leagueId) => action({ type: 'listSeasons', leagueId }),
     readFacilities: (leagueId, seasonId) => action({ type: 'readFacilities', leagueId, seasonId }),
     createSeason: (
@@ -68,6 +146,23 @@ export function createLocalFacilityClient(session, invoke = invokeDesktop) {
       operationId = crypto.randomUUID()
     ) =>
       action({ type: 'saveFacility', leagueId, seasonId, expectedRevision, record, operationId }),
+    setSubfieldEnd: (
+      leagueId,
+      seasonId,
+      expectedRevision,
+      subfieldId,
+      effectiveTo,
+      operationId = crypto.randomUUID()
+    ) =>
+      action({
+        type: 'setSubfieldEnd',
+        leagueId,
+        seasonId,
+        expectedRevision,
+        subfieldId,
+        effectiveTo,
+        operationId,
+      }),
     removeBlackout: (
       leagueId,
       seasonId,

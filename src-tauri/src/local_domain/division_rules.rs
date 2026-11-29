@@ -44,13 +44,13 @@ fn effective(stored: Option<String>) -> Result<RosterLimits> {
 }
 
 pub(super) fn read(db: &Connection, season: &str) -> Result<Vec<Value>> {
-    let mut stmt=db.prepare("SELECT id,name,roster_limits,min_age,max_age,gender_policy,birthdate_start,birthdate_end,practices_per_week,practice_only FROM local_divisions WHERE season_id=? ORDER BY name COLLATE NOCASE,id")?;
+    let mut stmt=db.prepare("SELECT id,name,roster_limits,min_age,max_age,gender_policy,birthdate_start,birthdate_end,practices_per_week,practice_only,practice_minutes,practice_pairs FROM local_divisions WHERE season_id=? ORDER BY name COLLATE NOCASE,id")?;
     let mut rows = stmt.query([season])?;
     let mut divisions = Vec::new();
     while let Some(r) = rows.next()? {
         divisions.push(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"rosterLimits":effective(r.get(2)?)?,
         "min_age":r.get::<_,Option<u8>>(3)?,"max_age":r.get::<_,Option<u8>>(4)?,"gender_policy":r.get::<_,Option<String>>(5)?,"birthdate_start":r.get::<_,Option<String>>(6)?,"birthdate_end":r.get::<_,Option<String>>(7)?,
-        "practices_per_week":r.get::<_,u8>(8)?,"practice_only":r.get::<_,bool>(9)?}));
+        "practices_per_week":r.get::<_,u8>(8)?,"practice_only":r.get::<_,bool>(9)?,"practice_minutes":r.get::<_,Option<u16>>(10)?,"practice_pairs":serde_json::from_str::<Vec<String>>(&r.get::<_,String>(11)?)?}));
     }
     Ok(divisions)
 }
@@ -106,6 +106,11 @@ pub(super) fn save_age_band(
 ) -> Result<(Value, Value)> {
     validate_band(&band)?;
     let previous=db.query_row("SELECT min_age,max_age,gender_policy,birthdate_start,birthdate_end FROM local_divisions WHERE id=? AND season_id=?",params![id(division)?,season],|r|Ok(AgeBand{min_age:r.get(0)?,max_age:r.get(1)?,gender_policy:r.get(2)?,birthdate_start:r.get(3)?,birthdate_end:r.get(4)?})).optional()?.ok_or_else(||Error("NOT_FOUND: This division does not belong to the selected season.".into()))?;
+    if previous.birthdate_start != band.birthdate_start
+        || previous.birthdate_end != band.birthdate_end
+    {
+        season_lifecycle::no_players(db, season)?;
+    }
     db.execute("UPDATE local_divisions SET min_age=?,max_age=?,gender_policy=?,birthdate_start=?,birthdate_end=? WHERE id=? AND season_id=?",params![band.min_age,band.max_age,band.gender_policy,band.birthdate_start,band.birthdate_end,division,season])?;
     Ok((
         json!({"divisionId":division,"revision":revision,"band":band}),

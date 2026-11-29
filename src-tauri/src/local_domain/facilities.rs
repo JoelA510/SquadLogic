@@ -5,6 +5,13 @@ use serde::Serialize;
 #[path = "facilities_tests.rs"]
 mod tests;
 
+// An existing form may omit newer fields. Explicit null still clears the saved value.
+fn optional_text<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(d).map(Some)
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub(super) enum Record {
@@ -14,6 +21,18 @@ pub(super) enum Record {
         lighting_available: Option<bool>,
         latitude: Option<f64>,
         longitude: Option<f64>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional_text"
+        )]
+        address: Option<Option<String>>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional_text"
+        )]
+        effective_to: Option<Option<String>>,
     },
     Field {
         id: Option<String>,
@@ -24,6 +43,18 @@ pub(super) enum Record {
         supports_halves: bool,
         priority_rating: i32,
         active: bool,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional_text"
+        )]
+        max_age: Option<Option<String>>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional_text"
+        )]
+        effective_to: Option<Option<String>>,
     },
     PracticeSlot {
         id: Option<String>,
@@ -36,6 +67,12 @@ pub(super) enum Record {
         capacity: u16,
         valid_from: Option<String>,
         valid_until: Option<String>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional_text"
+        )]
+        label: Option<Option<String>>,
     },
     GameSlot {
         id: Option<String>,
@@ -129,7 +166,7 @@ pub(super) fn minutes(time: &str) -> Result<u16> {
     Err(invalid("Enter local times in 24-hour HH:MM format."))
 }
 
-fn table_and_id(record: &Record) -> (&'static str, Option<&str>) {
+pub(super) fn table_and_id(record: &Record) -> (&'static str, Option<&str>) {
     match record {
         Record::Location { id, .. } => ("local_locations", id.as_deref()),
         Record::Field { id, .. } => ("local_fields", id.as_deref()),
@@ -171,7 +208,10 @@ fn rows(db: &Connection, table: &str, league: &str, season: &str) -> Result<Vec<
     let query = if registry(table) {
         format!("SELECT data FROM {table} WHERE league_id=?1 AND ?2 IS NOT NULL ORDER BY name,id")
     } else {
-        format!("SELECT data FROM {table} WHERE league_id=?1 AND season_id=?2 ORDER BY id")
+        format!(
+            "SELECT data FROM {table} WHERE league_id=?1 AND {} ORDER BY id",
+            availability::predicate(table, "?2")
+        )
     };
     let mut stmt = db.prepare(&query)?;
     let mut cursor = stmt.query(params![league, season])?;
@@ -183,10 +223,21 @@ fn rows(db: &Connection, table: &str, league: &str, season: &str) -> Result<Vec<
 }
 
 pub(super) fn read(db: &Connection, league: &str, season: &str, revision: i64) -> Result<Value> {
-    let mut stmt=db.prepare("SELECT u.id,u.field_id,u.label FROM local_field_subunits u JOIN local_fields f ON f.id=u.field_id WHERE f.league_id=? AND u.active=1 ORDER BY f.name,u.label,u.id")?;
-    let units=stmt.query_map([league],|r|Ok(json!({"id":r.get::<_,String>(0)?,"field_id":r.get::<_,String>(1)?,"label":r.get::<_,String>(2)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut stmt=db.prepare("SELECT u.id,u.field_id,u.label,u.effective_to FROM local_field_subunits u JOIN local_fields f ON f.id=u.field_id WHERE f.league_id=? AND u.active=1 ORDER BY f.name,u.label,u.id")?;
+    let units=stmt.query_map([league],|r|Ok(json!({"id":r.get::<_,String>(0)?,"field_id":r.get::<_,String>(1)?,"label":r.get::<_,String>(2)?,"effective_to":r.get::<_,Option<String>>(3)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
     let settings = seasons::settings(db, season)?;
-    let mut games = rows(db, "local_game_slots", league, season)?;
+    let (shared, unavailable) = availability::info(db, league, season)?;
+    let hidden: std::collections::HashSet<&str> = unavailable
+        .iter()
+        .filter_map(|u| u["id"].as_str())
+        .collect();
+    let visible = |table: &str| -> Result<Vec<Value>> {
+        Ok(rows(db, table, league, season)?
+            .into_iter()
+            .filter(|r| !r["id"].as_str().is_some_and(|k| hidden.contains(k)))
+            .collect())
+    };
+    let mut games = visible("local_game_slots")?;
     for game in &mut games {
         let Record::GameSlot {
             slot_date,
@@ -205,9 +256,20 @@ pub(super) fn read(db: &Connection, league: &str, season: &str, revision: i64) -
         game["start"] = json!(start);
         game["end"] = json!(end);
     }
-    Ok(
-        json!({"leagueId":league,"seasonId":season,"revision":revision,"locations":rows(db,"local_locations",league,season)?,"fields":rows(db,"local_fields",league,season)?,"fieldSubunits":units,"practiceSlots":rows(db,"local_practice_slots",league,season)?,"gameSlots":games,"closures":rows(db,"local_blackouts",league,season)?}),
-    )
+    let mut result = json!({"leagueId":league,"seasonId":season,"revision":revision,"locations":rows(db,"local_locations",league,season)?,"fields":rows(db,"local_fields",league,season)?,"fieldSubunits":units,"sharedAvailability":shared,"unavailableShared":unavailable,"practiceSlots":visible("local_practice_slots")?,"gameSlots":games,"closures":visible("local_blackouts")?});
+    result["fieldAgeLimits"] = json!(facility_limits::read_age_limits(
+        db,
+        season,
+        &result["fields"]
+    )?);
+    result["otherSeasonBookings"] = json!(super::availability_bookings::read(
+        db,
+        league,
+        season,
+        settings.as_ref(),
+        &result
+    )?);
+    Ok(result)
 }
 
 fn slot(
@@ -263,6 +325,37 @@ fn field_units(db: &Connection, field: &str, halves: bool) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn set_subfield_end(
+    db: &Connection,
+    league: &str,
+    season: &str,
+    subfield: &str,
+    end: Option<&str>,
+    revision: i64,
+) -> Result<(Value, Value)> {
+    date_range(end, None)?;
+    let previous=db.query_row("SELECT u.id,u.field_id,u.label,u.active,u.effective_to FROM local_field_subunits u JOIN local_fields f ON f.id=u.field_id WHERE u.id=? AND f.league_id=?",params![id(subfield)?,league],|r|Ok(json!({"id":r.get::<_,String>(0)?,"field_id":r.get::<_,String>(1)?,"label":r.get::<_,String>(2)?,"active":r.get::<_,bool>(3)?,"effective_to":r.get::<_,Option<String>>(4)?}))).optional()?.ok_or_else(||invalid("Select a subfield in this league."))?;
+    if previous["active"] != true {
+        return Err(invalid(
+            "Choose an active subfield before editing its last available date.",
+        ));
+    }
+    if let Some(end) = end.filter(|e| previous["effective_to"].as_str().is_none_or(|old| *e < old))
+    {
+        facility_limits::check_subfield_end(db, league, subfield, end)?;
+    }
+    let mut after = previous.clone();
+    after["effective_to"] = json!(end);
+    db.execute(
+        "UPDATE local_field_subunits SET effective_to=? WHERE id=? AND field_id=?",
+        params![end, subfield, previous["field_id"].as_str()],
+    )?;
+    Ok((
+        json!({"id":subfield,"revision":revision}),
+        json!({"seasonId":season,"source":"admin","before":previous,"after":after}),
+    ))
+}
+
 pub(super) fn save(
     db: &Connection,
     league: &str,
@@ -270,7 +363,23 @@ pub(super) fn save(
     record: Record,
     revision: i64,
 ) -> Result<(Value, Value)> {
-    persist_record(db, league, season, record, revision, false)
+    if let (_, Some(key)) = table_and_id(&record) {
+        if availability::shared(db, key)? {
+            return Err(Error(
+                "CONFLICT: Review the affected seasons before changing shared availability.".into(),
+            ));
+        }
+    }
+    save_reviewed(db, league, season, record, revision)
+}
+pub(super) fn save_reviewed(
+    db: &Connection,
+    league: &str,
+    season: &str,
+    record: Record,
+    revision: i64,
+) -> Result<(Value, Value)> {
+    persist_record(db, league, season, record, revision, None)
 }
 
 pub(crate) fn validate_portable_facility(value: &Value) -> std::result::Result<(), String> {
@@ -294,11 +403,12 @@ pub(crate) fn restore_portable_facility(
     league: &str,
     season: &str,
     value: Value,
+    existing: bool,
 ) -> std::result::Result<(), String> {
     validate_portable_facility(&value)?;
     let record: Record =
         serde_json::from_value(value).map_err(|_| "ARCHIVE_INVALID: The facility is invalid.")?;
-    persist_record(db, league, season, record, 0, true)
+    persist_record(db, league, season, record, 0, Some(existing))
         .map(|_| ())
         .map_err(|error| error.0)
 }
@@ -309,11 +419,21 @@ fn persist_record(
     season: &str,
     record: Record,
     revision: i64,
-    restoring: bool,
+    restore_existing: Option<bool>,
 ) -> Result<(Value, Value)> {
+    let restoring = restore_existing.is_some();
     let (table, old) = table_and_id(&record);
+    if restore_existing == Some(false)
+        && db.query_row(
+            &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE id=?)"),
+            [old.ok_or_else(|| invalid("Missing facility identity."))?],
+            |r| r.get::<_, bool>(0),
+        )?
+    {
+        return Err(invalid("The imported facility has an occupied identity."));
+    }
     let before = old
-        .filter(|_| !restoring)
+        .filter(|_| restore_existing != Some(false))
         .map(|key| scoped_record(db, table, league, season, key))
         .transpose()?;
     let key = old
@@ -321,7 +441,46 @@ fn persist_record(
         .unwrap_or_else(|| Uuid::new_v4().to_string());
     let mut data = serde_json::to_value(&record)?;
     data["id"] = json!(key);
-    if before.as_ref().is_some_and(|previous| *previous != data) {
+    let metadata: &[(&str, usize)] = match record {
+        Record::Location { .. } => &[("address", 500), ("effective_to", 10)],
+        Record::Field { .. } => &[("max_age", 80), ("effective_to", 10)],
+        Record::PracticeSlot { .. } => &[("label", 160)],
+        _ => &[],
+    };
+    for &(name, limit) in metadata {
+        if data.get(name).is_none() {
+            if let Some(previous) = before.as_ref().and_then(|r| r.get(name)) {
+                data[name] = previous.clone();
+            }
+        }
+        if let Some(value) = data[name].as_str() {
+            if name == "effective_to" {
+                date(value)?;
+            } else {
+                data[name] = json!(label(value, limit)?);
+            }
+        }
+    }
+    // Archive confirmation checks retirement on the whole output transaction, after dated moves.
+    if let Some(previous) = before.as_ref().filter(|_| !restoring) {
+        if let Some(end) = data["effective_to"].as_str().filter(|end| {
+            previous["effective_to"]
+                .as_str()
+                .is_none_or(|old| *end < old)
+        }) {
+            facility_limits::check_retirement(db, league, &key, table == "local_locations", end)?;
+        }
+    }
+    if before.as_ref().is_some_and(|previous| {
+        let mut comparable = previous.clone();
+        if matches!(record, Record::PracticeSlot { .. }) {
+            comparable.as_object_mut().unwrap().remove("label");
+            if let Some(new) = data.get("label") {
+                comparable["label"] = new.clone();
+            }
+        }
+        comparable != data
+    }) {
         let booking = match record {
             Record::GameSlot { .. } => Some("local_games"),
             Record::PracticeSlot { .. } => Some("local_practices"),
@@ -329,11 +488,12 @@ fn persist_record(
         };
         if let Some(booking) = booking {
             let occupied = db.query_row(
-                &format!("SELECT EXISTS(SELECT 1 FROM {booking} WHERE slot_id=? AND season_id=?)"),
-                params![key, season],
+                &format!("SELECT EXISTS(SELECT 1 FROM {booking} WHERE slot_id=?)"),
+                params![key],
                 |r| r.get::<_, bool>(0),
             )?;
-            if occupied {
+            let booked_exception=matches!(record,Record::PracticeSlot{..}) && db.query_row("SELECT EXISTS(SELECT 1 FROM local_practice_exceptions WHERE slot_id=?1 AND withdrawn_at IS NULL UNION ALL SELECT 1 FROM local_practice_lighting WHERE slot_id=?1 AND status IN ('requested','approved'))",[&key],|r|r.get::<_,bool>(0))?;
+            if occupied || booked_exception {
                 return Err(Error("CONFLICT: A saved fixture uses this slot. Move its assignments before changing the availability.".into()));
             }
         }
@@ -366,7 +526,16 @@ fn persist_record(
             priority_rating,
             ..
         } => {
-            scoped_record(db, "local_locations", league, season, location_id)?;
+            let venue = scoped_record(db, "local_locations", league, season, location_id)?;
+            if !restoring
+                && before
+                    .as_ref()
+                    .is_some_and(|prior| prior["location_id"] != *location_id)
+            {
+                if let Some(end) = venue["effective_to"].as_str() {
+                    facility_limits::check_retirement(db, league, &key, false, end)?;
+                }
+            }
             data["name"] = json!(label(name, 160)?);
             for text in [surface_type, size].into_iter().flatten() {
                 label(text, 80)?;
@@ -536,6 +705,9 @@ pub(super) fn remove_blackout(
     key: &str,
     revision: i64,
 ) -> Result<(Value, Value)> {
+    if availability::shared(db, key)? {
+        return Err(Error("CONFLICT: Review sharing and remove this closure from other seasons before deleting it.".into()));
+    }
     let before = scoped_record(db, "local_blackouts", league, season, key)?;
     db.execute(
         "DELETE FROM local_blackouts WHERE league_id=? AND season_id=? AND id=?",

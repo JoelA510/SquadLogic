@@ -7,29 +7,65 @@ use windows_sys::Win32::{
     },
 };
 
-/// Windows alone chooses the path. The renderer supplies neither directories nor path fragments.
-pub(crate) fn choose(owner: HWND, save: bool) -> Result<Option<PathBuf>, String> {
-    let mut buffer = vec![0_u16; 32_768];
-    if save {
-        for (place, ch) in buffer
-            .iter_mut()
-            .zip("SquadLogic league.squadlogic".encode_utf16())
+pub(crate) enum FileSelection {
+    OpenArchive,
+    SaveArchive,
+    OpenPermit,
+    SavePermit(String),
+    SaveReport(String),
+}
+/// The renderer supplies neither directories nor path fragments. Permit export suggests the
+/// previously validated filename recorded in this profile's encrypted database.
+pub(crate) fn choose(owner: HWND, selection: FileSelection) -> Result<Option<PathBuf>, String> {
+    let save = matches!(
+        selection,
+        FileSelection::SaveArchive | FileSelection::SavePermit(_) | FileSelection::SaveReport(_)
+    );
+    let permit = matches!(
+        selection,
+        FileSelection::OpenPermit | FileSelection::SavePermit(_)
+    );
+    let (title, default) = match &selection {
+        FileSelection::OpenArchive => ("Open encrypted league archive", ""),
+        FileSelection::SaveArchive => (
+            "Save encrypted league archive",
+            "SquadLogic league.squadlogic",
+        ),
+        FileSelection::OpenPermit => ("Choose facility permit attachment", ""),
+        FileSelection::SavePermit(name) => ("Save facility permit attachment", name.as_str()),
+        FileSelection::SaveReport(name) => ("Save league report", name.as_str()),
+    };
+    let mut buffer = vec![0u16; 32768];
+    for (cell, ch) in buffer.iter_mut().zip(default.encode_utf16()) {
+        *cell = ch;
+    }
+    let report = matches!(selection, FileSelection::SaveReport(_));
+    let (filter, ext) = if report {
+        match std::path::Path::new(default)
+            .extension()
+            .and_then(|s| s.to_str())
         {
-            *place = ch;
+            Some("csv") => ("CSV report (*.csv)\0*.csv\0\0", "csv"),
+            Some("ics") => ("Calendar (*.ics)\0*.ics\0\0", "ics"),
+            _ => return Err("REPORT_FORMAT: Choose a CSV or calendar export.".into()),
         }
-    }
-    let filter: Vec<_> = "SquadLogic league archive (*.squadlogic)\0*.squadlogic\0\0"
-        .encode_utf16()
-        .collect();
-    let title: Vec<_> = if save {
-        "Save encrypted league archive"
+    } else if permit {
+        (
+            "Facility permit (*.pdf, *.jpg, *.jpeg, *.png)\0*.pdf;*.jpg;*.jpeg;*.png\0\0",
+            std::path::Path::new(default)
+                .extension()
+                .and_then(|v| v.to_str())
+                .unwrap_or(""),
+        )
     } else {
-        "Open encrypted league archive"
-    }
-    .encode_utf16()
-    .chain(Some(0))
-    .collect();
-    let extension: Vec<_> = "squadlogic".encode_utf16().chain(Some(0)).collect();
+        (
+            "SquadLogic league archive (*.squadlogic)\0*.squadlogic\0\0",
+            "squadlogic",
+        )
+    };
+    let filter: Vec<_> = filter.encode_utf16().collect();
+    let title: Vec<_> = title.encode_utf16().chain(Some(0)).collect();
+    let extension: Vec<_> = ext.encode_utf16().chain(Some(0)).collect();
     let mut options = OPENFILENAMEW {
         lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
         hwndOwner: owner,
@@ -70,12 +106,22 @@ pub(crate) fn choose(owner: HWND, save: bool) -> Result<Option<PathBuf>, String>
         .position(|ch| *ch == 0)
         .ok_or("ARCHIVE_DIALOG: Windows returned an invalid archive selection.")?;
     let path = PathBuf::from(OsString::from_wide(&buffer[..end]));
-    if !path.is_absolute()
-        || !path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("squadlogic"))
-    {
-        return Err("ARCHIVE_FORMAT: Choose a file with the .squadlogic extension.".into());
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let allowed = match selection {
+        FileSelection::OpenPermit => matches!(ext.as_str(), "pdf" | "jpg" | "jpeg" | "png"),
+        FileSelection::SavePermit(name) | FileSelection::SaveReport(name) => {
+            std::path::Path::new(&name)
+                .extension()
+                .is_some_and(|expected| expected.eq_ignore_ascii_case(&ext))
+        }
+        _ => ext == "squadlogic",
+    };
+    if !path.is_absolute() || !allowed {
+        return Err(if report{"REPORT_FORMAT: Keep the selected CSV or calendar file extension."}else if permit{"PERMIT_FORMAT: Keep the recorded attachment type when saving and choose a PDF, JPEG or PNG when opening."}else{"ARCHIVE_FORMAT: Choose a file with the .squadlogic extension."}.into());
     }
     Ok(Some(path))
 }

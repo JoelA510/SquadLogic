@@ -3,7 +3,9 @@ import { randomInt } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { expect } from '@playwright/test';
 import writeXlsxFile from 'write-excel-file/node';
+import path from 'node:path';
 import { checkLeagueArchive } from './installed-league-archive.mjs';
+import { checkRosterExport } from './installed-roster-report.mjs';
 
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 const fixture = Array.from({ length: 24 }, (_, i) => {
@@ -172,6 +174,7 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
       })
     ).toBeVisible();
     const second = await createLeague(page, leagueB);
+    await expect(page.getByText(/\b0 registered players · draft$/)).toBeVisible();
     await list.click();
     const first = await createLeague(page, leagueA);
     assert.match(first ?? '', uuid);
@@ -242,6 +245,7 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     await expect(heading).toBeFocused();
     const teams = await readRoster(page);
     await checkSeasonGame(page, true);
+    await checkRosterExport(page, appPid, path.dirname(evidence), leagueA, teams, fixture);
     const pin = randomInt(100000, 1000000).toString();
     await page.getByRole('button', { name: 'Profile settings', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Change profile lock', exact: true });
@@ -252,7 +256,7 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     await dialog.getByLabel('Confirm new PIN', { exact: true }).fill(pin);
     await dialog.getByRole('button', { name: 'Save profile lock', exact: true }).click();
     await expect(page.getByText('Profile lock updated.', { exact: true })).toBeVisible();
-    saved = { first, second, teams, pin, name: leagueA };
+    saved = { first, second, secondSeasonStatus: 'draft', teams, pin, name: leagueA };
   } else {
     const second = page.getByRole('button', { name: leagueB, exact: true });
     await expect(second).toHaveAttribute('data-league-id', saved.second);
@@ -261,7 +265,12 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
       'data-league-id',
       saved.second
     );
-    await expect(page.getByText(/\b0 registered players$/)).toBeVisible();
+    // Evidence from the first pilot predates draft seasons. Its saved control league was active.
+    const controlStatus = saved.secondSeasonStatus ?? 'active';
+    assert.ok(['draft', 'active'].includes(controlStatus));
+    await expect(
+      page.getByText(new RegExp('\\b0 registered players · ' + controlStatus + '$'))
+    ).toBeVisible();
     await list.click();
     const first = page.getByRole('button', { name: leagueA, exact: true });
     await expect(first).toHaveAttribute('data-league-id', saved.first);
@@ -279,6 +288,7 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
       'The exact saved team memberships changed.'
     );
     await checkSeasonGame(page, false);
+    await checkRosterExport(page, appPid, path.dirname(evidence), leagueA, saved.teams, fixture);
   }
   // Close the selected output, so the next process must reopen this league from the picker.
   await list.click();

@@ -34,7 +34,24 @@ fn check(ok: bool) -> Result<()> {
 
 fn teams(value: &Value) -> Result<()> {
     for team in array(value)? {
-        fields(team, &["id", "divisionId", "name", "locked", "playerIds"])?;
+        fields(
+            team,
+            &[
+                "id",
+                "divisionId",
+                "name",
+                "locked",
+                "playerIds",
+                "leadCoachId",
+                "assistantCoachIds",
+            ],
+        )?;
+        check(
+            team.get("leadCoachId").is_none_or(id)
+                && team
+                    .get("assistantCoachIds")
+                    .is_none_or(|v| v.as_array().is_some_and(|ids| ids.iter().all(id))),
+        )?;
         check(
             id(&team["id"])
                 && team.get("divisionId").is_none_or(id)
@@ -51,7 +68,10 @@ pub(super) fn validate_run(snapshot: &Value, diagnostics: Option<&Value>) -> Res
     let Some(detail) = diagnostics else {
         return Ok(());
     };
-    fields(detail, &["unplaced", "playUp", "playerFacts"])?;
+    fields(
+        detail,
+        &["unplaced", "playUp", "playerFacts", "waitlistExceptions"],
+    )?;
     let mut expected = std::collections::BTreeSet::new();
     for team in array(snapshot)? {
         for player in array(&team["playerIds"])? {
@@ -90,6 +110,29 @@ pub(super) fn validate_run(snapshot: &Value, diagnostics: Option<&Value>) -> Res
             )?;
         }
         check(expected == seen)?;
+    }
+    if let Some(exceptions) = detail.get("waitlistExceptions") {
+        for e in array(exceptions)? {
+            fields(
+                e,
+                &[
+                    "division",
+                    "playerId",
+                    "name",
+                    "childId",
+                    "childName",
+                    "coachId",
+                ],
+            )?;
+            check(
+                ["division", "playerId", "childId", "coachId"]
+                    .iter()
+                    .all(|k| id(&e[k]))
+                    && e["playerId"] != e["childId"]
+                    && label(&e["name"])
+                    && label(&e["childName"]),
+            )?;
+        }
     }
     for item in array(&detail["playUp"])? {
         fields(
@@ -153,8 +196,121 @@ pub(super) fn validate_run(snapshot: &Value, diagnostics: Option<&Value>) -> Res
     Ok(())
 }
 
+fn sharing_history(change: &Value) -> Result<()> {
+    fields(
+        change,
+        &[
+            "action",
+            "seasonId",
+            "before",
+            "after",
+            "previousRecord",
+            "record",
+            "affectedSeasons",
+        ],
+    )?;
+    check(change["action"] == "facility.sharing_changed" && id(&change["seasonId"]))?;
+    for item in [&change["before"], &change["after"]] {
+        fields(item, &["mode", "seasons"])?;
+        check(matches!(
+            item["mode"].as_str(),
+            Some("selected" | "organization")
+        ))?;
+        for s in array(&item["seasons"])? {
+            fields(s, &["id", "name", "status"])?;
+            check(
+                id(&s["id"])
+                    && label(&s["name"])
+                    && matches!(s["status"].as_str(), Some("active" | "draft" | "completed")),
+            )?;
+        }
+    }
+    for record in [&change["previousRecord"], &change["record"]] {
+        crate::local_domain::validate_portable_facility(record)?;
+    }
+    for s in array(&change["affectedSeasons"])? {
+        fields(
+            s,
+            &[
+                "id",
+                "name",
+                "status",
+                "wasShared",
+                "willBeShared",
+                "unavailableReason",
+            ],
+        )?;
+        check(
+            id(&s["id"])
+                && label(&s["name"])
+                && matches!(s["status"].as_str(), Some("active" | "draft" | "completed"))
+                && s["wasShared"].is_boolean()
+                && s["willBeShared"].is_boolean()
+                && (s["unavailableReason"].is_null()
+                    || matches!(
+                        s["unavailableReason"].as_str(),
+                        Some(
+                            "reserved-division"
+                                | "missing-season-settings"
+                                | "different-time-zone"
+                                | "outside-season-dates"
+                        )
+                    )),
+        )?;
+    }
+    Ok(())
+}
+
 pub(super) fn validate_change(action: &str, changes: &Value) -> Result<()> {
     match action {
+        "changeLocalAccess" => {
+            // Device membership is historical attribution in a portable file. Applying a
+            // portable copy can never restore a Windows profile's local access.
+            fields(changes, &["profileId", "change", "source"])?;
+            check(
+                changes["profileId"].as_str().is_some_and(valid_id)
+                    && changes["source"] == "admin"
+                    && matches!(changes["change"].as_str(), Some("grant" | "revoke")),
+            )
+        }
+        "restoreLocalVersion" => {
+            fields(
+                changes,
+                &[
+                    "seasonId",
+                    "entityId",
+                    "kind",
+                    "sourceVersion",
+                    "side",
+                    "versions",
+                ],
+            )?;
+            check(
+                id(&changes["seasonId"])
+                    && id(&changes["entityId"])
+                    && id(&changes["sourceVersion"])
+                    && matches!(changes["side"].as_str(), Some("before" | "after"))
+                    && matches!(
+                        changes["kind"].as_str(),
+                        Some("game" | "practice" | "roster" | "playerAssignment")
+                    ),
+            )?;
+            for row in array(&changes["versions"])? {
+                for state in [&row["before"], &row["after"]] {
+                    check(
+                        state.is_null()
+                            || matches!(
+                                state["kind"].as_str(),
+                                Some("team" | "schedule" | "removedFixture")
+                            ),
+                    )?;
+                }
+            }
+            validate_change(
+                "importLeagueArchive",
+                &serde_json::json!({"sourceArchive":changes["sourceVersion"],"sourceRevision":0,"mode":"update","applied":0,"kept":0,"versions":changes["versions"]}),
+            )
+        }
         "importLeagueArchive" => {
             fields(
                 changes,
@@ -183,7 +339,26 @@ pub(super) fn validate_change(action: &str, changes: &Value) -> Result<()> {
                             let content: super::model::Content =
                                 serde_json::from_value(state.clone()).map_err(|_| INVALID)?;
                             match content {
-                                super::model::Content::Player { attributes, .. } => {
+                                super::model::Content::PracticeException { data, .. } => {
+                                    super::dated_practice::validate(&data, false)?
+                                }
+                                super::model::Content::PracticeLighting { data, .. } => {
+                                    super::dated_practice::validate(&data, true)?
+                                }
+                                super::model::Content::PracticePreference { rule, .. } => {
+                                    super::preferences::validate(&rule)?
+                                }
+                                super::model::Content::Coach { data, .. }
+                                | super::model::Content::RemovedCoach { before: data, .. } => {
+                                    data.validate()?
+                                }
+                                super::model::Content::Team {
+                                    staff: Some(staff), ..
+                                } => staff.validate()?,
+                                super::model::Content::Player {
+                                    attributes, rating, ..
+                                } => {
+                                    check(rating.is_none_or(|r| (1..=5).contains(&r)))?;
                                     crate::local_domain::validate_portable_player(&attributes)?
                                 }
                                 super::model::Content::Division {
@@ -204,23 +379,36 @@ pub(super) fn validate_change(action: &str, changes: &Value) -> Result<()> {
                                 super::model::Content::Facility { data, .. } => {
                                     crate::local_domain::validate_portable_facility(&data)?
                                 }
-                                super::model::Content::Schedule { season, data } => {
-                                    check(super::model::valid_id(&season))?;
-                                    data.validate_history(row["lineage"].as_str().ok_or(INVALID)?)?;
-                                }
-                                super::model::Content::RemovedFixture { season, before } => {
-                                    check(
-                                        super::model::valid_id(&season)
-                                            && matches!(before.kind(), "game" | "practice"),
-                                    )?;
-                                    before.validate_history(
-                                        row["lineage"].as_str().ok_or(INVALID)?,
+                                super::model::Content::RemovedFixture {
+                                    schedule_kind,
+                                    before,
+                                    ..
+                                } => crate::local_domain::validate_portable_fixture(
+                                    &schedule_kind,
+                                    &before,
+                                    true,
+                                )?,
+                                super::model::Content::RemovedFacility { ref before, .. } => {
+                                    super::operations::facilities::check(
+                                        before,
+                                        before["id"].as_str().ok_or(INVALID)?,
                                     )?;
                                 }
                                 super::model::Content::RemovedBlackout { before, .. } => {
                                     crate::local_domain::validate_portable_facility(&before)?
                                 }
-                                super::model::Content::History { .. }
+                                super::model::Content::Permit { metadata, file } => {
+                                    metadata.validate()?;
+                                    if let Some(f) = file {
+                                        f.validate()?;
+                                    }
+                                }
+                                super::model::Content::Schedule { data, .. } => {
+                                    data.validate_history()?;
+                                }
+                                super::model::Content::OperationReceipt { .. }
+                                | super::model::Content::Publication { .. }
+                                | super::model::Content::History { .. }
                                 | super::model::Content::RosterRun { .. } => {
                                     return Err(INVALID.into())
                                 }
@@ -228,6 +416,71 @@ pub(super) fn validate_change(action: &str, changes: &Value) -> Result<()> {
                             }
                         }
                     }
+                }
+            }
+            Ok(())
+        }
+        "applyScheduleFile" | "rollbackScheduleFile" => {
+            super::schedule_files::check_history(action, changes)
+        }
+        "createDivision" | "activateSeason" | "saveSeasonCutoff" | "createSeasonFrom" => {
+            super::lifecycle::check_history(action, changes)
+        }
+        "saveReportExport" => {
+            fields(changes, &["seasonId", "entityId"])?;
+            check(id(&changes["seasonId"]) && id(&changes["entityId"]))
+        }
+        "recordPublicationBaseline" => {
+            fields(changes, &["entityId", "seasonId", "after"])?;
+            let value = &changes["after"];
+            fields(value, &["label", "version", "digest", "rowCount"])?;
+            check(
+                id(&changes["entityId"])
+                    && id(&changes["seasonId"])
+                    && label(&value["label"])
+                    && value["version"].as_u64().is_some_and(|v| v > 0)
+                    && value["rowCount"].as_u64().is_some_and(|v| v > 0)
+                    && value["digest"].as_str().is_some_and(|s| {
+                        s.len() == 16
+                            && s.bytes()
+                                .all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
+                    }),
+            )
+        }
+        "applyPeople" => super::people::import_change(changes),
+        "setTeamCoaches" => {
+            fields(
+                changes,
+                &["action", "seasonId", "entityId", "before", "after"],
+            )?;
+            check(
+                changes["action"] == "team.coaches_changed"
+                    && id(&changes["entityId"])
+                    && id(&changes["seasonId"]),
+            )?;
+            for item in [&changes["before"], &changes["after"]] {
+                let staff: super::people::Staff =
+                    serde_json::from_value(item.clone()).map_err(|_| INVALID)?;
+                staff.validate()?;
+            }
+            Ok(())
+        }
+        "saveFacilityPermit" | "setFacilityPermitFile" => {
+            fields(changes, &["entityId", "before", "after"])?;
+            let id = changes["entityId"]
+                .as_str()
+                .filter(|s| valid_id(s))
+                .ok_or(INVALID)?;
+            for key in ["before", "after"] {
+                if key == "before" && changes[key].is_null() {
+                    if action == "setFacilityPermitFile" {
+                        return Err(INVALID.into());
+                    }
+                    continue;
+                }
+                let (meta, _) = super::permits::parse_row(&changes[key])?;
+                if meta.id.as_deref() != Some(id) {
+                    return Err(INVALID.into());
                 }
             }
             Ok(())
@@ -245,11 +498,26 @@ pub(super) fn validate_change(action: &str, changes: &Value) -> Result<()> {
                     "seasonYear",
                     "revision",
                     "ageCutoffMode",
+                    "ageCutoffMonth",
+                    "ageCutoffDay",
+                    "status",
+                    "statusInferred",
                     "timeZone",
                     "startDate",
                     "endDate",
                 ],
             )?;
+            if after.get("status").is_some() {
+                check(
+                    matches!(
+                        after["status"].as_str(),
+                        Some("draft" | "active" | "completed")
+                    ) && after["statusInferred"].is_boolean(),
+                )?;
+                crate::local_domain::validate_portable_cutoff(
+                    &serde_json::json!({"mode":after["ageCutoffMode"],"month":after["ageCutoffMonth"],"day":after["ageCutoffDay"]}),
+                )?;
+            }
             if ["timeZone", "startDate", "endDate"]
                 .iter()
                 .any(|k| !after[k].is_null())
@@ -286,8 +554,92 @@ pub(super) fn validate_change(action: &str, changes: &Value) -> Result<()> {
             }
             Ok(())
         }
+        "setPlayerStatus" => {
+            fields(
+                changes,
+                &["action", "seasonId", "playerId", "before", "after"],
+            )?;
+            check(
+                changes["action"] == "player.status_changed"
+                    && id(&changes["seasonId"])
+                    && id(&changes["playerId"])
+                    && [&changes["before"], &changes["after"]].iter().all(|v| {
+                        matches!(
+                            v.as_str(),
+                            Some("active" | "inactive" | "pending" | "waitlist")
+                        )
+                    }),
+            )
+        }
+        "applyPracticeOverride" => {
+            fields(
+                changes,
+                &["action", "seasonId", "entityId", "before", "after"],
+            )?;
+            check(id(&changes["seasonId"]) && id(&changes["entityId"]))?;
+            let event = changes["action"].as_str().ok_or(INVALID)?;
+            let light = match event {
+                "practice.exception_created" | "practice.exception_withdrawn" => false,
+                "practice.lighting_requested"
+                | "practice.lighting_approved"
+                | "practice.lighting_rejected"
+                | "practice.lighting_withdrawn" => true,
+                _ => return Err(INVALID.into()),
+            };
+            for row in [&changes["before"], &changes["after"]] {
+                if !row.is_null() {
+                    check(row["id"] == changes["entityId"])?;
+                    super::dated_practice::validate(row, light)?;
+                }
+            }
+            check(!changes["after"].is_null())
+        }
+        "undoTerminalOperation" => {
+            fields(changes, &["seasonId", "jobId", "entityId", "results"])?;
+            check(
+                ["seasonId", "jobId", "entityId"]
+                    .iter()
+                    .all(|k| id(&changes[k])),
+            )?;
+            let results: Vec<super::operations::UndoRow> =
+                serde_json::from_value(changes["results"].clone()).map_err(|_| INVALID)?;
+            check(results.len() <= 50000 && results.iter().all(super::operations::UndoRow::valid))
+        }
+        "applyPracticePreferences" => {
+            fields(changes, &["action", "seasonId", "rules"])?;
+            check(changes["action"] == "practice.preferences_changed" && id(&changes["seasonId"]))?;
+            for row in array(&changes["rules"])? {
+                fields(row, &["id", "before", "after"])?;
+                check(id(&row["id"]) && row["id"] == row["after"]["id"])?;
+                super::preferences::validate(&row["after"])?;
+                if !row["before"].is_null() {
+                    check(row["id"] == row["before"]["id"])?;
+                    super::preferences::validate(&row["before"])?;
+                }
+            }
+            Ok(())
+        }
+        "applyAvailabilitySharing" => sharing_history(changes),
         "saveRoster" => {
-            fields(changes, &["before", "after"])?;
+            fields(changes, &["before", "after", "waitlistPromotions"])?;
+            if let Some(promotions) = changes.get("waitlistPromotions") {
+                for p in array(promotions)? {
+                    fields(
+                        p,
+                        &[
+                            "playerId", "childId", "coachId", "teamId", "before", "after",
+                        ],
+                    )?;
+                    check(
+                        ["playerId", "childId", "coachId", "teamId"]
+                            .iter()
+                            .all(|k| id(&p[k]))
+                            && p["playerId"] != p["childId"]
+                            && p["before"] == "waitlist"
+                            && p["after"] == "active",
+                    )?;
+                }
+            }
             teams(&changes["before"])?;
             teams(&changes["after"])
         }
@@ -369,6 +721,34 @@ pub(super) fn validate_change(action: &str, changes: &Value) -> Result<()> {
             }
             Ok(())
         }
+        "setSubfieldEnd" => {
+            fields(changes, &["seasonId", "source", "before", "after"])?;
+            let before = &changes["before"];
+            let after = &changes["after"];
+            for v in [before, after] {
+                fields(v, &["id", "field_id", "label", "active", "effective_to"])?;
+                check(
+                    id(&v["id"])
+                        && id(&v["field_id"])
+                        && v["label"]
+                            .as_str()
+                            .is_some_and(|s| super::model::text_ok(s, 160))
+                        && v["active"].is_boolean()
+                        && (v["effective_to"].is_null()
+                            || v["effective_to"].as_str().is_some_and(|s| {
+                                s.len() == 10
+                                    && chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").is_ok()
+                            })),
+                )?;
+            }
+            check(
+                id(&changes["seasonId"])
+                    && changes["source"] == "admin"
+                    && ["id", "field_id", "label", "active"]
+                        .iter()
+                        .all(|k| before[k] == after[k]),
+            )
+        }
         "saveFacility" | "removeBlackout" => {
             fields(changes, &["seasonId", "source", "before", "after"])?;
             check(
@@ -437,6 +817,18 @@ fn validate_schedule_change(edit: &str, changes: &Value) -> Result<()> {
                 fields(state, &["published"])?;
                 check(state["published"].is_boolean())?;
             }
+            "practiceTiming" => {
+                fields(state, &["practiceMinutes", "practicePairs"])?;
+                let rules = super::model::ScheduleRules {
+                    practices_per_week: 2,
+                    practice_only: false,
+                    practice_minutes: serde_json::from_value(state["practiceMinutes"].clone())
+                        .map_err(|_| INVALID)?,
+                    practice_pairs: serde_json::from_value(state["practicePairs"].clone())
+                        .map_err(|_| INVALID)?,
+                };
+                check(rules.valid_preferences())?;
+            }
             "divisionRules" => {
                 fields(state, &["practicesPerWeek", "practiceOnly"])?;
                 check(
@@ -470,11 +862,18 @@ fn reference_key(key: &str) -> bool {
     matches!(
         key,
         "id" | "playerId"
-            | "seasonId"
-            | "divisionId"
+            | "childId"
             | "buddyId"
             | "buddyDivision"
             | "ruleDivision"
+            | "originSeasonId"
+            | "practiceId"
+            | "causeId"
+            | "coachId"
+            | "division"
+            | "seasonId"
+            | "sourceSeasonId"
+            | "divisionId"
             | "registeredDivision"
             | "playedDivision"
             | "location_id"
@@ -486,8 +885,10 @@ fn reference_key(key: &str) -> bool {
             | "homeTeamId"
             | "awayTeamId"
             | "slotId"
+            | "jobId"
             | "recordId"
             | "runId"
+            | "leadCoachId"
             | "entityId"
     )
 }
@@ -510,7 +911,24 @@ pub(super) fn references(value: &Value, visitor: &mut impl FnMut(&str)) {
                             visitor(id);
                         }
                     }
-                } else if key == "playerIds" {
+                } else if matches!(
+                    key.as_str(),
+                    "playerIds"
+                        | "locationIds"
+                        | "venueIds"
+                        | "rules"
+                        | "fieldIds"
+                        | "assistantCoachIds"
+                        | "childPlayerIds"
+                ) {
+                    if key == "rules"
+                        && item
+                            .as_array()
+                            .is_some_and(|a| a.iter().any(Value::is_object))
+                    {
+                        references(item, visitor);
+                        continue;
+                    }
                     for id in item
                         .as_array()
                         .into_iter()
@@ -545,7 +963,8 @@ pub(super) fn remap(value: &mut Value, map: &impl Fn(&str) -> String) {
                             *child = Value::String(map(s));
                         }
                     }
-                    "playerIds" => {
+                    "playerIds" | "locationIds" | "venueIds" | "rules" | "fieldIds"
+                    | "assistantCoachIds" | "childPlayerIds" => {
                         if let Some(ids) = child.as_array_mut() {
                             for item in ids {
                                 if let Some(s) = item.as_str() {
@@ -563,6 +982,15 @@ pub(super) fn remap(value: &mut Value, map: &impl Fn(&str) -> String) {
 }
 
 pub(super) fn remap_change(action: &str, change: &mut Value, map: &impl Fn(&str) -> String) {
+    if action == "createSeasonFrom" {
+        if let Some(values) = change["after"].as_object_mut() {
+            values.remove("previewToken");
+        }
+    }
+    if action == "restoreLocalVersion" {
+        // Selective restore receipts already store the common record lineages.
+        return;
+    }
     if action == "setActiveSeason" {
         for key in ["before", "after"] {
             if let Some(id) = change[key].as_str() {

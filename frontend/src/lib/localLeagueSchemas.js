@@ -10,6 +10,9 @@ const league = z.object({
   seasonName: label,
   seasonYear: z.number().int(),
   revision: count,
+  timeZone: z.string().min(1).nullish(),
+  startDate: z.iso.date().nullish(),
+  endDate: z.iso.date().nullish(),
   ageCutoffMode: z.enum(['school_year_aug_jul', 'birth_year', 'custom']),
 });
 const record = z.object({ id, name: label });
@@ -98,7 +101,18 @@ const schemas = {
   createLeague: league,
   readLeague: z.object({
     league,
-    divisions: z.array(record.extend({ rosterLimits })),
+    divisions: z.array(
+      record.extend({
+        rosterLimits,
+        min_age: z.number().int().min(1).max(25).nullish(),
+        max_age: z.number().int().min(1).max(25).nullish(),
+        gender_policy: z.enum(['coed', 'boys', 'girls']).nullish(),
+        practices_per_week: z.number().int().min(0).max(7).optional(),
+        practice_only: z.boolean().optional(),
+        birthdate_start: z.iso.date().nullish(),
+        birthdate_end: z.iso.date().nullish(),
+      })
+    ),
     players: z.array(player),
     teams: z.array(team.extend({ divisionId: id })),
     runs: z.array(
@@ -125,7 +139,9 @@ export function parseLocalLeagueResponse(request, value) {
   const result = schemas[operation].safeParse(value);
   if (
     !result.success ||
-    (operation === 'readLeague' && result.data.league.id !== request.leagueId) ||
+    (operation === 'readLeague' &&
+      (result.data.league.id !== request.leagueId ||
+        (request.seasonId && result.data.league.seasonId !== request.seasonId))) ||
     (operation === 'previewRegistrations' &&
       (result.data.revision !== request.expectedRevision ||
         result.data.changes.length !== result.data.updated ||

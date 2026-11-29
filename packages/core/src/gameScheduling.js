@@ -364,7 +364,8 @@ export function scheduleGames({ teams, slots, roundRobinByDivision, freeze, pinn
   }
 
   const teamsById = indexTeams(teams);
-  const { divisionSlots, sharedSlots, slotCapacityMap, slotRecords } = indexSlots(slots);
+  const { divisionSlots, sharedSlots, slotCapacityMap, slotRecords, reserveSlot } =
+    indexSlots(slots);
   const sharedSlotUsage = new Map();
   const sharedFieldUsage = new Map();
   const teamStartPreferences = new Map();
@@ -389,7 +390,7 @@ export function scheduleGames({ teams, slots, roundRobinByDivision, freeze, pinn
       roundRobinByDivision,
       teamsById,
       slotRecords,
-      slotCapacityMap,
+      reserveSlot,
       sharedSlotUsage,
       sharedFieldUsage,
       coachAssignments,
@@ -426,6 +427,7 @@ export function scheduleGames({ teams, slots, roundRobinByDivision, freeze, pinn
           divisionSlots,
           sharedSlots,
           slotCapacityMap,
+          reserveSlot,
           sharedSlotUsage,
           sharedFieldUsage,
           coachAssignments,
@@ -521,6 +523,7 @@ function indexSlots(slots) {
   const divisionSlots = new Map();
   const sharedSlots = new Map();
   const slotRecords = new Map();
+  const groundByField = new Map();
 
   for (const slot of slots) {
     // The parse result is the *only* source of `start`/`end` below. It used to
@@ -549,9 +552,23 @@ function indexSlots(slots) {
       remainingCapacity: slot.capacity,
       fieldId: slot.fieldId ?? null,
       priority: slot.priority ?? 1,
+      groundSection: slot.groundSection,
     };
 
     slotRecords.set(record.id, record);
+    if (slot.groundSection !== undefined) {
+      if (
+        !slot.fieldId ||
+        (slot.groundSection !== null &&
+          (typeof slot.groundSection !== 'string' || !slot.groundSection.trim()))
+      )
+        throw new TypeError(
+          'A game slot with a ground section requires a field and a valid section.'
+        );
+      const ground = groundByField.get(slot.fieldId) ?? [];
+      ground.push(record);
+      groundByField.set(slot.fieldId, ground);
+    }
 
     const key = `${record.division ?? '*'}::${record.weekIndex}`;
     const targetMap = record.division ? divisionSlots : sharedSlots;
@@ -560,6 +577,9 @@ function indexSlots(slots) {
     targetMap.set(key, bucket);
   }
 
+  for (const ground of groundByField.values()) {
+    ground.sort((a, b) => a.start - b.start);
+  }
   for (const slotList of [...divisionSlots.values(), ...sharedSlots.values()]) {
     slotList.sort((a, b) => {
       // Primary Sort: Field Priority (Descending)
@@ -584,7 +604,21 @@ function indexSlots(slots) {
     }
   }
 
-  return { divisionSlots, sharedSlots, slotCapacityMap, slotRecords };
+  function reserveSlot(slot, start = slot.start, end = slot.end) {
+    slotCapacityMap.set(slot.id, slotCapacityMap.get(slot.id) - 1);
+    if (slot.groundSection === undefined) return;
+    for (const other of groundByField.get(slot.fieldId)) {
+      if (other.start >= end) break;
+      if (other.id === slot.id || other.end <= start) continue;
+      if (
+        slot.groundSection === null ||
+        other.groundSection === null ||
+        slot.groundSection === other.groundSection
+      )
+        slotCapacityMap.set(other.id, 0);
+    }
+  }
+  return { divisionSlots, sharedSlots, slotCapacityMap, slotRecords, reserveSlot };
 }
 
 /**
@@ -599,7 +633,7 @@ function holdPinnedGames({
   roundRobinByDivision,
   teamsById,
   slotRecords,
-  slotCapacityMap,
+  reserveSlot,
   sharedSlotUsage,
   sharedFieldUsage,
   coachAssignments,
@@ -628,7 +662,7 @@ function holdPinnedGames({
     // A slot the solver was not given (its field retired, say) has nothing to take capacity from;
     // the game is still carried and still keeps its teams and coaches busy.
     if (slot) {
-      slotCapacityMap.set(slotId, slotCapacityMap.get(slotId) - 1);
+      reserveSlot(slot, start, end);
       if (!slot.division) {
         recordSharedSlotUsage({ sharedSlotUsage, sharedFieldUsage, slot, division });
       }
@@ -795,6 +829,7 @@ function scheduleMatchup({
   divisionSlots,
   sharedSlots,
   slotCapacityMap,
+  reserveSlot,
   sharedSlotUsage,
   sharedFieldUsage,
   coachAssignments,
@@ -885,7 +920,7 @@ function scheduleMatchup({
     return;
   }
 
-  slotCapacityMap.set(selectedSlot.id, slotCapacityMap.get(selectedSlot.id) - 1);
+  reserveSlot(selectedSlot);
   teamWeekAssignments.add(teamWeekKeyHome);
   teamWeekAssignments.add(teamWeekKeyAway);
   for (const [team, teamId] of [

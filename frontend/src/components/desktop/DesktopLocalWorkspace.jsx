@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import { createLocalLeagueClient } from '../../lib/localLeagueClient.js';
+import { createLocalFacilityClient } from '../../lib/localFacilityClient.js';
+import { createLocalScheduleClient } from '../../lib/localScheduleClient.js';
 import Button from '../ui/Button.jsx';
 import DesktopLeaguePicker from './DesktopLeaguePicker.jsx';
 import DesktopLeagueSeason from './DesktopLeagueSeason.jsx';
@@ -7,6 +9,8 @@ import DesktopProfileSettings from './DesktopProfileSettings.jsx';
 
 export default function DesktopLocalWorkspace({ profile, session, lock, changeLock }) {
   const client = useMemo(() => createLocalLeagueClient(session), [session]);
+  const facilityClient = useMemo(() => createLocalFacilityClient(session), [session]);
+  const scheduleClient = useMemo(() => createLocalScheduleClient(session), [session]);
   const [leagueId, setLeagueId] = useState(null);
   const [settings, setSettings] = useState(false);
   const [notice, setNotice] = useState('');
@@ -48,6 +52,8 @@ export default function DesktopLocalWorkspace({ profile, session, lock, changeLo
         <DesktopLeagueSeason
           key={leagueId}
           client={client}
+          facilityClient={facilityClient}
+          scheduleClient={scheduleClient}
           profile={profile}
           leagueId={leagueId}
           onClose={() => setLeagueId(null)}

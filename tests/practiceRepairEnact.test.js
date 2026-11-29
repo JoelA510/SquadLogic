@@ -118,7 +118,9 @@ describe('enact UI :: 4, the fingerprint is read before any row', () => {
     const { log } = await session(enactDbOf(main()));
     expect(log[0]).toBe('rpc:practice_schedule_fingerprint');
     expect(log.slice(1).length).toBeGreaterThanOrEqual(9);
-    expect(log.slice(1).every((entry) => !entry.startsWith('rpc:'))).toBe(true);
+    expect(log.slice(1).filter((entry) => entry.startsWith('rpc:'))).toEqual([
+      'rpc:get_season_availability_exclusions',
+    ]);
   });
 
   it('fails the whole snapshot when the fingerprint is unreadable', async () => {

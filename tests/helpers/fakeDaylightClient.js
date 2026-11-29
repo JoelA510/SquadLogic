@@ -62,6 +62,12 @@ export function fakeDaylightClient(state) {
   return {
     from,
     rpc: (/** @type {string} */ name) => {
+      if (name === 'get_season_availability_exclusions') {
+        return Promise.resolve({
+          data: { gameSlots: [], practiceSlots: [], blackouts: [] },
+          error: null,
+        });
+      }
       state.writes.push(['rpc', name]);
       return Promise.resolve({ data: null, error: null });
     },

@@ -10,8 +10,10 @@ BEGIN
         WHERE oid = to_regprocedure('public.apply_game_import_job(uuid,boolean,jsonb)')) IS DISTINCT FROM '1614dc2c4c29a9daf914a25aa32ed58e' THEN
         RAISE EXCEPTION 'Unexpected body for apply_game_import_job(uuid,boolean,jsonb)';
     END IF;
-    IF (SELECT md5(replace(prosrc, chr(13), '')) FROM pg_proc
-        WHERE oid = to_regprocedure('public.rollback_game_import_job(uuid)')) IS DISTINCT FROM '220ed4c1f6587ff66f5091464a15e0d2' THEN
+    -- The desktop transfer migration adds two run-history guards to the score-preserving rollback.
+    IF coalesce((SELECT md5(replace(prosrc, chr(13), '')) FROM pg_proc
+        WHERE oid = to_regprocedure('public.rollback_game_import_job(uuid)')), '') NOT IN
+        ('220ed4c1f6587ff66f5091464a15e0d2', 'b1ed6c6ae7ad6f878ad7c6163a24ab0d') THEN
         RAISE EXCEPTION 'Unexpected body for rollback_game_import_job(uuid)';
     END IF;
     IF (SELECT md5(replace(prosrc, chr(13), '')) FROM pg_proc

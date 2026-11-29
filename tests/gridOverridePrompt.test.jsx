@@ -17,6 +17,7 @@ import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { seedSchedulingAccess } from './helpers/seasonAccess.js';
 import { seedMockDb } from './helpers/seedMockDb.js';
 
 const ORG = 'org-gop';
@@ -159,8 +160,8 @@ const SEED = [
 ];
 
 function seed(rows = SEED) {
+  seedSchedulingAccess(ORG, SEASON);
   seedMockDb({
-    season_settings: [{ id: SEASON, organization_id: ORG, timezone: 'America/New_York' }],
     scheduler_runs: [
       {
         id: RUN1,

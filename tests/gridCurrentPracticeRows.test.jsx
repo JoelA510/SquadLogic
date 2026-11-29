@@ -40,6 +40,7 @@ import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { seedSchedulingAccess } from './helpers/seasonAccess.js';
 import { seedMockDb } from './helpers/seedMockDb.js';
 
 const ORG = 'org-pgrid';
@@ -320,6 +321,7 @@ afterEach(() => {
 });
 
 async function renderGrid(seed) {
+  seedSchedulingAccess(ORG, SEASON);
   seedMockDb(dbOf(seed));
   render(
     <MemoryRouter>

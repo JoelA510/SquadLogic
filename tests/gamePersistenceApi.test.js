@@ -90,6 +90,29 @@ test('processGamePersistenceRequest persists snapshot after validation and auth'
   assert.deepStrictEqual(rpcCall.args.assignments, SAMPLE_SNAPSHOT.payload.assignmentRows);
 });
 
+test.each([
+  [undefined, '2024-09-15T12:42:30.125Z'],
+  ['2024-09-15T12:42:29.002Z', '2024-09-15T12:42:29.002Z'],
+])(
+  'records the reviewed game time before the save reaches the server (%s)',
+  async (startedAt, expected) => {
+    const completedAt = '2024-09-15T12:42:30.125Z';
+    const now = new Date('2024-09-15T12:42:31Z');
+    const { client, calls } = buildTransactionStub();
+    const result = await processGamePersistenceRequest({
+      supabaseClient: client,
+      requestBody: { snapshot: SAMPLE_SNAPSHOT, runMetadata: { startedAt, completedAt } },
+      user: { role: 'admin' },
+      now,
+    });
+    assert.equal(result.status, 'success');
+    const saved = calls.find((call) => call.rpcName === 'persist_game_schedule').args.run_data;
+    assert.equal(saved.started_at, expected);
+    assert.equal(saved.completed_at, completedAt);
+    assert.equal(saved.updated_at, now.toISOString());
+  }
+);
+
 test('processGamePersistenceRequest accepts legacy gameRows payloads', async () => {
   const { client, calls } = buildTransactionStub();
   const legacyRows = [

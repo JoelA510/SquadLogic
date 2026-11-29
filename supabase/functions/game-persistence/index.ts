@@ -137,32 +137,20 @@ async function persistGameSnapshot(
   const gameRows = snapshot.payload.assignmentRows ?? snapshot.payload.gameRows ?? [];
   const effectiveRunId = runMetadata.runId ?? snapshot.lastRunId ?? snapshot.runId;
 
-  const runData = effectiveRunId
-    ? {
-        id: effectiveRunId,
-        organization_id: runMetadata.organizationId,
-        run_type: 'game',
-        season_settings_id: runMetadata.seasonSettingsId,
-        status: 'completed',
-        parameters: runMetadata.parameters ?? {},
-        metrics: runMetadata.metrics ?? {},
-        results: runMetadata.results ?? {},
-        started_at: runMetadata.startedAt ?? now.toISOString(),
-        completed_at: runMetadata.completedAt ?? now.toISOString(),
-        updated_at: now.toISOString(),
-      }
-    : {
-        organization_id: runMetadata.organizationId,
-        season_settings_id: runMetadata.seasonSettingsId,
-        run_type: 'game',
-        status: 'completed',
-        parameters: runMetadata.parameters ?? {},
-        metrics: runMetadata.metrics ?? {},
-        results: runMetadata.results ?? {},
-        started_at: runMetadata.startedAt ?? now.toISOString(),
-        completed_at: runMetadata.completedAt ?? now.toISOString(),
-        updated_at: now.toISOString(),
-      };
+  const completedAt = runMetadata.completedAt ?? now.toISOString();
+  const runData = {
+    ...(effectiveRunId ? { id: effectiveRunId } : {}),
+    organization_id: runMetadata.organizationId,
+    season_settings_id: runMetadata.seasonSettingsId,
+    run_type: 'game',
+    status: 'completed',
+    parameters: runMetadata.parameters ?? {},
+    metrics: runMetadata.metrics ?? {},
+    results: runMetadata.results ?? {},
+    started_at: runMetadata.startedAt ?? completedAt,
+    completed_at: completedAt,
+    updated_at: now.toISOString(),
+  };
 
   const { data, error } = await supabaseClient.rpc('persist_game_schedule', {
     run_data: runData,

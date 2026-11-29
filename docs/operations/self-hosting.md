@@ -13,8 +13,9 @@ this repository (a fork is fine), Node 24 (`.nvmrc`), and the
 [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started) at the
 version CI pins (`SUPABASE_CLI_VERSION` in `.github/workflows/ci.yml`).
 
-Nothing here needs the repository's CI. `ci-cd.md` describes how the original deployment automates
-steps 3 and 4; doing them by hand is the same commands.
+For a personal deployment, the owner’s fork deploys the database and Edge Functions. The desktop
+client needs the public connection details in [Connect a Windows installation](#connect-a-windows-installation).
+An administrator who uses only local leagues can keep the desktop disconnected.
 
 ## 1. Create the Supabase project
 
@@ -24,35 +25,41 @@ steps 3 and 4; doing them by hand is the same commands.
    The service-role key bypasses Row Level Security: it goes into Edge Function secrets and
    GitHub Actions secrets only, **never into a `VITE_` variable** (a build refuses it there).
 
-## 2. Link the CLI
+## 2. Configure your fork’s deployment
 
-```bash
-supabase login
-supabase link --project-ref <project-ref>
-```
+Select a reviewed SquadLogic release in your own fork. In GitHub’s `production` environment,
+configure `SUPABASE_PROJECT_ID`, `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD` for your new
+project. The repository’s normal deployment runs on a push to `main`. Review its database and Edge
+jobs and use your fork’s own credentials. The desktop receives only public client settings.
+[Production CI jobs](./ci-cd.md#database-migrations-deploy-migrations) ·
+[Supabase deployment environments](https://supabase.com/docs/guides/deployment/managing-environments)
 
-## 3. Apply the migrations
+## 3. Bootstrap an empty project through your fork
 
-```bash
-supabase db push --dry-run   # what would be applied
-supabase db push
-```
+Complete the first deployment before inviting users or opening public sign-up. In your fork,
+copy [the initial bootstrap workflow](./examples/bootstrap-personal-project.yml) into
+`.github/workflows/bootstrap-personal-project.yml`. Review the commit against the selected release.
+From the default branch, run **Bootstrap an empty personal SquadLogic project** and enter your exact
+project ref. The job compares it to the configured destination and checks out the reviewed branch.
 
-Apply the whole directory, in order, as it is: `supabase/migrations/` is the schema, and a migration
-is never edited after it ships. The migrations create the extensions they use (`pg_cron`,
-`btree_gist` and others). Then check `supabase migration list` shows nothing pending.
+The job checks for an empty application catalog, account list, Storage inventory and migration
+ledger. It compares the dry run with every tracked migration in the release, applies them in order,
+checks that none remain pending, and deploys the Edge Functions. Check both final commands in the
+job before proceeding. The migrations create the private `facility-permits` bucket and its
+organization-scoped policies. Remove the one-time workflow from your fork once it succeeds.
+
+An empty-ledger refusal from ordinary deployment is expected on a new project. Raising
+`MAX_PENDING_MIGRATIONS` does not initialize it. If the initial bootstrap reports an existing
+table, unknown schema, user, bucket or ledger entry, choose a genuinely unused project. A partial
+deployment needs its migration history reconciled before any retry. [Migration deployment guard](./ci-cd.md#database-migrations-deploy-migrations)
 
 If the project already holds objects that did not come from these migrations, stop and read
 [`schema-drift-2026-10.md`](./schema-drift-2026-10.md) and
 [`migration-ledger-normalisation.md`](./migration-ledger-normalisation.md) first.
 
-## 4. Deploy the Edge Functions and set their secrets
+## 4. Verify Edge Functions and project settings
 
-```bash
-supabase functions deploy --project-ref <project-ref>
-```
-
-This deploys every function in `supabase/functions/` with the `verify_jwt` setting that
+The bootstrap and subsequent normal deployment deploy every function in `supabase/functions/` with the `verify_jwt` setting that
 `supabase/config.toml` gives it (`auto-scheduler`, `calendar-feed`, `fairness-scoring`,
 `game-persistence`, `import-validation`, `practice-persistence`, `team-persistence`). Supabase
 injects `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` into every function.
@@ -129,6 +136,82 @@ To turn it off again: unset `VITE_DEMO_ENABLED` and redeploy (the entry point di
 disable anonymous sign-ins. The full rollback, including the database, is in
 [`docs/changes/2026-10-22-demo-mode.md`](../changes/2026-10-22-demo-mode.md), "Risks and rollback".
 
+## Connect a Windows installation
+
+The deployment owner supplies three public values through a trusted channel.
+
+| Value | Where to find it |
+| --- | --- |
+| Project API origin | Supabase project settings, for example `https://<project-ref>.supabase.co` |
+| Public key | The same project's publishable key or legacy `anon` key |
+| Authentication website origin | The operator's HTTPS SquadLogic website from steps 5–6 |
+
+In Supabase Authentication, enable the OAuth server and set the authorization path to
+`/desktop/authorize` on this site's origin. Register **SquadLogic Desktop** as a **public** OAuth
+client with the single callback `http://127.0.0.1:47963/desktop/callback`. This callback belongs
+in the OAuth client's own redirect URI list. The system browser handles consent. The desktop
+uses a one-time authorization code with S256 PKCE. Leave dynamic registration off.
+[Configure a Supabase OAuth public client](https://supabase.com/docs/guides/auth/oauth-server/getting-started)
+
+Create `frontend/public/.well-known/squadlogic-desktop.json` in your deployment with the three
+public values below, replacing the examples with your project's API origin and the UUID of that
+OAuth client. Deploy it alongside the consent route and serve it over HTTPS with the
+`application/json` media type.
+
+```json
+{
+  "product": "SquadLogic",
+  "apiOrigin": "https://your-project-ref.supabase.co",
+  "clientId": "00000000-0000-4000-8000-000000000001"
+}
+```
+
+The desktop’s official connection requires the site's public `publicKey` here so users can
+connect with a sign-in. A personal deployment may include the same field. Use the exact
+publishable key or legacy anon key for that API origin. The desktop checks it against a key entered
+by the operator. A service-role or secret key is invalid.
+
+Set `SQUADLOGIC_PROJECT_URL`, `SQUADLOGIC_PROJECT_PUBLIC_KEY` and `SQUADLOGIC_AUTH_ORIGIN` in the
+current shell and run `node scripts/desktop/check-personal-deployment.mjs` from this release.
+The check verifies the address and requests `desktop_sync_capabilities()` at that API origin.
+This release requires exactly desktop protocol 1, cloud snapshot envelope 1 and typed archive
+schema 5, which carries native league, schedule, history and facility-attachment records.
+Other versions stop at setup before sign-in or transfer. The checker also requires
+`organization_snapshot`, `reviewed_apply` and `version_restore`. A 404 calls for checking the release,
+migrations and Data API schema cache. A 401 or 403 calls for checking the public key and the
+function’s public execute permission. The checker also verifies the website's public descriptor
+without sending the project key to that website. Earlier web deployments can function normally while this check
+reports missing desktop support.
+
+On a compatible desktop release, select **Add deployment**, enter those values and complete sign-in
+on the operator’s HTTPS website. Use an account confirmed by this project's auth provider. Its
+organization creation flow gives the creator an admin membership and creates the first season.
+Other users need their own destination membership. Permit private downloads and a test as a second
+member of a different organization give the operator two independent checks of access. Configure
+the exact approved authentication return URL required by your release, the account-confirmation
+flow and `/auth/reset-password`. Configure the site's CAPTCHA keys and outbound mail provider
+before testing invite and recovery links. [Supabase redirect configuration](https://supabase.com/docs/guides/auth/redirect-urls)
+
+## Transfer one league
+
+On releases supporting encrypted league transfer and synchronization, verify the source, destination
+and archive schema in the desktop first. Export from the source using a separate export
+passphrase. Deliver the encrypted file privately and send the passphrase through a separate channel.
+Keep a recovery copy outside the installed application directory. On the destination, create or
+choose its own organization, sign in there and review the import, including its league, seasons,
+records, attachments and changes to existing data. Confirm the intended operation. Give any other
+administrators their destination memberships separately and issue fresh sharing links.
+
+Reopen both leagues after import. Compare the two season rosters, dated schedules, scores, history
+and relationships, and open a synthetic facility permit to verify that its actual bytes transferred.
+Disconnect the destination, make a recognizable change, then reconnect and review the pending
+changes before confirming. Keep the source until the destination administrator has verified it.
+These steps require the compatible transfer and sync release identified by the check above.
+
+The provider's database backup serves whole-project recovery. Stored file bytes need their own
+backup and restore test, because a database backup includes Storage metadata only.
+[Supabase database and Storage backups](https://supabase.com/docs/guides/platform/backups)
+
 ## What it costs
 
 On the free plans: Supabase Free (500 MB database, 50,000 monthly active users, a project paused
@@ -137,5 +220,7 @@ Hobby. [`ci-cd.md`](./ci-cd.md#free-tier-budgets) records the limits that have b
 
 ## Updating
 
-Pull the new release, then repeat steps 3 and 4 (migrations first, then functions) and let Vercel
-redeploy. A release that needs a different order says so in its changelog entry.
+Merge the new reviewed release to your fork’s `main`. Check that **Deploy Database Migrations**
+and **Deploy Edge Functions** both ran successfully with the expected project ref and that your
+website redeployed. Run the desktop connection check again. A release that needs a different order
+says so in its changelog entry.

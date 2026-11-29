@@ -3,6 +3,7 @@ import './App.css';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { DESKTOP_HOSTED_WORKSPACE, DESKTOP_REVISION } from './env.js';
 import DesktopWorkspaceStart from './components/chrome/DesktopWorkspaceStart.jsx';
+import { authorizationRequestId } from './lib/desktopAuthorization.js';
 
 // Auth
 import { AuthProvider, useAuth } from './contexts/AuthContext.jsx';
@@ -22,6 +23,7 @@ import DashboardLayout from './layouts/DashboardLayout.jsx';
 
 // Lazy load pages
 const Login = lazy(() => import('./components/Login.jsx'));
+const DesktopAuthorizePage = lazy(() => import('./pages/DesktopAuthorizePage.jsx'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage.jsx'));
 const ImportPage = lazy(() => import('./pages/ImportPage.jsx'));
 const TeamAnalysisPage = lazy(() => import('./pages/TeamAnalysisPage.jsx'));
@@ -77,6 +79,23 @@ function AppContent() {
 
   if (loading) {
     return <LoadingScreen />;
+  }
+
+  if (/^\/desktop\/authorize\/?$/.test(location.pathname)) {
+    const authorizationId = authorizationRequestId(location.search);
+    return (
+      <Suspense fallback={<LoadingScreen />}>
+        {authorizationId && !session ? (
+          <Login />
+        ) : (
+          <DesktopAuthorizePage
+            key={authorizationId}
+            authorizationId={authorizationId}
+            session={session}
+          />
+        )}
+      </Suspense>
+    );
   }
 
   // /invite/:code is reachable regardless of session or org state. The page

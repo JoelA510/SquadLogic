@@ -32,13 +32,29 @@ function Get-PilotProcess {
     Get-Process -Name squadlogic -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $application }
 }
 
-function Wait-Until([scriptblock]$Condition, [string]$Failure) {
+function Wait-Until([scriptblock]$Condition, [string]$Failure, [scriptblock]$Details) {
     $end = [DateTime]::UtcNow.AddSeconds(45)
     do {
         if (& $Condition) { return }
         Start-Sleep -Milliseconds 300
     } while ([DateTime]::UtcNow -lt $end)
+    if ($Details) { $Failure += ' ' + (& $Details) }
     throw $Failure
+}
+
+function Get-ProfileRootState([string]$Path) {
+    try {
+        $entry = Get-Item -Force -LiteralPath $Path -ErrorAction Stop
+        if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { return 'redirected' }
+        if (!$entry.PSIsContainer) { return 'unexpected file' }
+        if (@(Get-ChildItem -Force -LiteralPath $Path -ErrorAction Stop | Select-Object -First 1).Count) { return 'nonempty' }
+        return 'empty'
+    } catch [System.Management.Automation.ItemNotFoundException] { return 'missing' }
+    catch [System.UnauthorizedAccessException] { return 'unreadable' }
+}
+
+function Get-ProfileRemovalDetails {
+    "Local profile: $(Get-ProfileRootState $profileRoot). Roaming profile: $(Get-ProfileRootState $roamingProfile)."
 }
 
 function Invoke-Setup([string]$Path, [string[]]$Options) {
@@ -193,21 +209,25 @@ function Invoke-InstalledUi([string]$Label, [string]$Phase, [switch]$FromShortcu
     }
 }
 
+function Confirm-PilotRemoval([switch]$DeleteAppData) {
+    Wait-Until {
+        !(Test-Path -LiteralPath $application) -and !(Test-Path -LiteralPath $uninstaller) -and
+            !(Test-Path -LiteralPath $desktopShortcut) -and
+            !(@(Get-Registration).Count) -and !(@($shortcuts | Where-Object { Test-Path -LiteralPath $_ }).Count)
+    } 'Removal left an installed app, registration or shortcut behind.' { Get-ProfileRemovalDetails }
+    if ($DeleteAppData) {
+        Wait-Until { (Get-ProfileRootState $profileRoot) -eq 'missing' -and (Get-ProfileRootState $roamingProfile) -eq 'missing' } 'Explicit removal left an app-owned profile.' { Get-ProfileRemovalDetails }
+    } elseif (!(Test-Path -LiteralPath $profileRoot)) {
+        throw 'Uninstall without explicit data removal deleted the app-owned profile.'
+    }
+}
+
 function Remove-Pilot([switch]$DeleteAppData, [switch]$CheckSimilarOption) {
     $options = @('/S')
     if ($DeleteAppData) { $options += '/DELETEAPPDATA' }
     if ($CheckSimilarOption) { $options += '/DELETEAPPDATA-KEEP' }
     Invoke-Setup $uninstaller $options
-    Wait-Until {
-        !(Test-Path -LiteralPath $application) -and !(Test-Path -LiteralPath $uninstaller) -and
-            !(Test-Path -LiteralPath $desktopShortcut) -and
-            !(@(Get-Registration).Count) -and !(@($shortcuts | Where-Object { Test-Path -LiteralPath $_ }).Count)
-    } 'Removal left an installed app, registration or shortcut behind.'
-    if ($DeleteAppData) {
-        Wait-Until { !(Test-Path -LiteralPath $profileRoot) -and !(Test-Path -LiteralPath $roamingProfile) } 'Explicit removal left an app-owned profile.'
-    } elseif (!(Test-Path -LiteralPath $profileRoot)) {
-        throw 'Uninstall without explicit data removal deleted the app-owned profile.'
-    }
+    Confirm-PilotRemoval -DeleteAppData:$DeleteAppData
 }
 
 if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') { throw 'Use Windows x64.' }
@@ -272,7 +292,10 @@ try {
     Install-Pilot 'candidate'
     Invoke-InstalledUi 'candidate' 'clean'
     Invoke-InstalledUi 'candidate' 'clean' -FromShortcut
-    Remove-Pilot -DeleteAppData
+    & (Join-Path $PSScriptRoot 'test-removal-worker.ps1') -Uninstaller $uninstaller -Scratch $userFiles -LocalProfile $profileRoot -RoamingProfile $roamingProfile -InstallationIsIntact {
+        (Test-Path -LiteralPath $application) -and @(Get-Registration).Count -eq 1
+    }
+    Confirm-PilotRemoval -DeleteAppData
     foreach ($file in $exports.Keys) {
         if ((Get-FileHash -LiteralPath $file).Hash -ne $exports[$file]) { throw 'A user-owned export changed.' }
     }
@@ -292,7 +315,7 @@ try {
     # The preflight required an empty account. Only undo an installation whose payload and
     # uninstaller we both verified in this invocation. Keep changed evidence for inspection.
     try {
-        if ((Test-Path -LiteralPath $application) -and (Test-Path -LiteralPath $uninstaller)) {
+        if (!$_.Exception.Data['SquadLogicUninstallInProgress'] -and (Test-Path -LiteralPath $application) -and (Test-Path -LiteralPath $uninstaller)) {
             $appHash = (Get-FileHash -LiteralPath $application -Algorithm SHA256).Hash
             if ($ownedInstallers[$appHash] -eq (Get-FileHash -LiteralPath $uninstaller -Algorithm SHA256).Hash) {
                 Remove-Pilot -DeleteAppData

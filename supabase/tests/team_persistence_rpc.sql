@@ -12,7 +12,7 @@ BEGIN;
 \set squadlogic_fixture_include 1
 \ir _fixtures.sql
 
-SELECT plan(24);
+SELECT plan(31);
 
 INSERT INTO public.players (id, organization_id, division_id, first_name, last_name)
 VALUES
@@ -487,6 +487,62 @@ SELECT is(
     'a1111111-1111-1111-1111-00000000ea09',
     'RPC can derive organization from season settings'
 );
+
+-- Keep these teams outside the existing fixture's rosters. Their notes prove the second
+-- roster save really updated a row even when it preserved its current name.
+CREATE FUNCTION pg_temp.save_team_names(rows jsonb) RETURNS uuid LANGUAGE sql AS $fn$
+    SELECT public.persist_team_schedule(
+        jsonb_build_object(
+            'id', gen_random_uuid(),
+            'organization_id', 'a1111111-1111-1111-1111-111111111111',
+            'season_settings_id', 'a1111111-1111-1111-1111-111111111aaa',
+            'run_type', 'team', 'status', 'completed'
+        ),
+        (SELECT jsonb_agg(row || jsonb_build_object(
+            'division_id', 'a1111111-1111-1111-1111-11111111abcd'))
+         FROM jsonb_array_elements(rows) AS parsed(row)),
+        '[]'::jsonb
+    );
+$fn$;
+
+SELECT lives_ok($$
+    SELECT pg_temp.save_team_names('[
+        {"id":"aaaaaaaa-0000-4000-8000-0000000000a1","name":"Initial A","preserve_existing_name":true},
+        {"id":"aaaaaaaa-0000-4000-8000-0000000000a2","name":"Initial B"}
+    ]'::jsonb)
+$$, 'both current and legacy roster saves can insert a team');
+SELECT is((SELECT name FROM public.teams WHERE id = 'aaaaaaaa-0000-4000-8000-0000000000a1'),
+          'Initial A', 'a new team takes the proposed name');
+
+DO $$ BEGIN
+    PERFORM public.admin_update_team('aaaaaaaa-0000-4000-8000-0000000000a1', '{"name":"Renamed A"}');
+    PERFORM pg_temp.save_team_names('[
+        {"id":"aaaaaaaa-0000-4000-8000-0000000000a1","name":"Initial A","notes":"reviewed","preserve_existing_name":true},
+        {"id":"aaaaaaaa-0000-4000-8000-0000000000a2","name":"Override B","preserve_existing_name":false}
+    ]'::jsonb);
+END $$;
+SELECT results_eq(
+    $$ SELECT id::text, name, notes FROM public.teams WHERE id IN
+       ('aaaaaaaa-0000-4000-8000-0000000000a1','aaaaaaaa-0000-4000-8000-0000000000a2') ORDER BY id $$,
+    $$ VALUES ('aaaaaaaa-0000-4000-8000-0000000000a1','Renamed A','reviewed'),
+              ('aaaaaaaa-0000-4000-8000-0000000000a2','Override B',NULL::text) $$,
+    'a roster save after a rename keeps that UUID and name and honors a different explicit rename');
+
+DO $$ BEGIN
+    PERFORM public.admin_update_team('aaaaaaaa-0000-4000-8000-0000000000a1', '{"name":"After review"}');
+END $$;
+SELECT is((SELECT name FROM public.teams WHERE id = 'aaaaaaaa-0000-4000-8000-0000000000a1'),
+          'After review', 'a rename after a roster save also wins');
+DO $$ BEGIN
+    PERFORM pg_temp.save_team_names('[{"id":"aaaaaaaa-0000-4000-8000-0000000000a2","name":"Legacy B"}]');
+END $$;
+SELECT is((SELECT name FROM public.teams WHERE id = 'aaaaaaaa-0000-4000-8000-0000000000a2'),
+          'Legacy B', 'an unmarked legacy caller retains its existing behavior');
+SELECT throws_ok($$
+    SELECT pg_temp.save_team_names('[{"id":"aaaaaaaa-0000-4000-8000-0000000000a1","name":"Wrong","preserve_existing_name":"true"}]')
+$$, '22023', 'preserve_existing_name must be a boolean', 'invalid marker types are refused');
+SELECT is((SELECT name FROM public.teams WHERE id = 'aaaaaaaa-0000-4000-8000-0000000000a1'),
+          'After review', 'the refused row did not change its team');
 
 SELECT * FROM finish();
 

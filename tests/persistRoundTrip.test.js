@@ -80,7 +80,7 @@ function simulatePersistTeamSchedule(db, { runData, teams, teamPlayers }) {
     const existing = db.teams.find((team) => team.id === row.id);
     if (existing) {
       existing.division_id = row.division_id;
-      existing.name = row.name;
+      if (row.preserve_existing_name !== true) existing.name = row.name;
       existing.coach_id = row.coach_id ?? null;
       existing.assistant_coach_ids = sanitizedAssistants ?? existing.assistant_coach_ids ?? null;
     } else {

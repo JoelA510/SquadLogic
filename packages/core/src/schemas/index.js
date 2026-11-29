@@ -134,7 +134,9 @@ export const AssignmentSchema = z
 export const PersistencePayloadSchema = z.object({
   snapshot: z.object({
     payload: z.object({
-      teamRows: z.array(z.object({ id: z.string() }).passthrough()),
+      teamRows: z.array(
+        z.object({ id: z.string(), preserve_existing_name: z.boolean().optional() }).passthrough()
+      ),
       teamPlayerRows: z.array(
         z.object({ team_id: z.string(), player_id: z.string() }).passthrough()
       ),

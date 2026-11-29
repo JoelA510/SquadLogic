@@ -22,7 +22,7 @@
       }
     ],
     "security": {
-      "capabilities": [],
+      "capabilities": ["offline-workspace"],
       "csp": {
         "default-src": "'self'",
         "script-src": "'self' https://challenges.cloudflare.com",

@@ -63,6 +63,18 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
 
+      - name: Select Windows Perl for the bundled SQLCipher provider
+        run: |
+          $candidates = @((Get-Command perl.exe -All -ErrorAction SilentlyContinue).Source) + @('C:\Strawberry\perl\bin\perl.exe')
+          $selected = $null
+          foreach ($perl in $candidates | Where-Object { $_ } | Select-Object -Unique) {
+            if (!(Test-Path -LiteralPath $perl -PathType Leaf)) { continue }
+            & $perl -MLocale::Maketext::Simple -e 'exit($^O eq q(MSWin32) ? 0 : 1)'
+            if ($LASTEXITCODE -eq 0) { $selected = $perl; break }
+          }
+          if (!$selected) { throw 'Bundled SQLCipher requires native Windows Perl with Locale::Maketext::Simple.' }
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "OPENSSL_SRC_PERL=$selected"
+
       - name: Install locked dependencies
         run: |
           $manager = (Get-Content package.json -Raw | ConvertFrom-Json).packageManager

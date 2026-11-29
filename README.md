@@ -122,6 +122,10 @@ npm run frontend:build
 
 ### Windows desktop pilot
 
+The offline desktop edition is in development. Its acceptance plan covers local user profiles,
+season-long administration, league file transfers and optional synchronization with an organization.
+[Offline desktop plan](docs/changes/2026-11-28-offline-league-workspaces.md)
+
 Open **SquadLogic** from Start and choose **Open league workspace**. The private x64 installer uses the current Windows account and Microsoft Edge WebView2. League work requires internet access. The native window title identifies the installed shell version and source revision. [Build and test the Windows pilot](docs/changes/2026-11-28-windows-desktop.md#running-the-private-build)
 
 ## 📄 Documentation

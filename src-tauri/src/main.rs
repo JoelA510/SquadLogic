@@ -1,7 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::ptr::null_mut;
-use tauri::{webview::NewWindowResponse, Url, WebviewWindowBuilder};
+mod local_vault;
+use local_vault::{LocalVault, Profile, Unlocked};
+use tauri::{webview::NewWindowResponse, Manager, State, Url, WebviewWindow, WebviewWindowBuilder};
 use windows_sys::{
     core::w,
     Win32::UI::{
@@ -12,6 +14,84 @@ use windows_sys::{
 
 fn app_origin(url: &Url) -> bool {
     url.origin().ascii_serialization() == "https://tauri.localhost"
+}
+
+fn is_offline_build() -> bool {
+    option_env!("SQUADLOGIC_DESKTOP_LOCAL_WORKSPACE") == Some("true")
+}
+
+fn local_workspace_allowed(offline_build: bool, label: &str, url: &Url) -> bool {
+    offline_build
+        && label == "main"
+        && app_origin(url)
+        && url.username().is_empty()
+        && url.password().is_none()
+}
+
+fn require_local_workspace(window: &WebviewWindow) -> Result<(), String> {
+    if window
+        .url()
+        .is_ok_and(|url| local_workspace_allowed(is_offline_build(), window.label(), &url))
+    {
+        Ok(())
+    } else {
+        Err("LOCAL_FORBIDDEN: This operation requires the installed local workspace.".into())
+    }
+}
+
+#[tauri::command]
+fn list_local_profiles(
+    window: WebviewWindow,
+    state: State<'_, LocalVault>,
+) -> Result<Vec<Profile>, String> {
+    require_local_workspace(&window)?;
+    state.list()
+}
+
+#[tauri::command]
+fn create_local_profile(
+    window: WebviewWindow,
+    state: State<'_, LocalVault>,
+    name: String,
+    secret: Option<String>,
+    request_id: Option<String>,
+) -> Result<Unlocked, String> {
+    require_local_workspace(&window)?;
+    state.create(name, secret, request_id)
+}
+
+#[tauri::command]
+fn unlock_local_profile(
+    window: WebviewWindow,
+    state: State<'_, LocalVault>,
+    id: String,
+    secret: Option<String>,
+) -> Result<Unlocked, String> {
+    require_local_workspace(&window)?;
+    state.unlock(id, secret)
+}
+
+#[tauri::command]
+fn lock_local_profile(
+    window: WebviewWindow,
+    state: State<'_, LocalVault>,
+    session: String,
+) -> Result<(), String> {
+    require_local_workspace(&window)?;
+    state.lock(&session)
+}
+
+#[tauri::command]
+fn change_local_profile_lock(
+    window: WebviewWindow,
+    state: State<'_, LocalVault>,
+    session: String,
+    current_secret: Option<String>,
+    new_secret: Option<String>,
+    request_id: Option<String>,
+) -> Result<Profile, String> {
+    require_local_workspace(&window)?;
+    state.change_lock(&session, current_secret, new_secret, request_id)
 }
 
 fn workspace_navigation(url: &Url) -> bool {
@@ -70,9 +150,24 @@ fn open_browser(url: &Url) {
 
 fn main() {
     tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            list_local_profiles,
+            create_local_profile,
+            unlock_local_profile,
+            lock_local_profile,
+            change_local_profile_lock
+        ])
         .setup(|app| {
-            WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
+            app.manage(LocalVault::new(app.path().app_local_data_dir()?));
+            let mut builder = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?;
+            if is_offline_build() {
+                builder = builder.incognito(true);
+            }
+            builder
                 .on_navigation(|url| {
+                    if is_offline_build() {
+                        return app_origin(url);
+                    }
                     // The hosted reader falls back here when its reserved blank popup is denied.
                     if permit_link(url) {
                         open_browser(url);
@@ -96,6 +191,26 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_profile_access_belongs_only_to_the_local_build_and_workspace() {
+        let local = Url::parse("https://tauri.localhost/import").unwrap();
+        assert!(local_workspace_allowed(true, "main", &local));
+        assert!(!local_workspace_allowed(false, "main", &local));
+        assert!(!local_workspace_allowed(true, "connected", &local));
+        for other in [
+            "http://tauri.localhost/",
+            "https://tauri.localhost:8484/",
+            "https://user@tauri.localhost/",
+            "https://squadlogic.secureyour.tech/",
+        ] {
+            assert!(!local_workspace_allowed(
+                true,
+                "main",
+                &Url::parse(other).unwrap()
+            ));
+        }
+    }
 
     #[test]
     fn the_main_window_loads_only_the_bundle_or_the_configured_hosted_workspace() {

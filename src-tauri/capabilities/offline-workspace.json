@@ -1,0 +1,13 @@
+{
+  "identifier": "offline-workspace",
+  "description": "Named profile operations for the bundled local workspace",
+  "windows": ["main"],
+  "local": true,
+  "permissions": [
+    "allow-list-local-profiles",
+    "allow-create-local-profile",
+    "allow-unlock-local-profile",
+    "allow-lock-local-profile",
+    "allow-change-local-profile-lock"
+  ]
+}

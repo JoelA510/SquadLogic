@@ -44,7 +44,7 @@ contacts their registration platform holds (owner, 2026-10-27;
 - **Minors' data, minimised:** players are stored with name, division, team and the import's
   optional play-up flag; birthdates are read at import for teaming and dropped after teaming;
   guardian names and contact details are never stored. Coaches are stored with name and email
-  (the import's key and an administrator's contact; no coach signs in); only administrators see coach contact details. Every read goes through RLS;
+  (the import's key and an administrator's contact; no coach signs in); only administrators see coach contact details. Shared reads go through RLS, and the encrypted desktop store authorizes local reads by profile and league;
   no real personal data in the repository — AGENTS.md section 2; owner, 2026-10-22.
 - **Hosting on free plans:** Supabase Free (500 MB database before read-only, 50,000 monthly
   active users, 1 GB storage) and Vercel Hobby (100 deployments a day) — `docs/operations/ci-cd.md`

@@ -1,0 +1,501 @@
+//! Shared grounds and season-scoped availability. Civil dates are league-local.
+use super::*;
+use serde::Serialize;
+#[cfg(test)]
+#[path = "facilities_tests.rs"]
+mod tests;
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub(super) enum Record {
+    Location {
+        id: Option<String>,
+        name: String,
+        lighting_available: Option<bool>,
+        latitude: Option<f64>,
+        longitude: Option<f64>,
+    },
+    Field {
+        id: Option<String>,
+        location_id: String,
+        name: String,
+        surface_type: Option<String>,
+        size: Option<String>,
+        supports_halves: bool,
+        priority_rating: i32,
+        active: bool,
+    },
+    PracticeSlot {
+        id: Option<String>,
+        field_id: String,
+        division_id: Option<String>,
+        field_subunit_id: Option<String>,
+        day_of_week: String,
+        start_time: String,
+        end_time: String,
+        capacity: u16,
+        valid_from: Option<String>,
+        valid_until: Option<String>,
+    },
+    GameSlot {
+        id: Option<String>,
+        field_id: String,
+        division_id: Option<String>,
+        field_subunit_id: Option<String>,
+        slot_date: String,
+        start_time: String,
+        end_time: String,
+        week_index: Option<u16>,
+        capacity: u16,
+    },
+    #[serde(rename_all = "camelCase")]
+    Blackout {
+        id: Option<String>,
+        scope: String,
+        scope_id: String,
+        blackout_from: String,
+        blackout_until: String,
+        all_day: bool,
+        start_minutes: Option<u16>,
+        end_minutes: Option<u16>,
+        reason: String,
+        note: Option<String>,
+    },
+}
+
+fn date(value: &str) -> Result<()> {
+    let bytes = value.as_bytes();
+    if bytes.len() == 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+    {
+        let year: u32 = value[0..4].parse().unwrap();
+        let month: usize = value[5..7].parse().unwrap();
+        let day: u32 = value[8..10].parse().unwrap();
+        let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+        if (1..=12).contains(&month)
+            && day > 0
+            && day
+                <= [
+                    31,
+                    if leap { 29 } else { 28 },
+                    31,
+                    30,
+                    31,
+                    30,
+                    31,
+                    31,
+                    30,
+                    31,
+                    30,
+                    31,
+                ][month - 1]
+            && year > 0
+        {
+            return Ok(());
+        }
+    }
+    Err(invalid("Choose a real calendar date in YYYY-MM-DD format."))
+}
+
+pub(super) fn date_range(first: Option<&str>, last: Option<&str>) -> Result<()> {
+    for day in [first, last].into_iter().flatten() {
+        date(day)?;
+    }
+    if let (Some(a), Some(b)) = (first, last) {
+        if a > b {
+            return Err(invalid("The end date must be on or after the start date."));
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn minutes(time: &str) -> Result<u16> {
+    let bytes = time.as_bytes();
+    if bytes.len() == 5
+        && bytes[2] == b':'
+        && [0, 1, 3, 4].iter().all(|&i| bytes[i].is_ascii_digit())
+    {
+        let hour: u16 = time[..2].parse().unwrap();
+        let minute: u16 = time[3..].parse().unwrap();
+        if hour < 24 && minute < 60 {
+            return Ok(hour * 60 + minute);
+        }
+    }
+    Err(invalid("Enter local times in 24-hour HH:MM format."))
+}
+
+fn table_and_id(record: &Record) -> (&'static str, Option<&str>) {
+    match record {
+        Record::Location { id, .. } => ("local_locations", id.as_deref()),
+        Record::Field { id, .. } => ("local_fields", id.as_deref()),
+        Record::PracticeSlot { id, .. } => ("local_practice_slots", id.as_deref()),
+        Record::GameSlot { id, .. } => ("local_game_slots", id.as_deref()),
+        Record::Blackout { id, .. } => ("local_blackouts", id.as_deref()),
+    }
+}
+
+fn registry(table: &str) -> bool {
+    matches!(table, "local_fields" | "local_locations")
+}
+
+fn scoped_record(
+    db: &Connection,
+    table: &str,
+    league: &str,
+    season: &str,
+    which: &str,
+) -> Result<Value> {
+    let query = if registry(table) {
+        format!("SELECT data FROM {table} WHERE id=?1 AND league_id=?2 AND ?3 IS NOT NULL")
+    } else {
+        format!("SELECT data FROM {table} WHERE id=?1 AND league_id=?2 AND season_id=?3")
+    };
+    let data: Option<String> = db
+        .query_row(&query, params![id(which)?, league, season], |r| r.get(0))
+        .optional()?;
+    serde_json::from_str(&data.ok_or_else(|| {
+        Error(
+            "NOT_FOUND: This facility record does not belong to the selected league or season."
+                .into(),
+        )
+    })?)
+    .map_err(Into::into)
+}
+
+fn rows(db: &Connection, table: &str, league: &str, season: &str) -> Result<Vec<Value>> {
+    let query = if registry(table) {
+        format!("SELECT data FROM {table} WHERE league_id=?1 AND ?2 IS NOT NULL ORDER BY name,id")
+    } else {
+        format!("SELECT data FROM {table} WHERE league_id=?1 AND season_id=?2 ORDER BY id")
+    };
+    let mut stmt = db.prepare(&query)?;
+    let mut cursor = stmt.query(params![league, season])?;
+    let mut result = Vec::new();
+    while let Some(r) = cursor.next()? {
+        result.push(serde_json::from_str(&r.get::<_, String>(0)?)?);
+    }
+    Ok(result)
+}
+
+pub(super) fn read(db: &Connection, league: &str, season: &str, revision: i64) -> Result<Value> {
+    let mut stmt=db.prepare("SELECT u.id,u.field_id,u.label FROM local_field_subunits u JOIN local_fields f ON f.id=u.field_id WHERE f.league_id=? AND u.active=1 ORDER BY f.name,u.label,u.id")?;
+    let units=stmt.query_map([league],|r|Ok(json!({"id":r.get::<_,String>(0)?,"field_id":r.get::<_,String>(1)?,"label":r.get::<_,String>(2)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let settings = seasons::settings(db, season)?;
+    let mut games = rows(db, "local_game_slots", league, season)?;
+    for game in &mut games {
+        let Record::GameSlot {
+            slot_date,
+            start_time,
+            end_time,
+            ..
+        } = serde_json::from_value(game.clone())?
+        else {
+            return Err(invalid("The saved game availability is unreadable."));
+        };
+        let endpoints = settings
+            .as_ref()
+            .map(|s| s.game_instants(&slot_date, &start_time, &end_time))
+            .transpose()?;
+        let (start, end) = endpoints.unzip();
+        game["start"] = json!(start);
+        game["end"] = json!(end);
+    }
+    Ok(
+        json!({"leagueId":league,"seasonId":season,"revision":revision,"locations":rows(db,"local_locations",league,season)?,"fields":rows(db,"local_fields",league,season)?,"fieldSubunits":units,"practiceSlots":rows(db,"local_practice_slots",league,season)?,"gameSlots":games,"closures":rows(db,"local_blackouts",league,season)?}),
+    )
+}
+
+fn slot(
+    db: &Connection,
+    league: &str,
+    season: &str,
+    field: &str,
+    division: &Option<String>,
+    unit: &Option<String>,
+    start: &str,
+    end: &str,
+    capacity: u16,
+) -> Result<()> {
+    let f = scoped_record(db, "local_fields", league, season, field)?;
+    if f["active"] != true {
+        return Err(invalid(
+            "Choose an active field to add or change availability.",
+        ));
+    }
+    if minutes(start)? >= minutes(end)? || capacity == 0 {
+        return Err(invalid(
+            "The slot needs positive capacity and a later end time.",
+        ));
+    }
+    if let Some(d) = division {
+        if !db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM local_divisions WHERE id=? AND season_id=?)",
+            params![id(d)?, season],
+            |r| r.get::<_, bool>(0),
+        )? {
+            return Err(invalid("Choose a division in the selected season."));
+        }
+    }
+    if let Some(u) = unit {
+        if !db.query_row("SELECT EXISTS(SELECT 1 FROM local_field_subunits WHERE id=? AND field_id=? AND active=1)",params![id(u)?,field],|r|r.get::<_,bool>(0))?{return Err(invalid("Choose an active subfield of this field."))}
+    }
+    Ok(())
+}
+
+fn field_units(db: &Connection, field: &str, halves: bool) -> Result<()> {
+    if !halves && db.query_row("SELECT EXISTS(SELECT 1 FROM local_field_subunits u WHERE u.field_id=? AND u.label!='Full' AND (EXISTS(SELECT 1 FROM local_game_slots s WHERE s.field_subunit_id=u.id) OR EXISTS(SELECT 1 FROM local_practice_slots s WHERE s.field_subunit_id=u.id)))",[field],|r|r.get::<_,bool>(0))?{return Err(Error("CONFLICT: A saved availability slot uses one of the field halves. Move it before removing halves.".into()))}
+    for (name, enabled) in [("Full", true), ("Half A", halves), ("Half B", halves)] {
+        if enabled {
+            db.execute("INSERT INTO local_field_subunits(id,field_id,label,active) VALUES(?,?,?,1) ON CONFLICT(field_id,label) DO UPDATE SET active=1",params![Uuid::new_v4().to_string(),field,name])?;
+        } else {
+            db.execute(
+                "UPDATE local_field_subunits SET active=0 WHERE field_id=? AND label=?",
+                params![field, name],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn save(
+    db: &Connection,
+    league: &str,
+    season: &str,
+    record: Record,
+    revision: i64,
+) -> Result<(Value, Value)> {
+    let (table, old) = table_and_id(&record);
+    let before = old
+        .map(|key| scoped_record(db, table, league, season, key))
+        .transpose()?;
+    let key = old
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| Uuid::new_v4().to_string());
+    let mut data = serde_json::to_value(&record)?;
+    data["id"] = json!(key);
+    if before.as_ref().is_some_and(|previous| *previous != data) {
+        let booking = match record {
+            Record::GameSlot { .. } => Some("local_games"),
+            Record::PracticeSlot { .. } => Some("local_practices"),
+            _ => None,
+        };
+        if let Some(booking) = booking {
+            let occupied = db.query_row(
+                &format!("SELECT EXISTS(SELECT 1 FROM {booking} WHERE slot_id=? AND season_id=?)"),
+                params![key, season],
+                |r| r.get::<_, bool>(0),
+            )?;
+            if occupied {
+                return Err(Error("CONFLICT: A saved fixture uses this slot. Move its assignments before changing the availability.".into()));
+            }
+        }
+    }
+    let persist = |d: &Value| d.to_string();
+    match &record {
+        Record::Location {
+            name,
+            latitude,
+            longitude,
+            ..
+        } => {
+            data["name"] = json!(label(name, 160)?);
+            if latitude.is_some() != longitude.is_some()
+                || latitude.is_some_and(|v| !(-90.0..=90.0).contains(&v))
+                || longitude.is_some_and(|v| !(-180.0..=180.0).contains(&v))
+            {
+                return Err(invalid(
+                    "Supply both venue coordinates in degrees, or leave both empty.",
+                ));
+            }
+            db.execute("INSERT INTO local_locations(id,league_id,name,data) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,data=excluded.data",params![key,league,data["name"].as_str(),persist(&data)])?;
+        }
+        Record::Field {
+            name,
+            location_id,
+            surface_type,
+            size,
+            supports_halves,
+            priority_rating,
+            ..
+        } => {
+            scoped_record(db, "local_locations", league, season, location_id)?;
+            data["name"] = json!(label(name, 160)?);
+            for text in [surface_type, size].into_iter().flatten() {
+                label(text, 80)?;
+            }
+            if *priority_rating < 1 {
+                return Err(invalid("Field priority must be a positive number."));
+            }
+            db.execute("INSERT INTO local_fields(id,league_id,location_id,name,data) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET location_id=excluded.location_id,name=excluded.name,data=excluded.data",params![key,league,location_id,data["name"].as_str(),persist(&data)])?;
+            field_units(db, &key, *supports_halves)?;
+        }
+        Record::PracticeSlot {
+            field_id,
+            division_id,
+            field_subunit_id,
+            day_of_week,
+            start_time,
+            end_time,
+            capacity,
+            valid_from,
+            valid_until,
+            ..
+        } => {
+            if !matches!(
+                day_of_week.as_str(),
+                "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun"
+            ) {
+                return Err(invalid("Choose a valid day of the week."));
+            }
+            date_range(valid_from.as_deref(), valid_until.as_deref())?;
+            slot(
+                db,
+                league,
+                season,
+                field_id,
+                division_id,
+                field_subunit_id,
+                start_time,
+                end_time,
+                *capacity,
+            )?;
+            write_slot(
+                db,
+                table,
+                &key,
+                league,
+                season,
+                field_id,
+                division_id,
+                field_subunit_id,
+                &data,
+            )?;
+        }
+        Record::GameSlot {
+            field_id,
+            division_id,
+            field_subunit_id,
+            slot_date,
+            start_time,
+            end_time,
+            capacity,
+            week_index,
+            ..
+        } => {
+            if *week_index == Some(0) {
+                return Err(invalid("The first week in a schedule is week 1."));
+            }
+            date(slot_date)?;
+            if let Some(settings) = seasons::settings(db, season)? {
+                settings.game_instants(slot_date, start_time, end_time)?;
+            }
+            slot(
+                db,
+                league,
+                season,
+                field_id,
+                division_id,
+                field_subunit_id,
+                start_time,
+                end_time,
+                *capacity,
+            )?;
+            write_slot(
+                db,
+                table,
+                &key,
+                league,
+                season,
+                field_id,
+                division_id,
+                field_subunit_id,
+                &data,
+            )?;
+        }
+        Record::Blackout {
+            scope,
+            scope_id,
+            blackout_from,
+            blackout_until,
+            all_day,
+            start_minutes,
+            end_minutes,
+            reason,
+            note,
+            ..
+        } => {
+            date_range(Some(blackout_from), Some(blackout_until))?;
+            if !matches!(
+                reason.as_str(),
+                "maintenance" | "weather" | "event" | "permit" | "closed" | "other"
+            ) {
+                return Err(invalid("Choose a listed closure reason."));
+            }
+            if !matches!((all_day, start_minutes, end_minutes), (true, None, None))
+                && !matches!((all_day,start_minutes,end_minutes),(false,Some(a),Some(b)) if a<b && *b<=1440)
+            {
+                return Err(invalid(
+                    "Choose all day or a valid start and end for the closure.",
+                ));
+            }
+            if let Some(text) = note {
+                blackout_note::validate(text)?;
+            }
+            let (location, field) = match scope.as_str() {
+                "location" => {
+                    scoped_record(db, "local_locations", league, season, scope_id)?;
+                    (Some(scope_id), None)
+                }
+                "field" => {
+                    scoped_record(db, "local_fields", league, season, scope_id)?;
+                    (None, Some(scope_id))
+                }
+                _ => return Err(invalid("Choose a venue or field to close.")),
+            };
+            db.execute("INSERT INTO local_blackouts(id,league_id,season_id,location_id,field_id,data) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET location_id=excluded.location_id,field_id=excluded.field_id,data=excluded.data",params![key,league,season,location,field,persist(&data)])?;
+        }
+    }
+    Ok((
+        json!({"id":key,"revision":revision}),
+        json!({"seasonId":season,"source":"admin","before":before,"after":data}),
+    ))
+}
+
+fn write_slot(
+    db: &Connection,
+    table: &str,
+    key: &str,
+    league: &str,
+    season: &str,
+    field: &str,
+    division: &Option<String>,
+    unit: &Option<String>,
+    data: &Value,
+) -> Result<()> {
+    db.execute(&format!("INSERT INTO {table}(id,league_id,season_id,field_id,division_id,field_subunit_id,data) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET field_id=excluded.field_id,division_id=excluded.division_id,field_subunit_id=excluded.field_subunit_id,data=excluded.data"),
+        params![key,league,season,field,division,unit,data.to_string()])?;
+    Ok(())
+}
+
+pub(super) fn remove_blackout(
+    db: &Connection,
+    league: &str,
+    season: &str,
+    key: &str,
+    revision: i64,
+) -> Result<(Value, Value)> {
+    let before = scoped_record(db, "local_blackouts", league, season, key)?;
+    db.execute(
+        "DELETE FROM local_blackouts WHERE league_id=? AND season_id=? AND id=?",
+        params![league, season, key],
+    )?;
+    Ok((
+        json!({"id":key,"revision":revision}),
+        json!({"seasonId":season,"source":"admin","before":before,"after":null}),
+    ))
+}

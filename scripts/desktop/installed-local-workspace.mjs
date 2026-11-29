@@ -57,6 +57,63 @@ async function readRoster(page) {
   return result.sort((a, b) => a.id.localeCompare(b.id));
 }
 
+async function checkSeasonGame(page, initial) {
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  if (initial) {
+    await button('Season settings').click();
+    await page.getByLabel('League time zone').fill('America/Los_Angeles');
+    await page.getByLabel('First day of season').fill('2026-09-01');
+    await page.getByLabel('Last day of season').fill('2026-09-30');
+    await button('Save season calendar').click();
+    await expect(page.getByText('Season calendar saved.', { exact: true })).toBeVisible();
+    await button('Fields and availability').click();
+    await button('Add venue').click();
+    await page.getByLabel('Venue name').fill('Pilot Park');
+    await button('Save venue').click();
+    await expect(page.getByText('Venue saved.', { exact: true })).toBeVisible();
+    await button('Add field').click();
+    await page
+      .getByRole('combobox', { name: 'Venue', exact: true })
+      .selectOption({ label: 'Pilot Park' });
+    await page.getByLabel('Field name').fill('East grass');
+    await button('Save field').click();
+    await expect(page.getByText('Field saved.', { exact: true })).toBeVisible();
+    await button('Add game slot').click();
+    await page
+      .getByRole('combobox', { name: 'Field', exact: true })
+      .selectOption({ label: 'East grass' });
+    await page.getByLabel('Game date').fill('2026-09-05');
+    await page.getByLabel('Week index').fill('1');
+    await page.getByLabel('Start time').fill('10:00');
+    await page.getByLabel('End time').fill('11:00');
+    await button('Save game slot').click();
+    await expect(page.getByText('Game slot saved.', { exact: true })).toBeVisible();
+  }
+  await button('Games').click();
+  if (initial) {
+    await button('Generate preview').click();
+    await expect(page.getByRole('heading', { name: 'Generated preview · 1 placed' })).toBeVisible();
+    await button('Save preview').click();
+    await button('Apply saved preview').click();
+    await button('Confirm schedule').click();
+    await expect(page.getByText('Reviewed schedule applied.', { exact: true })).toBeVisible();
+  }
+  const game = page.getByRole('button', {
+    name: /^Open U10 Team 0[12] vs U10 Team 0[12] East grass · 2026-09-05 · 10:00–11:00$/,
+  });
+  await expect(game).toHaveCount(1);
+  if (initial) {
+    await game.click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('U10 Team 01 score', { exact: true }).fill('0');
+    await dialog.getByLabel('U10 Team 02 score', { exact: true }).fill('2');
+    await dialog.getByRole('button', { name: 'Save score', exact: true }).click();
+    await expect(page.getByText('Game score saved.', { exact: true })).toBeVisible();
+  }
+  const homeFirst = (await game.getAttribute('aria-label')).startsWith('Open U10 Team 01');
+  await expect(game.locator('..')).toContainText(homeFirst ? 'Score 0–2' : 'Score 2–0');
+}
+
 export async function checkLocalWorkspace(page, phase, marker, evidence) {
   const profile = 'Local pilot ' + marker;
   const leagueA = 'Amber ' + marker;
@@ -139,6 +196,7 @@ export async function checkLocalWorkspace(page, phase, marker, evidence) {
     await page.getByRole('button', { name: 'Save roster', exact: true }).click();
     await expect(page.getByText('Roster saved for U10.', { exact: true })).toBeVisible();
     const teams = await readRoster(page);
+    await checkSeasonGame(page, true);
     const pin = randomInt(100000, 1000000).toString();
     await page.getByRole('button', { name: 'Profile settings', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Change profile lock', exact: true });
@@ -175,6 +233,7 @@ export async function checkLocalWorkspace(page, phase, marker, evidence) {
       saved.teams,
       'The exact saved team memberships changed.'
     );
+    await checkSeasonGame(page, false);
   }
   // Close the selected output, so the next process must reopen this league from the picker.
   await list.click();

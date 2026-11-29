@@ -2,14 +2,24 @@ import { invokeDesktop } from './desktopNative.js';
 import { parseLocalLeagueResponse } from './localLeagueSchemas.js';
 
 /** One unlocked native session. The native vault determines the acting profile. */
-export function createLocalLeagueClient(session, invoke = invokeDesktop) {
-  const action = async (request) =>
-    parseLocalLeagueResponse(request, await invoke('local_league_action', { session, request }));
+export function createLocalLeagueClient(session, invoke = invokeDesktop, boundSeason = undefined) {
+  const action = async (input) => {
+    const request =
+      boundSeason && !['listLeagues', 'createLeague'].includes(input.type)
+        ? { seasonId: boundSeason, ...input }
+        : input;
+    return parseLocalLeagueResponse(
+      request,
+      await invoke('local_league_action', { session, request })
+    );
+  };
   return {
+    forSeason: (seasonId) => createLocalLeagueClient(session, invoke, seasonId),
     listLeagues: () => action({ type: 'listLeagues' }),
     createLeague: ({ name, seasonName, seasonYear, operationId = crypto.randomUUID() }) =>
       action({ type: 'createLeague', operationId, name, seasonName, seasonYear }),
-    readLeague: (leagueId) => action({ type: 'readLeague', leagueId }),
+    readLeague: (leagueId, seasonId = undefined) =>
+      action({ type: 'readLeague', leagueId, ...(seasonId ? { seasonId } : {}) }),
     saveDivisionRosterLimits: (
       leagueId,
       expectedRevision,

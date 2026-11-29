@@ -1,14 +1,30 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Button from '../ui/Button.jsx';
 import DesktopRegistrationImport from './DesktopRegistrationImport.jsx';
 import DesktopRosterEditor from './DesktopRosterEditor.jsx';
+import DesktopFacilities from './DesktopFacilities.jsx';
+import DesktopSeasonSettings from './DesktopSeasonSettings.jsx';
+import DesktopSchedule from './DesktopSchedule.jsx';
 
-export default function DesktopLeagueSeason({ client, leagueId, profile, onClose }) {
+export default function DesktopLeagueSeason({
+  client,
+  facilityClient,
+  scheduleClient = undefined,
+  leagueId,
+  profile,
+  onClose,
+}) {
   const [snapshot, setSnapshot] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [divisionChoice, setDivisionChoice] = useState(null);
+  const [page, setPage] = useState('Registration and teams');
+  const seasonId = snapshot?.league.seasonId;
+  const seasonClient = useMemo(
+    () => (seasonId ? client.forSeason(seasonId) : client),
+    [client, seasonId]
+  );
   const reload = useCallback((message) => {
     setNotice(message);
     setSnapshot(null);
@@ -52,21 +68,68 @@ export default function DesktopLeagueSeason({ client, leagueId, profile, onClose
             {snapshot.league.seasonName} · {snapshot.league.seasonYear} · {snapshot.players.length}{' '}
             registered players
           </p>
-          <div className="local-grid">
-            <DesktopRegistrationImport
-              client={client}
-              snapshot={snapshot}
-              profile={profile}
+          <nav aria-label="Season administration" className="local-actions">
+            {[
+              'Registration and teams',
+              'Fields and availability',
+              'Practices',
+              'Games',
+              'Season settings',
+            ].map((label) => (
+              <Button
+                key={label}
+                variant={page === label ? 'primary' : 'secondary'}
+                aria-current={page === label ? 'page' : undefined}
+                onClick={() => setPage(label)}
+              >
+                {label}
+              </Button>
+            ))}
+          </nav>
+          {page === 'Registration and teams' && (
+            <div className="local-grid">
+              <DesktopRegistrationImport
+                client={seasonClient}
+                snapshot={snapshot}
+                profile={profile}
+                onSaved={reload}
+              />
+              <DesktopRosterEditor
+                client={seasonClient}
+                snapshot={snapshot}
+                onSaved={reload}
+                divisionChoice={divisionChoice}
+                onChooseDivision={setDivisionChoice}
+              />
+            </div>
+          )}
+          {page === 'Fields and availability' && (
+            <DesktopFacilities
+              client={facilityClient}
+              league={snapshot.league}
+              divisions={snapshot.divisions}
               onSaved={reload}
             />
-            <DesktopRosterEditor
-              client={client}
-              snapshot={snapshot}
+          )}
+          {page === 'Season settings' && (
+            <DesktopSeasonSettings
+              client={facilityClient}
+              scheduleClient={scheduleClient}
+              league={snapshot.league}
+              divisions={snapshot.divisions}
               onSaved={reload}
-              divisionChoice={divisionChoice}
-              onChooseDivision={setDivisionChoice}
             />
-          </div>
+          )}
+          {(page === 'Practices' || page === 'Games') && (
+            <DesktopSchedule
+              key={page}
+              kind={page === 'Games' ? 'games' : 'practices'}
+              snapshot={snapshot}
+              client={scheduleClient}
+              facilityClient={facilityClient}
+              onSaved={reload}
+            />
+          )}
         </>
       )}
     </main>

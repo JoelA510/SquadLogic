@@ -76,6 +76,7 @@ describe('the mock mirrors reviewed fixture and roster history', () => {
         slot_id: first,
         field_id: field,
         week_index: 1,
+        assignment_source: 'auto',
         start: '2026-10-10T17:00:00Z',
         end: '2026-10-10T18:00:00Z',
       })
@@ -84,6 +85,7 @@ describe('the mock mirrors reviewed fixture and roster history', () => {
       Object.assign(db.game_assignments[0], {
         game_slot_id: next,
         slot_id: next,
+        assignment_source: 'manual',
         start: '2026-10-11T17:00:00Z',
         end: '2026-10-11T18:00:00Z',
       })

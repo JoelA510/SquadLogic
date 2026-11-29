@@ -97,7 +97,9 @@ function preview(db, org, source, side) {
       if (!game || !v.before || !v.after)
         blockedReason = 'Select a reschedule of an existing game.';
       else if (
-        !unchangedExcept(v, placement) ||
+        !unchangedExcept(v, [...placement, 'assignment_source']) ||
+        (v.before.assignment_source !== v.after.assignment_source &&
+          !(v.before.assignment_source === 'auto' && v.after.assignment_source === 'manual')) ||
         ['home_team_id', 'away_team_id', 'season_settings_id'].some((k) => game[k] !== desired[k])
       )
         blockedReason = 'This version changes more than the placement or names different teams.';

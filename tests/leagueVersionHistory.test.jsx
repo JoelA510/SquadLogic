@@ -1,5 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
+import GameHistoryDialog from '../frontend/src/components/scheduling/GameHistoryDialog.jsx';
+import { mockSupabase } from '../frontend/src/lib/mockSupabaseClient.js';
+import { MOCK_ORG_ID } from '../frontend/src/lib/mockSeedIds.js';
 import LeagueVersionHistory from '../frontend/src/components/scheduling/LeagueVersionHistory.jsx';
 const record = crypto.randomUUID(),
   org = crypto.randomUUID();
@@ -26,6 +29,77 @@ function show(rpc) {
   );
 }
 describe('league record versions', () => {
+  it('presents a team rename made by the signed-in mock administrator', async () => {
+    sessionStorage.clear();
+    window.__MOCK_DB__ = undefined;
+    await mockSupabase.auth.signInWithPassword({
+      email: 'admin@example.test',
+      password: 'test-password-123',
+    });
+    const sample = {
+      id: record,
+      name: 'Original team',
+      organization_id: MOCK_ORG_ID,
+      division_id: crypto.randomUUID(),
+    };
+    const db = window.__MOCK_DB__;
+    if (!Array.isArray(db.teams))
+      throw new Error('The signed-in mock league must have a team list.');
+    window.__saveMockDB__({ ...db, teams: [...db.teams, sample] });
+    const renamed = await mockSupabase.rpc('admin_update_team', {
+      p_team_id: record,
+      p_patch: { name: 'Renamed team' },
+    });
+    expect(renamed.error).toBeNull();
+    render(
+      <LeagueVersionHistory
+        organizationId={MOCK_ORG_ID}
+        subject="team"
+        recordId={record}
+        label="team history"
+        client={mockSupabase}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'View team history' }));
+    expect(await screen.findByText('name · Original team → Renamed team')).toBeVisible();
+    expect(screen.getAllByText(/Mock Admin · revision/).length).toBeGreaterThan(0);
+  });
+
+  it('Escape leaves the enclosing game history open and returns focus to the restore opener', async () => {
+    const close = vi.fn();
+    const rpc = vi.fn(async (name) => {
+      if (name === 'get_schedule_audit_log') return { data: [], error: null };
+      if (name === 'list_league_record_versions')
+        return {
+          data: {
+            versions: [v('3', { score_home: 0 }, { score_home: 1 })],
+            nextBeforeRevision: null,
+          },
+          error: null,
+        };
+      return { data: null, error: { message: 'Preview unavailable' } };
+    });
+    render(
+      <GameHistoryDialog
+        open
+        organizationId={org}
+        game={{ id: record }}
+        onClose={close}
+        client={{ rpc }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'View fixture and score versions' }));
+    const opener = await screen.findByRole('button', { name: 'Review before revision 3' });
+    opener.focus();
+    fireEvent.click(opener);
+    expect(await screen.findByRole('dialog', { name: 'Review version restore' })).toBeVisible();
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+    expect(close).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog', { name: 'Review version restore' })).toBeNull();
+    expect(opener).toHaveFocus();
+    fireEvent.keyDown(opener, { key: 'Escape' });
+    expect(close).toHaveBeenCalledTimes(1);
+  });
   it('opens directly on the selected practice and reads the names recorded at the change', async () => {
     const rpc = vi.fn().mockResolvedValue({
       data: {

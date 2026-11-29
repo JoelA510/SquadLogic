@@ -1,4 +1,6 @@
 // Mirror the hosted trigger allowlists. Only these values enter fixture and roster history.
+import { z } from 'zod';
+
 const definitions = [
   [
     'game_assignments',
@@ -145,7 +147,13 @@ export function readMockLeagueVersions(db, p) {
       return subject === 'game' ? ['game', 'score'].includes(v.kind) : v.kind === 'practice';
     })
     .reverse();
-  const versions = entries.slice(0, limit).map(({ command: _command, ...row }) => row);
+  const versions = entries.slice(0, limit).map(({ command: _command, ...row }) => {
+    // Seeded mock accounts use role-based keys. Keep their recorded display name for older journals too.
+    if (row.actorId && !z.uuid().safeParse(row.actorId).success) {
+      return { ...row, actorId: null, actorName: row.actorName || row.actorId };
+    }
+    return row;
+  });
   return {
     data: {
       versions,

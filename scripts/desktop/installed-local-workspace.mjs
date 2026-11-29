@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict';
+import { randomInt } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
+import { expect } from '@playwright/test';
+
+const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+const fixture = Array.from({ length: 24 }, (_, i) => {
+  const number = String(i + 1).padStart(3, '0');
+  return { source: 'OFF-' + number, first: 'Player' + number, last: 'Pilot' };
+});
+
+async function createLeague(page, name) {
+  await page.getByRole('button', { name: 'Create league', exact: true }).click();
+  await page.getByLabel('League name', { exact: true }).fill(name);
+  await page.getByLabel('Season name', { exact: true }).fill('Fall 2026');
+  await page.getByLabel('Season year', { exact: true }).fill('2026');
+  await page.getByRole('button', { name: 'Save league', exact: true }).click();
+  const heading = page.getByRole('heading', { name, exact: true });
+  await expect(heading).toBeVisible();
+  return heading.getAttribute('data-league-id');
+}
+
+async function readRoster(page) {
+  const teamButtons = page.getByRole('button').and(page.locator('[data-team-id]'));
+  await expect(teamButtons).toHaveCount(2);
+  const result = [];
+  const seen = new Set();
+  for (const team of await teamButtons.all()) {
+    const id = await team.getAttribute('data-team-id');
+    const name = (await team.innerText()).trim();
+    assert.match(id ?? '', uuid);
+    await team.click();
+    const roster = page.getByRole('region', { name, exact: true });
+    await expect(roster.getByRole('heading', { name, exact: true })).toBeVisible();
+    const members = roster.locator('[data-player-id]');
+    await expect(members).toHaveCount(12);
+    const players = [];
+    for (const member of await members.all()) {
+      const playerId = await member.getAttribute('data-player-id');
+      const text = (await member.innerText()).trim();
+      const player = fixture.find((row) => text.includes(row.first) && text.includes(row.last));
+      assert.ok(player, 'A saved team identified a player outside the imported roster.');
+      assert.match(playerId ?? '', uuid);
+      assert.ok(!seen.has(player.source), 'A player appeared on two saved teams.');
+      seen.add(player.source);
+      players.push({ id: playerId, source: player.source });
+    }
+    result.push({ id, name, players: players.sort((a, b) => a.id.localeCompare(b.id)) });
+  }
+  assert.equal(new Set(result.map((team) => team.id)).size, 2);
+  assert.deepEqual(result.map((team) => team.name).sort(), ['U10 Team 01', 'U10 Team 02']);
+  assert.equal(new Set(result.flatMap((team) => team.players.map((player) => player.id))).size, 24);
+  assert.deepEqual(
+    [...seen].sort(),
+    fixture.map((row) => row.source)
+  );
+  return result.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+export async function checkLocalWorkspace(page, phase, marker, evidence) {
+  const profile = 'Local pilot ' + marker;
+  const leagueA = 'Amber ' + marker;
+  const leagueB = 'Green ' + marker;
+  let observed = null;
+  let saved;
+  await expect(
+    page.getByRole('heading', { name: 'SquadLogic Desktop', exact: true })
+  ).toBeVisible();
+  const create = page.getByRole('button', { name: 'Create local profile', exact: true });
+  await expect(create).toBeVisible();
+  if (phase === 'initial' || phase === 'clean' || phase === 'cold-default') {
+    await expect(
+      page.getByText('Create a profile to manage a league on this PC.', { exact: true })
+    ).toBeVisible();
+    await expect(page.locator('[data-profile-id]')).toHaveCount(0);
+    if (phase !== 'initial') return null;
+    await create.click();
+    await page.getByLabel('Profile name', { exact: true }).fill(profile);
+    await page
+      .getByRole('combobox', { name: 'Profile lock', exact: true })
+      .selectOption({ label: 'None' });
+    await page.getByRole('button', { name: 'Create profile', exact: true }).click();
+  } else {
+    saved = JSON.parse(await readFile(evidence, 'utf8'));
+    const named = page.getByRole('button', { name: profile, exact: true });
+    await expect(named).toBeVisible();
+    await named.click();
+    const secret = page.getByLabel('PIN or password', { exact: true });
+    const unlock = page.getByRole('button', { name: 'Unlock profile', exact: true });
+    if (phase === 'upgraded') {
+      await secret.fill('000000');
+      await unlock.click();
+      await expect(page.getByRole('alert')).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Local leagues', exact: true })).toHaveCount(
+        0
+      );
+    }
+    await secret.fill(saved.pin);
+    await unlock.click();
+  }
+
+  const list = page.getByRole('button', { name: 'Local leagues', exact: true });
+  const listHeading = page.getByRole('heading', { name: 'Local leagues', exact: true });
+  await expect(listHeading).toBeVisible();
+  if (phase === 'initial') {
+    await expect(
+      page.getByText('Create a league and its first season to import registrations.', {
+        exact: true,
+      })
+    ).toBeVisible();
+    const second = await createLeague(page, leagueB);
+    await list.click();
+    const first = await createLeague(page, leagueA);
+    assert.match(first ?? '', uuid);
+    assert.match(second ?? '', uuid);
+    assert.notEqual(first, second);
+    const header = 'Registration ID,First Name,Last Name,Date of Birth,Division,Waitlist';
+    const rows = fixture.map((p) => [p.source, p.first, p.last, '2016-02-01', 'U10', ''].join(','));
+    await page.getByLabel('Registration file', { exact: true }).setInputFiles({
+      name: 'local-pilot.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from([header, ...rows].join('\r\n')),
+    });
+    await page.getByRole('button', { name: 'Import players', exact: true }).click();
+    await expect(
+      page.getByText('Registrations saved. Added 24 and updated 0.', { exact: true })
+    ).toBeVisible();
+    await page
+      .getByRole('combobox', { name: 'Division', exact: true })
+      .selectOption({ label: 'U10' });
+    await page.getByText('Roster limits for U10', { exact: true }).click();
+    await page.getByLabel('Minimum players per team', { exact: true }).fill('10');
+    await page.getByLabel('Target players per team', { exact: true }).fill('12');
+    await page.getByLabel('Maximum players per team', { exact: true }).fill('12');
+    await page.getByRole('button', { name: 'Save roster limits', exact: true }).click();
+    await expect(page.getByText('Roster limits saved for U10.', { exact: true })).toBeVisible();
+    await page.getByLabel('Number of teams', { exact: true }).fill('2');
+    await page.getByRole('button', { name: 'Generate teams', exact: true }).click();
+    await page.getByRole('button', { name: 'Save roster', exact: true }).click();
+    await expect(page.getByText('Roster saved for U10.', { exact: true })).toBeVisible();
+    const teams = await readRoster(page);
+    const pin = randomInt(100000, 1000000).toString();
+    await page.getByRole('button', { name: 'Profile settings', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Change profile lock', exact: true });
+    await dialog
+      .getByRole('combobox', { name: 'New profile lock', exact: true })
+      .selectOption({ label: 'PIN' });
+    await dialog.getByLabel('New PIN (at least 6 digits)', { exact: true }).fill(pin);
+    await dialog.getByLabel('Confirm new PIN', { exact: true }).fill(pin);
+    await dialog.getByRole('button', { name: 'Save profile lock', exact: true }).click();
+    await expect(page.getByText('Profile lock updated.', { exact: true })).toBeVisible();
+    await writeFile(evidence, JSON.stringify({ first, second, teams, pin }), { flag: 'wx' });
+  } else {
+    const second = page.getByRole('button', { name: leagueB, exact: true });
+    await expect(second).toHaveAttribute('data-league-id', saved.second);
+    await second.click();
+    await expect(page.getByRole('heading', { name: leagueB, exact: true })).toHaveAttribute(
+      'data-league-id',
+      saved.second
+    );
+    await expect(page.getByText(/\b0 registered players$/)).toBeVisible();
+    await list.click();
+    const first = page.getByRole('button', { name: leagueA, exact: true });
+    await expect(first).toHaveAttribute('data-league-id', saved.first);
+    await first.click();
+    const reopened = page.getByRole('heading', { name: leagueA, exact: true });
+    await expect(reopened).toHaveAttribute('data-league-id', saved.first);
+    observed = (await reopened.innerText()).slice('Amber '.length);
+    await page.getByText('Roster limits for U10', { exact: true }).click();
+    await expect(page.getByLabel('Minimum players per team', { exact: true })).toHaveValue('10');
+    await expect(page.getByLabel('Target players per team', { exact: true })).toHaveValue('12');
+    await expect(page.getByLabel('Maximum players per team', { exact: true })).toHaveValue('12');
+    assert.deepEqual(
+      await readRoster(page),
+      saved.teams,
+      'The exact saved team memberships changed.'
+    );
+  }
+  // Close the selected output, so the next process must reopen this league from the picker.
+  await list.click();
+  await expect(listHeading).toBeVisible();
+  return observed;
+}

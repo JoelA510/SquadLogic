@@ -55,4 +55,13 @@ $observations[0].marker = $secondMarker
 
 $observations[5].storage.Remove('bundled')
 Assert-Refused (Format-Observation $observations) 'bundled profile'
-Write-Host 'Verified complete observations and six refusal cases.'
+$receipt.configuration = 'offline'
+for ($i = 0; $i -lt $observations.Count; $i++) {
+    $observations[$i].storage = @{ league = if ($i -gt 0 -and $i -lt 5) { $secondMarker } else { $null } }
+}
+& $validator -Lines (Format-Observation $observations) -Expected $challenge -FirstMarker $firstMarker -Receipt $receipt
+$observations[2].storage.league = $firstMarker.ToString()
+Assert-Refused (Format-Observation $observations) 'league profile'
+$observations[2].storage = @{ bundled = $secondMarker }
+Assert-Refused (Format-Observation $observations) 'league profile'
+Write-Host 'Verified the hosted and local observations and eight refusal cases.'

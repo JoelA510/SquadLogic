@@ -2,15 +2,18 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, expect } from '@playwright/test';
+import { checkLocalWorkspace } from './installed-local-workspace.mjs';
 
-const [port, version, revision, phase, marker, configuration] = process.argv.slice(2);
+const [port, version, revision, phase, marker, configuration, localReference] =
+  process.argv.slice(2);
 assert.match(port ?? '', /^\d{1,5}$/);
 assert.ok(Number(port) > 0 && Number(port) < 65536);
 assert.match(version ?? '', /^\d+\.\d+\.\d+$/);
 assert.match(revision ?? '', /^[0-9a-f]{8}$/);
-assert.ok(['initial', 'relaunch', 'upgraded', 'clean'].includes(phase));
+assert.ok(['cold-default', 'initial', 'relaunch', 'upgraded', 'clean'].includes(phase));
 assert.match(marker ?? '', /^[a-f0-9-]{36}$/);
-assert.ok(['ci-smoke', 'hosted'].includes(configuration));
+assert.ok(['ci-smoke', 'hosted', 'offline', 'offline-smoke'].includes(configuration));
+const offline = configuration === 'offline' || configuration === 'offline-smoke';
 
 const endpoint = `http://127.0.0.1:${port}`;
 const webOrigin = 'https://tauri.localhost';
@@ -73,71 +76,77 @@ try {
   await page.bringToFront();
   const buildInfo = page.getByText(`Desktop ${version} (${revision})`, { exact: true });
   await buildInfo.waitFor();
-  if (configuration === 'hosted') {
-    const workspace = page.getByRole('link', { name: 'Open league workspace', exact: true });
-    const hostedOrigin = 'https://squadlogic.secureyour.tech';
-    let requested = false;
-    let requestFailed = false;
-    const isWorkspace = (request) =>
-      request.isNavigationRequest() &&
-      request.frame() === page.mainFrame() &&
-      new URL(request.url()).origin === hostedOrigin;
-    page.on('request', (request) => {
-      if (isWorkspace(request)) requested = true;
-    });
-    page.on('requestfailed', (request) => {
-      if (isWorkspace(request)) requestFailed = true;
-    });
-    await workspace.focus();
-    await expect(workspace).toBeFocused();
-    try {
-      await Promise.all([
-        page.waitForURL((url) => url.origin === hostedOrigin, {
-          waitUntil: 'commit',
-          timeout: 30_000,
-        }),
-        workspace.press('Enter'),
-      ]);
-    } catch (error) {
-      // A public CI log can report the expected origin and control state without a page's
-      // actual URL, query, body or field values.
-      const origin = new URL(page.url()).origin;
-      const onLauncher = origin === webOrigin;
-      const focused =
-        onLauncher && (await workspace.evaluate((link) => link === document.activeElement));
-      throw new Error(
-        `Workspace navigation failed (on launcher: ${onLauncher}, on hosted origin: ${origin === hostedOrigin}, link focused: ${focused}, began request: ${requested}, request failed: ${requestFailed}).`,
-        { cause: error }
-      );
-    }
-  }
-  const heading = page.getByRole('heading', { name: 'Sign in to manage schedules', exact: true });
-  await heading.waitFor();
-  await page.getByLabel('Email', { exact: true }).waitFor();
-  await page.getByLabel('Password', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Sign In', exact: true }).waitFor();
-
-  const forgot = page.getByRole('button', { name: 'Forgot Password?' });
-  await forgot.focus();
-  await page.keyboard.press('Enter');
-  await page.getByRole('heading', { name: 'Reset your password' }).waitFor();
-  await page.getByRole('button', { name: 'Back to Sign In' }).click();
-  await heading.waitFor();
   const storage = {};
-  if (configuration === 'hosted') {
-    // The actual league session lives on the official origin. Use a harmless
-    // marker while signed out so CI can exercise this profile independently.
-    assert.equal(new URL(page.url()).origin, 'https://squadlogic.secureyour.tech');
-    storage.hosted = await checkProfile(page);
-    await page.goBack({ waitUntil: 'domcontentloaded', timeout: 30_000 });
+  if (offline) {
+    assert.ok(localReference, 'Missing local workspace reference file.');
+    storage.league = await checkLocalWorkspace(page, phase, marker, localReference);
     assert.equal(new URL(page.url()).origin, webOrigin);
-    await buildInfo.waitFor();
-  }
+  } else {
+    if (configuration === 'hosted') {
+      const workspace = page.getByRole('link', { name: 'Open league workspace', exact: true });
+      const hostedOrigin = 'https://squadlogic.secureyour.tech';
+      let requested = false;
+      let requestFailed = false;
+      const isWorkspace = (request) =>
+        request.isNavigationRequest() &&
+        request.frame() === page.mainFrame() &&
+        new URL(request.url()).origin === hostedOrigin;
+      page.on('request', (request) => {
+        if (isWorkspace(request)) requested = true;
+      });
+      page.on('requestfailed', (request) => {
+        if (isWorkspace(request)) requestFailed = true;
+      });
+      await workspace.focus();
+      await expect(workspace).toBeFocused();
+      try {
+        await Promise.all([
+          page.waitForURL((url) => url.origin === hostedOrigin, {
+            waitUntil: 'commit',
+            timeout: 30_000,
+          }),
+          workspace.press('Enter'),
+        ]);
+      } catch (error) {
+        // A public CI log can report the expected origin and control state without a page's
+        // actual URL, query, body or field values.
+        const origin = new URL(page.url()).origin;
+        const onLauncher = origin === webOrigin;
+        const focused =
+          onLauncher && (await workspace.evaluate((link) => link === document.activeElement));
+        throw new Error(
+          `Workspace navigation failed (on launcher: ${onLauncher}, on hosted origin: ${origin === hostedOrigin}, link focused: ${focused}, began request: ${requested}, request failed: ${requestFailed}).`,
+          { cause: error }
+        );
+      }
+    }
+    const heading = page.getByRole('heading', { name: 'Sign in to manage schedules', exact: true });
+    await heading.waitFor();
+    await page.getByLabel('Email', { exact: true }).waitFor();
+    await page.getByLabel('Password', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Sign In', exact: true }).waitFor();
 
-  // A synthetic marker exercises origin-scoped storage across actual process exits and
-  // installations. The hosted credentialed acceptance separately checks a real session.
-  storage.bundled = await checkProfile(page);
-  if (process.env.SQUADLOGIC_PROFILE_PROOF) {
+    const forgot = page.getByRole('button', { name: 'Forgot Password?' });
+    await forgot.focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('heading', { name: 'Reset your password' }).waitFor();
+    await page.getByRole('button', { name: 'Back to Sign In' }).click();
+    await heading.waitFor();
+    if (configuration === 'hosted') {
+      // The actual league session lives on the official origin. Use a harmless
+      // marker while signed out so CI can exercise this profile independently.
+      assert.equal(new URL(page.url()).origin, 'https://squadlogic.secureyour.tech');
+      storage.hosted = await checkProfile(page);
+      await page.goBack({ waitUntil: 'domcontentloaded', timeout: 30_000 });
+      assert.equal(new URL(page.url()).origin, webOrigin);
+      await buildInfo.waitFor();
+    }
+
+    // A synthetic marker exercises origin-scoped storage across actual process exits and
+    // installations. The hosted credentialed acceptance separately checks a real session.
+    storage.bundled = await checkProfile(page);
+  }
+  if (process.env.SQUADLOGIC_PROFILE_PROOF && phase !== 'cold-default') {
     const observation = {
       proof: process.env.SQUADLOGIC_PROFILE_PROOF,
       version,
@@ -149,7 +158,7 @@ try {
     console.log('SquadLogic-Profile: ' + JSON.stringify(observation));
   }
   console.log(
-    `Verified installed login, keyboard recovery and build ${version} (${revision}), ${phase}.`
+    `Verified installed ${offline ? 'local workspace' : 'login and keyboard recovery'}, build ${version} (${revision}), ${phase}.`
   );
 } finally {
   // Closing a CDP attachment disconnects the Playwright client. The harness separately closes

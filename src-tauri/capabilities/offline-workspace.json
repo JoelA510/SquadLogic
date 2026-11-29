@@ -8,6 +8,7 @@
     "allow-create-local-profile",
     "allow-unlock-local-profile",
     "allow-lock-local-profile",
-    "allow-change-local-profile-lock"
+    "allow-change-local-profile-lock",
+    "allow-local-league-action"
   ]
 }

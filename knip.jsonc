@@ -35,6 +35,8 @@
   "workspaces": {
     ".": {
       "entry": [
+        // Local Windows packages replace the hosted HTML entry before Vite resolves its imports.
+        "frontend/src/desktopMain.jsx",
         // Edge Functions: Supabase deploys each directory's index.ts.
         "supabase/functions/*/index.ts",
         // Deno mirror tests, run by scripts/deno-mirror-tests.sh.

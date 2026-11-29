@@ -21,6 +21,9 @@ export const IS_PRODUCTION_BUILD = import.meta.env.PROD === true;
 /** The Vite dev server (and Vitest). */
 export const IS_DEV = import.meta.env.DEV === true;
 
+/** The installed, local-first Windows entry uses the native league store. */
+export const DESKTOP_LOCAL_WORKSPACE = import.meta.env.VITE_DESKTOP_LOCAL_WORKSPACE === 'true';
+
 /**
  * The Vite dev server, in any mode, and not Vitest: `IS_DEV` is true in Vitest
  * too, where `MODE` is `test`. For dev-only console warnings that would bury
@@ -51,7 +54,7 @@ const { env, problems } = validateClientEnv(
     VITE_OFFICIAL_SITE_URL: import.meta.env.VITE_OFFICIAL_SITE_URL,
     VITE_TURNSTILE_SITE_KEY: import.meta.env.VITE_TURNSTILE_SITE_KEY,
   },
-  { production: IS_PRODUCTION_BUILD }
+  { production: IS_PRODUCTION_BUILD, localWorkspace: DESKTOP_LOCAL_WORKSPACE }
 );
 
 /**

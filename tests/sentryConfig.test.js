@@ -200,13 +200,14 @@ describe('Sentry environment', () => {
     expect(Object.keys(define).sort()).toEqual([
       'import.meta.env.VITE_APP_VERSION',
       'import.meta.env.VITE_DESKTOP_HOSTED_WORKSPACE',
+      'import.meta.env.VITE_DESKTOP_LOCAL_WORKSPACE',
       'import.meta.env.VITE_DESKTOP_REVISION',
       'import.meta.env.VITE_VERCEL_ENV',
     ]);
     const config = readFileSync(path.join(ROOT, 'vite.config.js'), 'utf8');
     expect(
       config.match(
-        /process\.env\b(?!\.(?:VERCEL_ENV|SQUADLOGIC_DESKTOP_VERSION|SQUADLOGIC_DESKTOP_REVISION|SQUADLOGIC_HOSTED_WORKSPACE)\b)/g
+        /process\.env\b(?!\.(?:VERCEL_ENV|SQUADLOGIC_DESKTOP_VERSION|SQUADLOGIC_DESKTOP_REVISION|SQUADLOGIC_HOSTED_WORKSPACE|SQUADLOGIC_DESKTOP_LOCAL_WORKSPACE)\b)/g
       ) ?? []
     ).toEqual([]);
   });

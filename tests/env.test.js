@@ -526,6 +526,7 @@ describe('env.js is the only reader of import.meta.env, by name', () => {
         name !== 'VITE_APP_VERSION' &&
         name !== 'VITE_DESKTOP_REVISION' &&
         name !== 'VITE_DESKTOP_HOSTED_WORKSPACE' &&
+        name !== 'VITE_DESKTOP_LOCAL_WORKSPACE' &&
         name !== 'VITE_VERCEL_ENV'
     );
     expect(unvalidated).toEqual([]);

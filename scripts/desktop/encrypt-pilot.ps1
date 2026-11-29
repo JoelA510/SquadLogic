@@ -19,8 +19,15 @@ $bundle = (Resolve-Path -LiteralPath $BundleDirectory).Path
 $names = @('predecessor-installer.exe', 'predecessor-squadlogic.exe', 'candidate-installer.exe', 'candidate-squadlogic.exe', 'receipt.json')
 $paths = $names | ForEach-Object { (Get-Item -LiteralPath (Join-Path $bundle $_)).FullName }
 $receipt = Get-Content -LiteralPath $paths[-1] -Raw | ConvertFrom-Json
-if ($receipt.installedSmoke -ne 'passed' -or $receipt.configuration -ne 'hosted') {
-    throw 'Only a tested hosted pilot can be handed off.'
+if ($receipt.installedSmoke -ne 'passed' -or $receipt.configuration -notin @('offline','hosted')) {
+    throw 'Only a tested production pilot can be handed off.'
+}
+if ($receipt.configuration -eq 'offline' -and (
+    $receipt.offlineNetwork.nativeFirewall -ne $true -or
+    $receipt.offlineNetwork.isolatedLeagueRequests -ne 0 -or
+    $receipt.runtimeInstall.observedStandalone -ne $true -or
+    $receipt.runtimeInstall.sha256 -ne $receipt.predecessor.webViewPayload.sha256)) {
+    throw 'The offline installer needs a verified disconnected league run and standalone runtime installation.'
 }
 foreach ($label in @('predecessor', 'candidate')) {
     foreach ($file in @('installer', 'squadlogic')) {

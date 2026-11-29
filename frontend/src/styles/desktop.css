@@ -1,0 +1,122 @@
+.local-shell {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-bg-app);
+  color: var(--color-text-primary);
+}
+
+.local-main,
+.local-footer,
+.local-bar {
+  width: min(76rem, 100%);
+  margin-inline: auto;
+  padding: var(--space-6);
+}
+
+.local-main {
+  flex: 1;
+}
+.local-main h1 {
+  margin-block: var(--space-4) var(--space-6);
+  font-size: var(--text-3xl);
+}
+.local-narrow {
+  max-width: 46rem;
+}
+.local-bar,
+.local-row,
+.local-actions,
+.local-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.local-brand {
+  font-weight: 750;
+  margin-right: auto;
+}
+.local-bar,
+.local-footer {
+  border-block-end: 1px solid var(--color-border-subtle);
+}
+.local-footer {
+  border-block-start: 1px solid var(--color-border-subtle);
+  border-block-end: 0;
+  color: var(--color-text-secondary);
+}
+.local-footer a {
+  color: var(--color-text-accent);
+}
+.local-footer button {
+  margin-inline-start: auto;
+}
+.local-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
+  align-items: start;
+  gap: var(--space-4);
+}
+.local-panel {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+  justify-items: start;
+  padding: var(--space-6);
+}
+.local-panel h2 {
+  font-size: var(--text-xl);
+}
+.local-fields,
+.local-panel label {
+  display: grid;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  width: 100%;
+}
+.local-fields {
+  border: 0;
+  padding: 0;
+  gap: var(--space-4);
+}
+.local-panel :is(input, select) {
+  width: 100%;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-text-primary);
+  background: var(--color-bg-surface);
+}
+.local-panel :focus-visible,
+.local-footer :focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.local-list {
+  display: grid;
+  gap: var(--space-2);
+  padding-inline-start: 0;
+  list-style-type: none;
+}
+.local-list li {
+  overflow-wrap: anywhere;
+}
+.local-shell [role='alert'] {
+  color: var(--danger-text);
+}
+.local-caption {
+  color: var(--color-text-secondary);
+}
+.local-season-caption {
+  margin-block-end: var(--space-6);
+  color: var(--color-text-secondary);
+}
+@media (max-width: 40rem) {
+  .local-main,
+  .local-footer,
+  .local-bar,
+  .local-panel {
+    padding: var(--space-4);
+  }
+}

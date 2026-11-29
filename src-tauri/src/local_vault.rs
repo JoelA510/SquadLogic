@@ -266,6 +266,7 @@ fn open_database(path: &Path, key: &[u8], id: &str, create: bool) -> Result<Conn
     if receipt != (FORMAT, id.to_owned()) {
         return Err(UNAVAILABLE.into());
     }
+    crate::local_domain::migrate(&mut db)?;
     Ok(db)
 }
 
@@ -677,6 +678,39 @@ mod tests {
             .is_err());
         assert!(vault.unlock("../".into(), None).is_err());
         assert!(vault.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_named_league_operation_uses_the_unlocked_profile_on_an_encrypted_database() {
+        use serde_json::json;
+        let fixture = Fixture::new();
+        let vault = fixture.vault();
+        let first = vault
+            .create("Locker one".into(), Some("675432".into()), None)
+            .unwrap();
+        let created = vault.with_connection(&first.session, |db, id| crate::local_domain::dispatch(db, id, json!({
+            "type":"createLeague","operationId":Uuid::new_v4().to_string(),"name":"Local only league","seasonName":"Winter","seasonYear":2026
+        }))).unwrap();
+        let read = json!({"type":"readLeague","leagueId":created["id"]});
+        let second = vault.create("Locker two".into(), None, None).unwrap();
+        assert!(vault
+            .with_connection(&second.session, |db, id| crate::local_domain::dispatch(
+                db,
+                id,
+                read.clone()
+            ))
+            .is_err());
+        drop(vault);
+        let next = fixture.vault();
+        let unlocked = next
+            .unlock(first.profile.id, Some("675432".into()))
+            .unwrap();
+        let restored = next
+            .with_connection(&unlocked.session, |db, id| {
+                crate::local_domain::dispatch(db, id, read)
+            })
+            .unwrap();
+        assert_eq!(restored["league"]["name"], "Local only league");
     }
 
     #[test]

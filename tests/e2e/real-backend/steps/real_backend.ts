@@ -882,6 +882,35 @@ When('I auto-generate the practice schedule and apply it', async ({ page }) => {
   await expect(review.getByRole('alert')).toHaveCount(0);
 });
 
+Then(
+  'changing a saved practice between manual and automatic survives a reload',
+  async ({ page }) => {
+    await page.goto('/schedule/practice');
+    const edit = page.getByRole('button', { name: 'Enter Manual Override' });
+    const grid = page.getByRole('region', { name: 'Practice assignments' });
+    await edit.click();
+    const automatic = grid.getByRole('button', { name: /^Manual choice:/, pressed: false }).first();
+    await expect(automatic).toBeVisible();
+    const label = await automatic.getAttribute('aria-label');
+    if (!label) throw new Error('The saved practice has no manual-choice control name.');
+    const mark = grid.getByRole('button', { name: label, exact: true });
+    await expect(mark).toHaveCount(1);
+    for (const next of [true, false]) {
+      await expect(mark).toHaveAttribute('aria-pressed', String(!next));
+      await mark.click();
+      await expect(mark).toHaveAttribute('aria-pressed', String(next));
+      const review = page.getByRole('region', { name: 'Practice schedule review' });
+      await review.getByRole('button', { name: 'Apply Schedule' }).click();
+      await expect(review.getByRole('heading', { name: 'Practice Schedule Applied' })).toBeVisible({
+        timeout: BACKEND_TIMEOUT,
+      });
+      await page.reload();
+      await edit.click();
+      await expect(mark).toHaveAttribute('aria-pressed', String(next));
+    }
+  }
+);
+
 /** Rows of a CSV, honouring quoted cells, quotes and newlines inside them (formatCsv's escaping). */
 function csvRows(text: string): string[][] {
   const rows: string[][] = [];

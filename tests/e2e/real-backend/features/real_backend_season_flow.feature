@@ -20,7 +20,8 @@ Feature: From a registration export to a published practice schedule, on the rea
     Then reopening a roster whose sync reply was lost acknowledges the saved run once
     And I review and restore both names from team history
     When I auto-generate the practice schedule and apply it
-    Then the master schedule export lists a practice for every synced team
+    Then changing a saved practice between manual and automatic survives a reload
+    And the master schedule export lists a practice for every synced team
     When an upload to Storage is refused for one team's file
     Then none of those files is left in the exports bucket
     When I upload the exports to Storage

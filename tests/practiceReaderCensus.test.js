@@ -131,6 +131,18 @@ const REGISTRY = {
       'PR 5: an existence check before a games-import rollback deletes a team shell it created ' +
       "(20261121010000), as rollback_field_import_job's check is: a shell with a practice row stays",
   },
+  'sql:desktop_practice_report_ids': {
+    class: 'series-only',
+    why: 'translates the original practice series identities embedded in an immutable scheduling report',
+  },
+  'sql:desktop_transfer_fixture_sources': {
+    class: 'writer',
+    why: 'links a transferred practice series to the authenticated scheduling run that created it',
+  },
+  'sql:desktop_transfer_hosted_runs': {
+    class: 'writer',
+    why: 'resolves practice series references before it writes their original scheduling reports',
+  },
   'sql:desktop_transfer_practice_series': {
     class: 'writer',
     why: 'imports reviewed series and their original effective date ranges into the practice calendar',

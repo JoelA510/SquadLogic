@@ -95,6 +95,7 @@ async function persistTeamSnapshot(
   const { teamRows, teamPlayerRows } = snapshot.payload;
   const effectiveRunId = runMetadata.runId ?? snapshot.lastRunId ?? snapshot.runId;
 
+  const completedAt = runMetadata.completedAt ?? now.toISOString();
   const runData = effectiveRunId
     ? {
         id: effectiveRunId,
@@ -106,8 +107,8 @@ async function persistTeamSnapshot(
         parameters: runMetadata.parameters ?? {},
         metrics: runMetadata.metrics ?? {},
         results: runMetadata.results ?? {},
-        started_at: runMetadata.startedAt ?? now.toISOString(),
-        completed_at: runMetadata.completedAt ?? now.toISOString(),
+        started_at: runMetadata.startedAt ?? completedAt,
+        completed_at: completedAt,
         updated_at: now.toISOString(),
       }
     : {

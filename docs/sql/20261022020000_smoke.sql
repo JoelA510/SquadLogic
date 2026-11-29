@@ -40,13 +40,18 @@ LANGUAGE sql STABLE AS $f$
         SELECT 'function ' || p.oid::regprocedure::text AS o
           FROM pg_proc p
          WHERE p.pronamespace = 'public'::regnamespace AND pg_temp.r1_names_dropped(
-             -- The portable receipt discriminator is a wire value. Remove just the two
-             -- typed enum spellings. A table reference anywhere in either body still fails.
-             CASE p.proname
-               WHEN 'desktop_registration_kind' THEN replace(p.prosrc,
+             -- Remove only known wire discriminators. The rest of each function body,
+             -- including any reference to a former table, remains subject to the scan.
+             CASE
+               WHEN p.proname = 'desktop_registration_kind' THEN replace(p.prosrc,
                  $$p#>>'{receipt,operationKind}' IN ('registrations','coaches')$$, '')
-               WHEN 'desktop_registration_valid_batch' THEN replace(p.prosrc,
-                 '"operationKind":{"enum":["coaches","registrations"]}', '')
+               WHEN p.proname IN ('desktop_registration_valid_batch','desktop_before_web_job_registration_valid_batch') THEN
+                 replace(replace(p.prosrc, '"operationKind":{"enum":["coaches","registrations"]}', ''),
+                   $$entry#>>'{receipt,operationKind}' IS DISTINCT FROM 'registrations'$$, '')
+               WHEN p.proname = 'desktop_hosted_registration_receipt' THEN replace(p.prosrc,
+                 $$jsonb_build_object('operationKind','registrations','source','hosted'$$, '')
+               WHEN p.proname = 'desktop_transfer_hosted_runs' THEN replace(p.prosrc,
+                 $$x.value#>>'{receipt,operationKind}'='registrations'$$, '')
                ELSE p.prosrc END)
         UNION ALL
         SELECT 'view ' || c.relname

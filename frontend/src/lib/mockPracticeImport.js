@@ -133,6 +133,7 @@ export const PRACTICE_IMPORT_REFERENCES = Object.freeze({
   ],
   scheduler_runs: [
     ['desktop_game_transfer_runs', 'run_id'],
+    ['desktop_hosted_run_origins', 'run_id'],
     ['desktop_imported_roster_runs', 'run_id'],
     ['evaluation_runs', 'scheduler_run_id'],
     ['game_assignments', 'run_id'],

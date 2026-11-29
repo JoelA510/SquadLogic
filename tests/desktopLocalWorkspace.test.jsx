@@ -66,6 +66,45 @@ describe('local league workspace', () => {
     expect(screen.getByRole('button', { name: 'Valley League' })).toBeVisible();
   });
 
+  it('requires an explicit unlock and keeps the exact team selected through a rename retry', async () => {
+    const locked = { ...brook, locked: true };
+    const named = { ...brook, name: 'Waterfall' };
+    const client = {
+      readLeague: vi
+        .fn()
+        .mockResolvedValueOnce({ ...snapshot, teams: [lake, locked] })
+        .mockResolvedValueOnce({ ...snapshot, league: { ...league, revision: 5 } })
+        .mockResolvedValue({
+          ...snapshot,
+          league: { ...league, revision: 6 },
+          teams: [lake, named],
+        }),
+      setTeamRosterLocked: vi.fn().mockResolvedValue({ id: brook.id, revision: 5 }),
+      renameTeam: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('Rename unconfirmed.'))
+        .mockResolvedValue({ id: brook.id, revision: 6 }),
+    };
+    season(client);
+    fireEvent.click(await screen.findByRole('button', { name: 'Brook' }));
+    expect(screen.getByRole('button', { name: 'Rename team' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock roster' }));
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    expect(client.setTeamRosterLocked).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm unlock' }));
+    await screen.findByText('Brook unlocked.');
+    expect(await screen.findByRole('heading', { name: 'Brook' })).toHaveFocus();
+    fireEvent.click(await screen.findByRole('button', { name: 'Rename team' }));
+    expect(screen.getByLabelText('New team name')).toHaveFocus();
+    fireEvent.change(screen.getByLabelText('New team name'), { target: { value: 'Waterfall' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save team name' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Rename unconfirmed');
+    fireEvent.click(screen.getByRole('button', { name: 'Save team name' }));
+    const reopened = await screen.findByRole('region', { name: 'Waterfall' });
+    expect(within(reopened).getByText('Sky Two')).toHaveAttribute('data-player-id', '2');
+    expect(client.renameTeam.mock.calls[0]).toEqual(client.renameTeam.mock.calls[1]);
+    expect(client.renameTeam.mock.calls[0][3]).toEqual({ teamId: brook.id, name: 'Waterfall' });
+  });
   it('edits the selected division and keeps it selected after its saved limits reload', async () => {
     const limits = { minRosterSize: 10, targetTeamSize: 12, maxRosterSize: 14 };
     const other = { id: 'u12', name: 'U12', rosterLimits: limits };

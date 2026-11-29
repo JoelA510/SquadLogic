@@ -865,6 +865,60 @@ Then('the unscheduled week-one pairing names both teams after a reload', async (
   await expectWeekOneShortage(page);
 });
 
+Then(
+  'the practice persistence endpoint stores the supplied completion as both run timestamps',
+  async ({ request }) => {
+    const url = stackUrl();
+    const apikey = process.env.E2E_REAL_BACKEND_ANON_KEY;
+    if (!apikey) throw new Error('The test stack needs a public API key');
+    const login = await request.post(url + '/auth/v1/token?grant_type=password', {
+      headers: { apikey },
+      data: { email: 'e2e-permits-admin@example.test', password: SEEDED_ADMIN.password },
+    });
+    expect(login.status()).toBe(200);
+    const session = await login.json();
+    const headers = { apikey, Authorization: 'Bearer ' + session.access_token };
+    const runId = crypto.randomUUID();
+    const completedAt = '2026-04-11T10:29:00.000Z';
+    const day = (offset: number) =>
+      new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+    const saved = await request.post(url + '/functions/v1/practice-persistence', {
+      headers,
+      timeout: BACKEND_TIMEOUT,
+      data: {
+        snapshot: {
+          lastRunId: runId,
+          payload: {
+            assignmentRows: [
+              {
+                team_id: 'e2e0d100-0000-4000-8000-000000000002',
+                practice_slot_id: 'e2e0d300-0000-4000-8000-000000000002',
+                effective_date_range: '[' + day(0) + ',' + day(8) + ')',
+              },
+            ],
+          },
+        },
+        runMetadata: {
+          seasonSettingsId: 'e2e0c000-0000-4000-8000-000000000002',
+          completedAt,
+          createdBy: session.user.id,
+        },
+      },
+    });
+    expect(saved.status()).toBe(200);
+    expect((await saved.json()).runId).toBe(runId);
+    const persisted = await request.get(
+      url + '/rest/v1/scheduler_runs?id=eq.' + runId + '&select=started_at,completed_at',
+      { headers }
+    );
+    expect(persisted.status()).toBe(200);
+    const rows = await persisted.json();
+    expect(rows).toHaveLength(1);
+    expect(new Date(rows[0].started_at).toISOString()).toBe(completedAt);
+    expect(new Date(rows[0].completed_at).toISOString()).toBe(completedAt);
+  }
+);
+
 When('I auto-generate the practice schedule and apply it', async ({ page }) => {
   await page.goto('/schedule/practice');
   const run = page.getByRole('button', { name: 'Run auto-scheduler optimization' });
@@ -875,25 +929,7 @@ When('I auto-generate the practice schedule and apply it', async ({ page }) => {
   await expect(review.getByText(/\d+ assignments are staged for persistence\./)).toBeVisible({
     timeout: BACKEND_TIMEOUT,
   });
-  const [saved] = await Promise.all([
-    page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname.endsWith('/functions/v1/practice-persistence') &&
-        response.request().method() === 'POST'
-    ),
-    review.getByRole('button', { name: 'Apply Schedule' }).click(),
-  ]);
-  const { runId } = await saved.json();
-  expect(typeof runId).toBe('string');
-  const { apikey, authorization } = await saved.request().allHeaders();
-  const read = await fetch(
-    `${stackUrl()}/rest/v1/scheduler_runs?id=eq.${encodeURIComponent(runId)}&select=started_at,completed_at`,
-    { headers: { apikey, authorization } }
-  );
-  expect(read.status).toBe(200);
-  const runs = await read.json();
-  expect(runs).toHaveLength(1);
-  expect(Date.parse(runs[0].started_at)).toBeLessThanOrEqual(Date.parse(runs[0].completed_at));
+  await review.getByRole('button', { name: 'Apply Schedule' }).click();
   await expect(review.getByRole('heading', { name: 'Practice Schedule Applied' })).toBeVisible({
     timeout: BACKEND_TIMEOUT,
   });

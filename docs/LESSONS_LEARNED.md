@@ -94,6 +94,8 @@ evolves. If you are about to make a decision one of these covers, read it first.
 
 ## Testing & CI
 
+- A schedule writer can detach a fixture from its slot and attach it again inside one command. Capture its initial and final values together, and test a selective restore after an unrelated edit. This makes the administrator's history match the change they actually made. [Shared fixture and roster history](changes/2026-11-28-offline-league-workspaces.md#shared-fixture-and-roster-history)
+
 - A Windows account-isolation check exercises the install location and that user's WebView
   profile. Standalone league administration needs a separate test that starts disconnected on a
   fresh machine, saves real records and reopens them after restart with the QA backend stopped.

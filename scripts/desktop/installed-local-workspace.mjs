@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomInt } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { expect } from '@playwright/test';
+import writeXlsxFile from 'write-excel-file/node';
 
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 const fixture = Array.from({ length: 24 }, (_, i) => {
@@ -178,6 +179,24 @@ export async function checkLocalWorkspace(page, phase, marker, evidence) {
       mimeType: 'text/csv',
       buffer: Buffer.from([header, ...rows].join('\r\n')),
     });
+    await expect(page.getByRole('heading', { name: 'Review local-pilot.csv' })).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel import', exact: true }).click();
+    const asText = (cells) => cells.map((value) => ({ type: String, value }));
+    const workbook = await writeXlsxFile([
+      { sheet: 'Notes', data: [asText(['For the administrator'])] },
+      { sheet: 'Players', data: [header, ...rows].map((row) => asText(row.split(','))) },
+    ]).toBuffer();
+    await page.getByLabel('Registration file', { exact: true }).setInputFiles({
+      name: 'local-pilot.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: Buffer.from(workbook),
+    });
+    await expect(page.getByRole('button', { name: 'Preview worksheet' })).toBeDisabled();
+    await page.getByLabel('Registration worksheet').selectOption('Players');
+    await page.getByRole('button', { name: 'Preview worksheet' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Review local-pilot.xlsx · Players' })
+    ).toBeVisible();
     await page.getByRole('button', { name: 'Import players', exact: true }).click();
     await expect(
       page.getByText('Registrations saved. Added 24 and updated 0.', { exact: true })

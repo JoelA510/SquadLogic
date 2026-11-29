@@ -274,7 +274,9 @@ describe('fragility 2: every change core itself builds states its origin', () =>
   });
 
   it('finds the production callers (meta)', () => {
-    expect(callers.map((file) => path.relative(coreRoot, file))).toEqual(['scenario/run.js']);
+    expect(callers.map((file) => path.relative(coreRoot, file).split(path.sep).join('/'))).toEqual([
+      'scenario/run.js',
+    ]);
   });
 
   it('marks the scenario proposer’s changes as the proposer’s', () => {

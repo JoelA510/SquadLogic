@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { python } from './helpers/python.js';
 
 const TOOL = path.resolve(__dirname, '../scripts/dbharness/catalog_snapshot.py');
 const SNAPSHOT = path.resolve(__dirname, '../supabase/catalog-snapshot.json');
@@ -22,7 +23,7 @@ afterEach(() => {
   dir = undefined;
 });
 
-const run = (...args) => spawnSync('python3', [TOOL, ...args], { encoding: 'utf8' });
+const run = (...args) => spawnSync(python, [TOOL, ...args], { encoding: 'utf8' });
 
 function catalogue({ functions = 60, triggers = 12, policies = 31, views = 3 } = {}) {
   const list = (prefix, n) => Array.from({ length: n }, (_, i) => `${prefix}_${i}`);
@@ -119,7 +120,7 @@ describe('the committed snapshot', () => {
   it('is canonical: what `write` produces from its own content', () => {
     const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-')), 'out.json');
     dir = path.dirname(out);
-    execFileSync('python3', [TOOL, 'write', SNAPSHOT, out]);
+    execFileSync(python, [TOOL, 'write', SNAPSHOT, out]);
     expect(fs.readFileSync(out, 'utf8')).toBe(fs.readFileSync(SNAPSHOT, 'utf8'));
   });
 

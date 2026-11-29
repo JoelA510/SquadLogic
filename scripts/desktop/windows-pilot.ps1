@@ -3,7 +3,8 @@
 param(
     [Parameter(Mandatory)][string]$BundleDirectory,
     [switch]$CiSmoke,
-    [switch]$TestOnly
+    [switch]$TestOnly,
+    [switch]$VerifySecondUser
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -282,6 +283,12 @@ try {
     Invoke-InstalledUi 'predecessor' 'relaunch'
     Install-Pilot 'candidate'
     Invoke-InstalledUi 'candidate' 'upgraded'
+    if ($VerifySecondUser) {
+        & (Join-Path $PSScriptRoot 'test-second-user.ps1') -BundleDirectory $bundle -Receipt $receipt -FirstMarker $marker
+        # The other user installed and uninstalled independently. The first user's
+        # shortcut, registration, exact payload and original UI marker must survive.
+        Invoke-InstalledUi 'candidate' 'relaunch'
+    }
     Remove-Pilot
     Install-Pilot 'candidate'
     Invoke-InstalledUi 'candidate' 'relaunch'

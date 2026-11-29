@@ -7,6 +7,7 @@ on:
       - '.github/workflows/windows-desktop.yml'
       - 'src-tauri/**'
       - 'scripts/desktop/**'
+      - 'tests/desktopProfileProof.Tests.ps1'
       - 'scripts/runViteWithPersistenceEndpoint.js'
       - 'scripts/configurePersistenceEndpoint.js'
       - 'frontend/**'
@@ -87,12 +88,15 @@ jobs:
           if ((npm.cmd --version) -ne $version) { throw 'Corepack did not select the pinned npm.' }
           npm.cmd ci
 
+      - name: Check the second-account evidence validator
+        run: ./tests/desktopProfileProof.Tests.ps1
+
       - name: Build and exercise an uncredentialed pull request
         if: github.event_name == 'pull_request'
         env:
           VITE_SUPABASE_URL: https://project-ref.supabase.co
           VITE_SUPABASE_ANON_KEY: sb_publishable_ci-build-stand-in
-        run: ./scripts/desktop/windows-pilot.ps1 -BundleDirectory "$env:RUNNER_TEMP/pilot/files" -CiSmoke
+        run: ./scripts/desktop/windows-pilot.ps1 -BundleDirectory "$env:RUNNER_TEMP/pilot/files" -CiSmoke -VerifySecondUser
 
       - name: Build and exercise the private hosted candidate
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
@@ -100,7 +104,7 @@ jobs:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
           VITE_TURNSTILE_SITE_KEY: ${{ inputs.turnstile_site_key }}
-        run: ./scripts/desktop/windows-pilot.ps1 -BundleDirectory "$env:RUNNER_TEMP/pilot/files"
+        run: ./scripts/desktop/windows-pilot.ps1 -BundleDirectory "$env:RUNNER_TEMP/pilot/files" -VerifySecondUser
 
       - name: Exercise the native shell
         working-directory: src-tauri

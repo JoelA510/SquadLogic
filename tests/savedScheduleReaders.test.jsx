@@ -156,7 +156,7 @@ describe('the readers are found by scan and each is run', () => {
   it('every caller of a saved-schedule reader is listed with the reader it calls', () => {
     const found = {};
     for (const file of walk(SRC)) {
-      const rel = path.relative(process.cwd(), file);
+      const rel = path.relative(process.cwd(), file).split(path.sep).join('/');
       if (rel.endsWith('utils/savedGamesClient.js')) continue;
       const calls = [
         ...new Set([...readFileSync(file, 'utf8').matchAll(CALL)].map((m) => m[1])),

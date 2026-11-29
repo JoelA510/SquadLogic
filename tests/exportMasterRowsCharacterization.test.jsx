@@ -223,6 +223,8 @@ function seedWorld() {
 
 let saved;
 beforeEach(() => {
+  // The recorded export includes a local wall-clock publication time.
+  vi.stubEnv('TZ', 'UTC');
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-11-13T12:00:00Z'));
   sessionStorage.clear();
@@ -245,6 +247,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 

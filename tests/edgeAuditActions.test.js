@@ -223,7 +223,7 @@ function collectEdgeCalls() {
   const bypasses = [];
   let forwarded = 0;
   for (const file of walk(FUNCTIONS)) {
-    const rel = path.relative(ROOT, file);
+    const rel = path.relative(ROOT, file).split(path.sep).join('/');
     const raw = readFileSync(file, 'utf8');
     // Any other route to the RPC, or a renamed helper, would write actions this
     // scan cannot see. The helpers' own file holds the one legitimate RPC call.

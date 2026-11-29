@@ -3,6 +3,8 @@
 param(
     [Parameter(Mandatory)][string]$BundleDirectory,
     [switch]$CiSmoke,
+    [switch]$OfflineSmoke,
+    [switch]$Connected,
     [switch]$TestOnly,
     [switch]$VerifySecondUser
 )
@@ -31,6 +33,40 @@ function Get-Registration {
 
 function Get-PilotProcess {
     Get-Process -Name squadlogic -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $application }
+}
+
+function Start-OfflineGuard {
+    $start = [Diagnostics.ProcessStartInfo]::new((Get-Command node.exe).Source)
+    $start.ArgumentList.Add((Join-Path $PSScriptRoot 'offline-network-guard.mjs'))
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardInput = $true
+    $start.RedirectStandardOutput = $true
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        $hello = $process.StandardOutput.ReadLineAsync()
+        if (!$hello.Wait(10000) -or $hello.Result -notmatch '^\d{1,5}$' -or [int]$hello.Result -lt 1 -or [int]$hello.Result -gt 65535) {
+            throw 'The offline network check did not start.'
+        }
+        [pscustomobject]@{ Process = $process; Port = [int]$hello.Result }
+    } catch {
+        $process.StandardInput.Close()
+        if (!$process.WaitForExit(5000)) { $process.Kill() }
+        $process.Dispose()
+        throw
+    }
+}
+
+function Stop-OfflineGuard($Guard) {
+    $Guard.Process.StandardInput.Close()
+    try {
+        if (!$Guard.Process.WaitForExit(5000)) { $Guard.Process.Kill(); throw 'The offline network check did not exit.' }
+        $result = $Guard.Process.StandardOutput.ReadToEnd().Trim()
+        $counts = $result | ConvertFrom-Json
+        if ($Guard.Process.ExitCode -ne 0 -or $null -eq $counts.requests -or $null -eq $counts.runtimeConfiguration -or
+            $counts.requests -lt $counts.runtimeConfiguration -or $counts.runtimeConfiguration -lt 0) { throw 'The offline network check did not report its request count.' }
+        return $counts
+    } finally { $Guard.Process.Dispose() }
 }
 
 function Wait-Until([scriptblock]$Condition, [string]$Failure, [scriptblock]$Details) {
@@ -80,6 +116,8 @@ function Build-Pilot([string]$Label) {
     $options = @('run', 'desktop:build', '--')
     if ($Label -eq 'predecessor') { $options += '--predecessor' }
     if ($CiSmoke) { $options += '--ci-smoke' }
+    if ($OfflineSmoke) { $options += '--offline-smoke' }
+    if ($Connected) { $options += '--connected' }
     & npm.cmd @options | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "Failed to build the $Label package." }
     $release = Join-Path $root 'src-tauri/target/release'
@@ -89,7 +127,11 @@ function Build-Pilot([string]$Label) {
     Copy-Item -LiteralPath $installer -Destination (Join-Path $bundle "$Label-installer.exe")
     $installerInfo = Get-BinaryReceipt $installer
     if ($installerInfo.version -ne $appInfo.version) { throw "The $Label installer and app versions differ." }
-    [ordered]@{ installer = $installerInfo; standalone = $appInfo; squadlogic = $null }
+    $runtime = & (Join-Path $PSScriptRoot 'confirm-offline-runtime.ps1') -Installer $installer -NsisScript (Join-Path $release 'nsis/x64/installer.nsi')
+    $identity = (Get-Content -Raw -LiteralPath (Join-Path $root 'src-tauri/tauri.conf.json') | ConvertFrom-Json).identifier
+    $helper = Join-Path (Split-Path $release) "installer-tools/$identity/release/squadlogic-profile-cleanup.exe"
+    $helperLibraries = @(& (Join-Path $PSScriptRoot 'confirm-native-libraries.ps1') -Binary $helper)
+    [ordered]@{ installer = $installerInfo; standalone = $appInfo; squadlogic = $null; webViewPayload = $runtime; cleanupImports = $helperLibraries }
 }
 
 function Install-Pilot([string]$Label) {
@@ -107,6 +149,7 @@ function Install-Pilot([string]$Label) {
         # Tauri patches a bundle-type marker for NSIS. The installed executable is the exact
         # shipped payload; target/release/squadlogic.exe is a separate standalone artifact.
         Copy-Item -LiteralPath $application -Destination $retained
+        $installed.imports = @(& (Join-Path $PSScriptRoot 'confirm-native-libraries.ps1') -Binary $application)
         $receipt.$Label.squadlogic = $installed
     }
     if ($installed.sha256 -ne $receipt.$Label.squadlogic.sha256 -or
@@ -129,7 +172,6 @@ function Get-Toolchain {
     $webView = Get-ItemProperty -Path $webViewKeys -ErrorAction SilentlyContinue |
         Where-Object { $_.PSObject.Properties['name'] -and $_.name -eq 'Microsoft Edge WebView2 Runtime' } |
         Select-Object -First 1 -ExpandProperty pv
-    if (!$webView) { throw 'The WebView2 runtime version could not be identified.' }
     Push-Location (Join-Path $root 'src-tauri')
     try {
         [ordered]@{
@@ -173,6 +215,15 @@ function Invoke-InstalledUi([string]$Label, [string]$Phase, [switch]$FromShortcu
         $launch.UseShellExecute = $false
         $launch.WorkingDirectory = Split-Path $application
         $flags = "--remote-debugging-port=$port --remote-debugging-address=127.0.0.1"
+        if ($guard) {
+            $proxy = "http://127.0.0.1:$($guard.Port)"
+            $flags += " --proxy-server=$proxy --proxy-bypass-list=`"<-loopback>;tauri.localhost;ipc.localhost`""
+            if ($Phase -ne 'cold-default') { $flags += ' --disable-background-networking' }
+            # The local origin and native IPC stay available; web destinations, including a
+            # stale loopback QA backend, go to the rejecting proxy from the initial launch.
+            foreach ($key in @('HTTP_PROXY','HTTPS_PROXY','ALL_PROXY')) { $launch.Environment[$key] = $proxy }
+            $launch.Environment['NO_PROXY'] = ''
+        }
         $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
         if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
             if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
@@ -193,7 +244,14 @@ function Invoke-InstalledUi([string]$Label, [string]$Phase, [switch]$FromShortcu
         }
         $launched = [Diagnostics.Process]::Start($launch)
         Wait-Until { @(Get-PilotProcess | Where-Object Id -eq $launched.Id).Count -eq 1 } 'The installed Start target did not launch.'
-        & node (Join-Path $PSScriptRoot 'installed-client-smoke.mjs') $port $expected.version $receipt.commit.Substring(0, 8) $Phase $marker $receipt.configuration
+        if ($guard) {
+            # A silent zero is meaningless if the elevated WebView ignored its launch flags.
+            Wait-Until {
+                $children = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($launched.Id) AND Name='msedgewebview2.exe'"
+                @($children | Where-Object { $_.CommandLine -like "*--proxy-server=$proxy*" -and $_.CommandLine -like "*--remote-debugging-port=$port*" }).Count -gt 0
+            } 'The actual installed WebView did not receive the test network boundary.'
+        }
+        & node (Join-Path $PSScriptRoot 'installed-client-smoke.mjs') $port $expected.version $receipt.commit.Substring(0, 8) $Phase $marker $receipt.configuration $localReference
         if ($LASTEXITCODE -ne 0) {
             $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($launched.Id) AND Name='msedgewebview2.exe'")
             $withPort = @($children | Where-Object { $_.CommandLine -like "*--remote-debugging-port=$port*" })
@@ -232,6 +290,7 @@ function Remove-Pilot([switch]$DeleteAppData, [switch]$CheckSimilarOption) {
 }
 
 if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') { throw 'Use Windows x64.' }
+if (@(@($CiSmoke, $OfflineSmoke, $Connected) | Where-Object { $_ }).Count -gt 1) { throw 'Choose one desktop build mode.' }
 # An existing installation, profile or registration belongs to the user. Never adopt or remove it.
 $reserved = @((Split-Path $application), $profileRoot, $roamingProfile, $desktopShortcut, 'HKCU:/Software/SquadLogic/SquadLogic') + $shortcuts
 if (@($reserved | Where-Object { Test-Path -LiteralPath $_ }).Count -or @(Get-Registration).Count -or @(Get-PilotProcess).Count) {
@@ -240,6 +299,8 @@ if (@($reserved | Where-Object { Test-Path -LiteralPath $_ }).Count -or @(Get-Re
 Push-Location $root
 $userFiles = $null
 $exports = @{}
+$guard = $null
+$rules = @()
 try {
     if ($TestOnly) {
         $receipt = Get-Content -LiteralPath $receiptFile -Raw | ConvertFrom-Json
@@ -250,7 +311,7 @@ try {
         $current = Build-Pilot 'candidate'
         $receipt = [ordered]@{
             commit = (git rev-parse HEAD); runId = $env:GITHUB_RUN_ID
-            configuration = $(if ($CiSmoke) { 'ci-smoke' } else { 'hosted' }); tools = Get-Toolchain
+            configuration = $(if ($CiSmoke) { 'ci-smoke' } elseif ($Connected) { 'hosted' } elseif ($OfflineSmoke) { 'offline-smoke' } else { 'offline' }); tools = Get-Toolchain
             predecessor = $previous; candidate = $current; installedSmoke = 'pending'
         }
     }
@@ -273,12 +334,45 @@ try {
     $marker = [guid]::NewGuid().ToString()
     $userFiles = Join-Path ([IO.Path]::GetTempPath()) "squadlogic-user-exports-$marker"
     [void](New-Item -ItemType Directory -Path $userFiles)
+    $localReference = Join-Path $userFiles 'offline-expected.json'
+    if ($receipt.configuration -in @('offline','offline-smoke')) {
+        $guard = Start-OfflineGuard
+        $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+        if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and
+            $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+            # The runner keeps its own networking. Only these exact setup/application
+            # paths lose egress during the offline installation and UI test. The
+            # WebView runs separately and its requests go to the local recording proxy.
+            foreach ($program in @($application,(Join-Path $bundle 'predecessor-installer.exe'),(Join-Path $bundle 'candidate-installer.exe'),(Join-Path $env:TEMP 'MicrosoftEdgeWebView2RuntimeInstaller.exe'))) {
+                $rule = New-NetFirewallRule -Name ("SquadLogic-Pilot-" + [guid]::NewGuid()) -DisplayName 'SquadLogic offline installer acceptance' -Program ([IO.Path]::GetFullPath($program)) -Direction Outbound -Action Block -Profile Any -RemoteAddress Any
+                $rules += $rule
+                if ($rule.Enabled -ne 'True' -or $rule.Action -ne 'Block' -or $rule.Direction -ne 'Outbound') {
+                    throw 'Windows did not enable the outbound block for the offline installer test.'
+                }
+            }
+        }
+    }
     foreach ($team in @('Amber','Green')) {
         $file = Join-Path $userFiles "$team.csv"
         [IO.File]::WriteAllText($file, "Team,Season`n$team,$marker")
         $exports[$file] = (Get-FileHash -LiteralPath $file).Hash
     }
-    Install-Pilot 'predecessor'
+    if ($rules.Count -gt 0 -and !$TestOnly) {
+        $receipt.runtimeInstall = & (Join-Path $PSScriptRoot 'test-runtime-install.ps1') -ExpectedSha256 $receipt.predecessor.webViewPayload.sha256 -Install { Install-Pilot 'predecessor' }
+    } else {
+        Install-Pilot 'predecessor'
+    }
+    if ($guard) {
+        # Observe the shipping runtime's normal first launch before suppressing its own
+        # background service in the application-attribution run. The proxy refuses both.
+        Invoke-InstalledUi 'predecessor' 'cold-default'
+        $defaultGuard = $guard
+        $guard = $null
+        $shippingDefault = Stop-OfflineGuard $defaultGuard
+        if ($shippingDefault.requests -ne $shippingDefault.runtimeConfiguration) { throw 'The initial local workspace contacted an unexpected destination.' }
+        Write-Host "Shipping-default startup: $($shippingDefault.runtimeConfiguration) denied Microsoft runtime configuration requests; zero additional web requests."
+        $guard = Start-OfflineGuard
+    }
     Invoke-InstalledUi 'predecessor' 'initial'
     Invoke-InstalledUi 'predecessor' 'relaunch'
     Install-Pilot 'candidate'
@@ -303,6 +397,15 @@ try {
         (Test-Path -LiteralPath $application) -and @(Get-Registration).Count -eq 1
     }
     Confirm-PilotRemoval -DeleteAppData
+    if ($guard) {
+        $completedGuard = $guard
+        $guard = $null
+        $attempts = Stop-OfflineGuard $completedGuard
+        if ($attempts.requests -ne 0) { throw "The installed local workspace attempted $($attempts.requests) external requests." }
+        if (!$TestOnly) {
+            $receipt.offlineNetwork = [ordered]@{ defaultCold = $shippingDefault; isolatedLeagueRequests = $attempts.requests; nativeFirewall = ($rules.Count -gt 0) }
+        }
+    }
     foreach ($file in $exports.Keys) {
         if ((Get-FileHash -LiteralPath $file).Hash -ne $exports[$file]) { throw 'A user-owned export changed.' }
     }
@@ -317,6 +420,7 @@ try {
     }
     # Only the two synthetic files created by this smoke are removed after verifying their hashes.
     foreach ($file in $exports.Keys) { Remove-Item -LiteralPath $file }
+    if (Test-Path -LiteralPath $localReference -PathType Leaf) { Remove-Item -LiteralPath $localReference }
     Remove-Item -LiteralPath $userFiles
 } catch {
     # The preflight required an empty account. Only undo an installation whose payload and
@@ -346,4 +450,11 @@ try {
         Write-Warning "Test cleanup needs attention at $application or $userFiles. $($_.Exception.Message)"
     }
     throw
-} finally { Pop-Location }
+} finally {
+    try {
+        if ($guard) { [void](Stop-OfflineGuard $guard) }
+    } finally {
+        foreach ($rule in $rules) { Remove-NetFirewallRule -InputObject $rule }
+        Pop-Location
+    }
+}

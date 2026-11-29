@@ -6,6 +6,7 @@ import { readFileSync } from 'fs';
 import { CLIENT_ENV_NAMES, formatEnvProblems, validateClientEnv } from './frontend/src/envRules.js';
 
 const pkg = JSON.parse(readFileSync(path.resolve(import.meta.dirname, 'package.json'), 'utf8'));
+const localWorkspace = process.env.SQUADLOGIC_DESKTOP_LOCAL_WORKSPACE === 'true';
 
 /**
  * Fails a production build whose environment the app would refuse (plan item
@@ -25,7 +26,7 @@ function validateEnvOnBuild() {
     configResolved(config) {
       if (config.command !== 'build' || !config.isProduction) return;
       const raw = Object.fromEntries(CLIENT_ENV_NAMES.map((name) => [name, config.env[name]]));
-      const { problems } = validateClientEnv(raw, { production: true });
+      const { problems } = validateClientEnv(raw, { production: true, localWorkspace });
       if (problems.length > 0) {
         throw new Error(
           `[SquadLogic] This production build's environment is invalid, so the build stops:\n` +
@@ -58,6 +59,7 @@ export default defineConfig({
     'import.meta.env.VITE_DESKTOP_HOSTED_WORKSPACE': JSON.stringify(
       process.env.SQUADLOGIC_HOSTED_WORKSPACE || 'false'
     ),
+    'import.meta.env.VITE_DESKTOP_LOCAL_WORKSPACE': JSON.stringify(String(localWorkspace)),
     'import.meta.env.VITE_VERCEL_ENV': JSON.stringify(process.env.VERCEL_ENV ?? ''),
   },
   resolve: {
@@ -67,7 +69,23 @@ export default defineConfig({
       '@squadlogic/core': path.resolve(import.meta.dirname, './packages/core/src'),
     },
   },
-  plugins: [validateEnvOnBuild(), react(), tailwindcss()],
+  plugins: [
+    validateEnvOnBuild(),
+    localWorkspace && {
+      name: 'squadlogic:local-desktop-entry',
+      transformIndexHtml: {
+        order: 'pre',
+        handler(html) {
+          const script = 'src="/src/main.jsx"';
+          if (!html.includes(script))
+            throw new Error('Could not identify the desktop entry point.');
+          return html.replace(script, 'src="/src/desktopMain.jsx"');
+        },
+      },
+    },
+    react(),
+    tailwindcss(),
+  ],
   build: {
     outDir: '../dist',
     emptyOutDir: true,

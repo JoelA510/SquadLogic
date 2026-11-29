@@ -50,6 +50,7 @@ function coachText(entry) {
 }
 
 function buddyText(entry) {
+  if (entry.buddyFactsRecorded === false) return 'Not recorded';
   if (!entry.buddyId) return 'None';
   const name = entry.buddyName || 'A buddy';
   if (entry.buddyInPlayedDivision) {

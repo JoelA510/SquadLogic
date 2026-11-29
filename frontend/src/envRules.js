@@ -168,10 +168,10 @@ const schema = z.object({
  * without them falls back to the mock.
  *
  * @param {Partial<Record<(typeof CLIENT_ENV_NAMES)[number], string | undefined>>} raw
- * @param {{ production: boolean }} options
+ * @param {{ production: boolean, localWorkspace?: boolean }} options
  * @returns {{ env: ClientEnv, problems: EnvProblem[] }}
  */
-export function validateClientEnv(raw, { production }) {
+export function validateClientEnv(raw, { production, localWorkspace = false }) {
   /** @type {EnvProblem[]} */
   const problems = [];
   /** @type {Record<string, string | undefined>} */
@@ -195,7 +195,15 @@ export function validateClientEnv(raw, { production }) {
   const supabaseUrl = values.VITE_SUPABASE_URL;
   const supabaseAnonKey = values.VITE_SUPABASE_ANON_KEY;
 
-  if (production && !useMockSupabase) {
+  if (localWorkspace && useMockSupabase) {
+    problems.push({
+      name: 'VITE_USE_MOCK_SUPABASE',
+      kind: 'invalid',
+      message: 'The local desktop workspace requires its native database.',
+    });
+  }
+
+  if (production && !useMockSupabase && !localWorkspace) {
     for (const name of /** @type {const} */ (['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY'])) {
       if (raw[name] === undefined || String(raw[name]).trim() === '') {
         problems.push({
@@ -208,7 +216,7 @@ export function validateClientEnv(raw, { production }) {
     }
   }
 
-  const isMockMode = useMockSupabase || !supabaseUrl || !supabaseAnonKey;
+  const isMockMode = !localWorkspace && (useMockSupabase || !supabaseUrl || !supabaseAnonKey);
 
   // The persistence base: the explicit value; else, in a production build of
   // the real client, the project's own Functions URL (what the

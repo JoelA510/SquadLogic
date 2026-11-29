@@ -2,10 +2,12 @@
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { desktopBuildOptions } from '../scripts/desktop/build.mjs';
 import { checkDesktopAssets } from '../scripts/desktop/check-assets.mjs';
+import { startOfflineGuard } from '../scripts/desktop/offline-network-guard.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const read = (name) => readFileSync(path.join(root, name), 'utf8');
@@ -41,9 +43,39 @@ describe('the privately installed application', () => {
     expect(() => options(['--predecessor'], env, '0.0.0')).toThrow('No lower');
   });
 
+  it.each([{ flags: [] }, { flags: ['--offline-smoke'] }])(
+    'builds the local workspace with an offline runtime and no service credentials ($flags)',
+    ({ flags }) => {
+      const { config, clientEnv } = desktopBuildOptions(flags, {}, pkg.version, '1234abcd');
+      expect(base.bundle.windows.webviewInstallMode).toEqual({
+        type: 'offlineInstaller',
+        silent: true,
+      });
+      expect(clientEnv.SQUADLOGIC_DESKTOP_LOCAL_WORKSPACE).toBe('true');
+      expect(clientEnv.SQUADLOGIC_HOSTED_WORKSPACE).toBe('false');
+      expect(clientEnv.VITE_SUPABASE_URL).toBe('');
+      expect(clientEnv.VITE_SUPABASE_PERSISTENCE_URL).toBe('');
+      expect(config.app.security.csp['connect-src']).toBe("'self' ipc: https://ipc.localhost");
+    }
+  );
+
+  it('does not embed unrelated build-host settings in the local application', () => {
+    const { clientEnv } = options([], {
+      ...env,
+      VITE_USE_MOCK_SUPABASE: 'true',
+      VITE_SUPABASE_PERSISTENCE_URL: 'https://example.invalid',
+      VITE_SENTRY_DSN: 'https://example@example.invalid/1',
+    });
+    expect(clientEnv.VITE_SUPABASE_ANON_KEY).toBe('');
+    expect(clientEnv.VITE_SUPABASE_PERSISTENCE_URL).toBe('');
+    expect(clientEnv.VITE_TURNSTILE_SITE_KEY).toBe('');
+    expect(clientEnv.VITE_SENTRY_DSN).toBe('');
+    expect(clientEnv.VITE_USE_MOCK_SUPABASE).toBe('false');
+  });
+
   it('restricts a disposable local database to its own named installation and profile', () => {
     const localEnv = { ...env, VITE_SUPABASE_URL: 'http://127.0.0.1:45721' };
-    expect(() => options([], localEnv)).toThrow('origin');
+    expect(() => options(['--connected'], localEnv)).toThrow('origin');
     const { config } = options(['--local-qa'], localEnv);
     expect(config.identifier).toBe(base.identifier + '.qa');
     expect(config.productName).not.toBe(base.productName);
@@ -53,13 +85,55 @@ describe('the privately installed application', () => {
   });
 
   it('rejects a mock, an incorrect destination and a hosted build without its challenge', () => {
-    expect(() => options([], { ...env, VITE_USE_MOCK_SUPABASE: 'true' })).toThrow('real backend');
-    expect(() => options([], { ...env, VITE_OFFICIAL_SITE_URL: 'http://example.org' })).toThrow(
-      'official HTTPS'
+    expect(() => options(['--connected'], { ...env, VITE_USE_MOCK_SUPABASE: 'true' })).toThrow(
+      'real backend'
     );
-    expect(() => options([], { ...env, VITE_TURNSTILE_SITE_KEY: '' })).toThrow('Turnstile');
+    expect(() =>
+      options(['--connected'], { ...env, VITE_OFFICIAL_SITE_URL: 'http://example.org' })
+    ).toThrow('official HTTPS');
+    expect(() => options(['--connected'], { ...env, VITE_TURNSTILE_SITE_KEY: '' })).toThrow(
+      'Turnstile'
+    );
+    expect(options(['--connected']).clientEnv.SQUADLOGIC_DESKTOP_LOCAL_WORKSPACE).toBe('false');
+    expect(options(['--connected']).clientEnv.SQUADLOGIC_HOSTED_WORKSPACE).toBe('true');
     expect(() => options(['--ci-smoke'], env)).toThrow('origin');
     expect(() => options(['--local-qa', '--ci-smoke'])).toThrow('incompatible');
+    expect(() => options(['--connected', '--offline-smoke'])).toThrow('incompatible');
+  });
+});
+
+describe('offline installed network evidence', () => {
+  it('observes zero untouched requests and refuses and counts HTTP and HTTPS proxy attempts', async () => {
+    const unused = await startOfflineGuard();
+    expect(await unused.close()).toEqual({ requests: 0, runtimeConfiguration: 0 });
+    const guard = await startOfflineGuard();
+    try {
+      const response = await fetch(`http://127.0.0.1:${guard.port}/probe`);
+      expect(response.status).toBe(503);
+      for (const destination of [
+        'example.invalid:443',
+        'config.edge.skype.com:443',
+        'config.edge.skype.com.example.invalid:443',
+      ]) {
+        const status = await new Promise((resolve, reject) => {
+          const probe = http.request({
+            host: '127.0.0.1',
+            port: guard.port,
+            method: 'CONNECT',
+            path: destination,
+          });
+          probe.on('error', reject);
+          probe.on('connect', (reply, socket) => {
+            socket.destroy();
+            resolve(reply.statusCode);
+          });
+          probe.end();
+        });
+        expect(status).toBe(503);
+      }
+    } finally {
+      expect(await guard.close()).toEqual({ requests: 4, runtimeConfiguration: 1 });
+    }
   });
 });
 

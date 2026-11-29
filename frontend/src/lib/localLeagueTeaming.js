@@ -1,0 +1,188 @@
+import { generateTeams } from '@squadlogic/core/teamGeneration.js';
+import { prepareTeamingInput } from '@squadlogic/core/teamingPipeline.js';
+import { DEFAULT_ROSTER_LIMITS } from '@squadlogic/core/rosterSizing.js';
+import { isCoachingLeadAnswer } from '@squadlogic/core/coachingLeads.js';
+import { FEATURE_DEFAULTS } from '../constants/featureFlags.js';
+import { createUuid } from '../utils/teamReviewPersistence.js';
+
+/** Generate from the current durable players and preserve all earlier reviewed rosters. */
+export function prepareLocalTeams(snapshot, { divisionId, teamCount, seed = undefined }) {
+  const division = snapshot.divisions.find((row) => row.id === divisionId);
+  if (!division) throw new Error('Choose a division in this league.');
+  if (!Number.isSafeInteger(teamCount) || teamCount < 1 || teamCount > 1000) {
+    throw new Error('Choose a team count between 1 and 1,000.');
+  }
+  const prior = snapshot.teams.filter((team) => team.divisionId === divisionId);
+  if (prior.length && teamCount < prior.length) {
+    throw new Error(
+      `This division already has ${prior.length} saved teams. Keep that many or add teams to preserve the reviewed rosters.`
+    );
+  }
+  // The core preserves reviewed teams. Add the explicitly requested empty teams
+  // before placing late players so the count is honored even when no one new has registered.
+  const shells = [...prior];
+  const names = new Set(prior.map((t) => t.name.trim().toLowerCase()));
+  for (let number = prior.length + 1; prior.length && shells.length < teamCount; number++) {
+    const name = `${division.name} Team ${String(number).padStart(2, '0')}`;
+    if (names.has(name.toLowerCase())) continue;
+    names.add(name.toLowerCase());
+    shells.push({ id: createUuid(), name, divisionId, locked: false, playerIds: [] });
+  }
+  const heldSeats = new Map(
+    snapshot.teams.flatMap((team) => team.playerIds.map((id) => [id, team.divisionId]))
+  );
+  const players = snapshot.players
+    .filter((row) => row.division_id)
+    .map((row) => ({
+      ...row,
+      division: row.division_id,
+      firstName: row.first_name,
+      lastName: row.last_name,
+      name: `${row.first_name} ${row.last_name}`,
+      naturalAge: row.natural_age,
+      isCoachingLead: isCoachingLeadAnswer(row.willing_to_coach),
+    }));
+  const { players: prepared, diagnostics } = prepareTeamingInput({
+    players,
+    roster: snapshot.players,
+    coaches: [],
+    divisions: snapshot.divisions,
+    seasonYear: snapshot.league.seasonYear,
+    cutoffMode: snapshot.league.ageCutoffMode,
+    heldSeats,
+  });
+  const existingSnapshot = prior.length
+    ? {
+        status: 'review',
+        teamsByDivision: {
+          [divisionId]: shells.map((team) => ({
+            ...team,
+            division: divisionId,
+            players: team.playerIds.map((id) => ({ id })),
+          })),
+        },
+      }
+    : null;
+  const result = generateTeams({
+    players: prepared.filter((row) => row.division === divisionId),
+    divisionConfigs: {
+      [divisionId]: {
+        ...(division.rosterLimits ?? DEFAULT_ROSTER_LIMITS),
+        id: divisionId,
+        teamsCount: teamCount,
+        slotsPerWeek: 0,
+        teamNamePrefix: `${division.name} Team`,
+        teamCountOverride: teamCount,
+      },
+    },
+    existingSnapshot,
+    featureFlags: FEATURE_DEFAULTS,
+    generationMode: existingSnapshot ? 'review' : 'draft',
+    seed,
+  });
+  const known = new Map(shells.map((team) => [team.id, team]));
+  const teams = (result.teamsByDivision[divisionId] || []).map((team) => ({
+    id: known.has(team.id) ? team.id : createUuid(),
+    name: team.name,
+    locked: known.get(team.id)?.locked ?? false,
+    playerIds: team.players.map((p) => p.id),
+  }));
+  const playUpListing = diagnostics.playUp.listing.filter((entry) =>
+    [entry.registeredDivision, entry.playedDivision].includes(divisionId)
+  );
+  const waitlistExceptions = diagnostics.waitlistExceptions.filter(
+    (entry) => entry.division === divisionId
+  );
+  const unplaced = result.overflowByDivision[divisionId] || [];
+  return {
+    teams,
+    divisionId,
+    unplaced,
+    placementReview: playUpListing,
+    reviewResults: {
+      ...result,
+      playUpByDivision: { [divisionId]: playUpListing },
+      waitlistExceptionsByDivision: { [divisionId]: waitlistExceptions },
+    },
+    diagnostics: {
+      playerFacts: [
+        ...(result.teamsByDivision[divisionId] ?? []).flatMap((t) => t.players),
+        ...unplaced.flatMap((e) => e.players),
+      ].map(
+        /** @param {{id:string,placement?:string,status?:string,naturalAge?:number}} p */ (p) => ({
+          playerId: p.id,
+          placement: p.placement ?? 'unknown',
+          waitlisted: p.status === 'waitlist',
+          naturalAge: Number.isFinite(p.naturalAge) ? p.naturalAge : null,
+        })
+      ),
+      unplaced: unplaced.map((entry) => ({
+        playerIds: entry.players.map((p) => p.id),
+        reason: entry.reason,
+      })),
+      playUp: playUpListing.map(
+        ({
+          playerId,
+          kind,
+          requested,
+          naturalAge,
+          registeredDivision,
+          playedDivision,
+          heldSeat,
+          buddyId,
+          buddyDivision,
+          ruleDivision,
+        }) => ({
+          playerId,
+          kind,
+          requested,
+          naturalAge,
+          registeredDivision,
+          playedDivision,
+          heldSeat: Boolean(heldSeat),
+          buddyFacts: { playerId: buddyId ?? null, divisionId: buddyDivision ?? null },
+          ruleDivision: ruleDivision ?? null,
+        })
+      ),
+    },
+  };
+}
+
+export function restoreLocalRosterReview(_snapshot, run) {
+  if (!run.diagnostics) return null;
+  const facts = new Map((run.diagnostics.playerFacts ?? []).map((p) => [p.playerId, p]));
+  const playerFact = (p) => ({
+    id: p.playerId,
+    name: p.name,
+    placement: p.placement,
+    status: p.waitlisted ? 'waitlist' : 'active',
+    naturalAge: p.naturalAge,
+    reviewReason:
+      p.placement === 'no_division' && Number.isFinite(p.naturalAge)
+        ? `no suitable division holds natural age ${p.naturalAge}`
+        : null,
+  });
+  return {
+    recordedSeatFacts: Boolean(run.diagnostics.playerFacts),
+    teamsByDivision: {
+      [run.divisionId]: run.teams.map((team) => ({
+        ...team,
+        players: team.playerIds
+          .filter((id) => facts.has(id))
+          .map((id) => playerFact(facts.get(id))),
+      })),
+    },
+    overflowByDivision: {
+      [run.divisionId]: run.diagnostics.unplaced.map((e) => ({
+        ...e,
+        players: e.players.map((p) => (facts.has(p.id) ? playerFact(facts.get(p.id)) : p)),
+      })),
+    },
+    playUpByDivision: {
+      [run.divisionId]: run.diagnostics.playUp.map((e) => ({
+        ...e,
+        buddyFactsRecorded: Object.hasOwn(e, 'buddyId'),
+      })),
+    },
+  };
+}

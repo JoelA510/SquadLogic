@@ -1,0 +1,416 @@
+use super::*;
+
+#[test]
+fn saving_division_rules_keeps_each_division_separate_and_checks_retries() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db).unwrap();
+    let l = create(&mut db);
+    let req = reviewed(&mut db, import(&l, 0, json!([player("17", "River")])));
+    dispatch(&mut db, PROFILE, req).unwrap();
+    let original = opened(&mut db, &l);
+    let division = &original["divisions"][0];
+    assert_eq!(division["rosterLimits"]["maxRosterSize"], 14);
+    let limits = json!({"minRosterSize":10,"maxRosterSize":12,"targetTeamSize":12});
+    let req = json!({"type":"saveDivisionRosterLimits","operationId":uuid(),"leagueId":l["id"],"expectedRevision":1,"divisionId":division["id"],"rosterLimits":limits});
+    let mut invalid = req.clone();
+    invalid["rosterLimits"]["minRosterSize"] = json!(13);
+    assert!(dispatch(&mut db, PROFILE, invalid)
+        .unwrap_err()
+        .starts_with("INVALID"));
+    let mut foreign = req.clone();
+    foreign["divisionId"] = json!(uuid());
+    assert!(dispatch(&mut db, PROFILE, foreign)
+        .unwrap_err()
+        .starts_with("NOT_FOUND"));
+    assert_eq!(opened(&mut db, &l), original);
+    let result = dispatch(&mut db, PROFILE, req.clone()).unwrap();
+    assert_eq!(
+        result,
+        json!({"divisionId":division["id"],"revision":2,"rosterLimits":limits})
+    );
+    assert_eq!(dispatch(&mut db, PROFILE, req.clone()).unwrap(), result);
+    assert_eq!(opened(&mut db, &l)["divisions"][0]["rosterLimits"], limits);
+    let mut stale = req;
+    stale["operationId"] = json!(uuid());
+    assert!(dispatch(&mut db, PROFILE, stale)
+        .unwrap_err()
+        .starts_with("STALE"));
+}
+
+const PROFILE: &str = "64024d88-6281-4318-b652-ce80129e5ff8";
+
+fn uuid() -> String {
+    Uuid::new_v4().to_string()
+}
+
+fn create(db: &mut Connection) -> Value {
+    dispatch(db,PROFILE,json!({"type":"createLeague","operationId":uuid(),"name":"Practice League","seasonName":"Autumn","seasonYear":2026})).unwrap()
+}
+
+fn player(reg: &str, name: &str) -> Value {
+    json!({"first_name":name,"last_name":"Example","external_registration_id":reg,"division_name":"U10","status":"active","natural_age":10})
+}
+
+fn opened(db: &mut Connection, league: &Value) -> Value {
+    dispatch(
+        db,
+        PROFILE,
+        json!({"type":"readLeague","leagueId":league["id"]}),
+    )
+    .unwrap()
+}
+
+fn import(league: &Value, rev: i64, rows: Value) -> Value {
+    json!({"type":"applyRegistrations","operationId":uuid(),"leagueId":league["id"],"expectedRevision":rev,"rows":rows,"previewToken":"unreviewed"})
+}
+
+fn preview(db: &mut Connection, request: &Value) -> std::result::Result<Value, String> {
+    dispatch(
+        db,
+        PROFILE,
+        json!({"type":"previewRegistrations","leagueId":request["leagueId"],
+        "expectedRevision":request["expectedRevision"],"rows":request["rows"]}),
+    )
+}
+
+fn reviewed(db: &mut Connection, mut request: Value) -> Value {
+    request["previewToken"] = preview(db, &request).unwrap()["previewToken"].clone();
+    request
+}
+
+#[test]
+fn cold_reopen_keeps_independent_leagues_ids_runs_members_and_the_once_only_receipt() {
+    let file = std::env::temp_dir().join(format!("squadlogic-domain-{}.db", uuid()));
+    let mut db = Connection::open(&file).unwrap();
+    migrate(&mut db).unwrap();
+    let league = create(&mut db);
+    let other = create(&mut db);
+    let apply = import(
+        &league,
+        0,
+        json!([player("001", "River"), player("002", "Sky")]),
+    );
+    let apply = reviewed(&mut db, apply);
+    let ack = dispatch(&mut db, PROFILE, apply.clone()).unwrap();
+    assert_eq!(
+        ack,
+        json!({"revision":1,"created":2,"updated":0,"unchanged":0})
+    );
+    let first = opened(&mut db, &league);
+    let ids: Vec<_> = first["players"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].clone())
+        .collect();
+    let team = json!({"id":uuid(),"name":"U10 Team 01","locked":true,"playerIds":[ids[0]]});
+    let second = json!({"id":uuid(),"name":"U10 Team 02","locked":false,"playerIds":[ids[1]]});
+    let save = json!({"type":"saveRoster","operationId":uuid(),"leagueId":league["id"],"expectedRevision":1,
+        "divisionId":first["divisions"][0]["id"],"teams":[team,second]});
+    let roster_ack = dispatch(&mut db, PROFILE, save.clone()).unwrap();
+    drop(db);
+    let mut db = Connection::open(&file).unwrap();
+    migrate(&mut db).unwrap();
+    assert_eq!(dispatch(&mut db, PROFILE, apply.clone()).unwrap(), ack);
+    assert_eq!(
+        dispatch(&mut db, PROFILE, save.clone()).unwrap(),
+        roster_ack
+    );
+    let saved = opened(&mut db, &league);
+    assert_eq!(saved["league"]["revision"], 2);
+    assert_eq!(saved["runs"][0]["id"], roster_ack["runId"]);
+    assert_eq!(saved["teams"][0]["id"], team["id"]);
+    assert_eq!(saved["teams"][0]["playerIds"], team["playerIds"]);
+    assert_eq!(opened(&mut db, &other)["players"], json!([]));
+    assert_eq!(
+        dispatch(&mut db, &uuid(), json!({"type":"listLeagues"})).unwrap(),
+        json!([])
+    );
+    assert!(dispatch(
+        &mut db,
+        &uuid(),
+        json!({"type":"readLeague","leagueId":league["id"]})
+    )
+    .unwrap_err()
+    .starts_with("NOT_FOUND"));
+    let mut changed = save;
+    changed["operationId"] = json!(uuid());
+    changed["expectedRevision"] = json!(2);
+    changed["teams"][0]["playerIds"] = json!([]);
+    assert!(dispatch(&mut db, PROFILE, changed)
+        .unwrap_err()
+        .starts_with("LOCKED"));
+    let mut reused = apply;
+    reused["rows"][0]["last_name"] = json!("Other");
+    assert!(dispatch(&mut db, PROFILE, reused)
+        .unwrap_err()
+        .starts_with("CONFLICT"));
+    assert_eq!(opened(&mut db, &league), saved);
+    drop(db);
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn imports_preserve_existing_identity_and_reject_stale_or_unallowlisted_changes_atomically() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db).unwrap();
+    let league = create(&mut db);
+    let mut first = player("001", "River");
+    first["years_played"] = json!(2);
+    let first = reviewed(&mut db, import(&league, 0, json!([first])));
+    dispatch(&mut db, PROFILE, first).unwrap();
+    let before = opened(&mut db, &league);
+    let req = import(&league, 1, json!([player("001", "Riley")]));
+    let proposal = preview(&mut db, &req).unwrap();
+    assert_eq!(proposal["created"], 0);
+    assert_eq!(proposal["updated"], 1);
+    assert_eq!(
+        proposal["changes"][0]["fields"],
+        json!([{"field":"first_name","before":"River","after":"Riley"}])
+    );
+    assert_eq!(proposal["changes"][0]["previousActor"], PROFILE);
+    assert!(proposal["changes"][0]["previousAt"]
+        .as_str()
+        .unwrap()
+        .ends_with('Z'));
+    assert_eq!(opened(&mut db, &league), before);
+    let mut req = reviewed(&mut db, req);
+    req["rows"][0]["first_name"] = json!("Different edit");
+    assert!(dispatch(&mut db, PROFILE, req.clone())
+        .unwrap_err()
+        .starts_with("STALE"));
+    req["rows"][0]["first_name"] = json!("Riley");
+    assert_eq!(dispatch(&mut db, PROFILE, req).unwrap()["updated"], 1);
+    let after = opened(&mut db, &league);
+    assert_eq!(after["players"][0]["id"], before["players"][0]["id"]);
+    assert_eq!(after["players"][0]["years_played"], 2);
+    assert_eq!(after["players"][0]["first_name"], "Riley");
+    let identical = preview(
+        &mut db,
+        &import(&league, 2, json!([player("001", "Riley")])),
+    )
+    .unwrap();
+    assert_eq!(identical["unchanged"], 1);
+    assert_eq!(identical["updated"], 0);
+    assert_eq!(identical["changes"], json!([]));
+    let stale = import(&league, 1, json!([player("002", "Sky")]));
+    assert!(dispatch(&mut db, PROFILE, stale)
+        .unwrap_err()
+        .starts_with("STALE"));
+    let mut raw = player("raw", "Blocked");
+    raw["date_of_birth"] = json!("2016-01-01");
+    let rejected = import(&league, 2, json!([player("new", "First"), raw]));
+    assert!(dispatch(&mut db, PROFILE, rejected)
+        .unwrap_err()
+        .starts_with("INVALID"));
+    let mut invalid = player("bad", "Bad");
+    invalid["natural_age"] = json!(99);
+    assert!(preview(
+        &mut db,
+        &import(&league, 2, json!([player("new", "First"), invalid]))
+    )
+    .unwrap_err()
+    .starts_with("INVALID"));
+    assert_eq!(opened(&mut db, &league), after);
+    assert_eq!(
+        db.query_row::<i64, _, _>(
+            "SELECT COUNT(*) FROM local_league_changes WHERE sync_state='pending'",
+            [],
+            |r| r.get(0)
+        )
+        .unwrap(),
+        3
+    );
+}
+
+#[test]
+fn no_registration_id_inserts_per_file_and_replays_once_after_a_lost_response() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db).unwrap();
+    let l = create(&mut db);
+    let mut row = player("ignored", "Repeat");
+    row["external_registration_id"] = Value::Null;
+    let req = reviewed(&mut db, import(&l, 0, json!([row])));
+    let first = dispatch(&mut db, PROFILE, req.clone()).unwrap();
+    assert_eq!(dispatch(&mut db, PROFILE, req).unwrap(), first);
+    let next = reviewed(&mut db, import(&l, 1, json!([row])));
+    assert_eq!(dispatch(&mut db, PROFILE, next).unwrap()["created"], 1);
+    let saved = opened(&mut db, &l);
+    let players = saved["players"].as_array().unwrap();
+    assert_eq!(players.len(), 2);
+    assert_ne!(players[0]["id"], players[1]["id"]);
+}
+
+#[test]
+fn saved_run_restores_placement_reasons_and_refuses_a_foreign_diagnostic() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db).unwrap();
+    let l = create(&mut db);
+    let mut held = player("002", "Waitlisted");
+    held["status"] = json!("waitlist");
+    let req = reviewed(
+        &mut db,
+        import(&l, 0, json!([player("001", "River"), held])),
+    );
+    dispatch(&mut db, PROFILE, req).unwrap();
+    let snapshot = opened(&mut db, &l);
+    let players = snapshot["players"].as_array().unwrap();
+    let active = players.iter().find(|p| p["status"] == "active").unwrap();
+    let held = players.iter().find(|p| p["status"] == "waitlist").unwrap();
+    let div = &snapshot["divisions"][0]["id"];
+    let mut req = json!({"type":"saveRoster","operationId":uuid(),"leagueId":l["id"],"expectedRevision":1,"divisionId":div,
+    "teams":[{"id":uuid(),"name":"Team","locked":false,"playerIds":[active["id"]]}],
+    "diagnostics":{"unplaced":[{"reason":"waitlisted","playerIds":[held["id"]]}],"playUp":[
+      {"playerId":held["id"],"kind":"requested-own-division","requested":true,"naturalAge":10,"registeredDivision":div,"playedDivision":div,"heldSeat":false}
+    ]}});
+    let mut wrong = req.clone();
+    wrong["diagnostics"]["unplaced"][0]["playerIds"][0] = json!(uuid());
+    assert!(dispatch(&mut db, PROFILE, wrong)
+        .unwrap_err()
+        .starts_with("INVALID"));
+    assert_eq!(opened(&mut db, &l)["runs"], json!([]));
+    dispatch(&mut db, PROFILE, req.clone()).unwrap();
+    let history = opened(&mut db, &l);
+    let reason = &history["runs"][0]["diagnostics"];
+    assert_eq!(
+        reason["unplaced"][0]["players"][0]["name"],
+        "Waitlisted Example"
+    );
+    assert_eq!(reason["playUp"][0]["playedDivisionName"], "U10");
+    req["operationId"] = json!(uuid());
+    req["expectedRevision"] = json!(2);
+    req["diagnostics"]["playUp"][0]["date_of_birth"] = json!("2016-01-01");
+    assert!(dispatch(&mut db, PROFILE, req)
+        .unwrap_err()
+        .starts_with("INVALID"));
+    assert_eq!(opened(&mut db, &l), history);
+}
+
+#[test]
+fn an_existing_waitlisted_player_retains_only_the_original_seat_after_a_registration_import() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db).unwrap();
+    let league = create(&mut db);
+    let seed = reviewed(
+        &mut db,
+        import(
+            &league,
+            0,
+            json!([player("1", "River"), player("2", "East")]),
+        ),
+    );
+    dispatch(&mut db, PROFILE, seed).unwrap();
+    let snapshot = opened(&mut db, &league);
+    let id = |snap: &Value, key: &str| {
+        snap["players"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["external_registration_id"] == key)
+            .unwrap()["id"]
+            .clone()
+    };
+    let a = uuid();
+    let b = uuid();
+    let incumbent = id(&snapshot, "1");
+    let east = id(&snapshot, "2");
+    let mut save = json!({"type":"saveRoster","leagueId":league["id"],"expectedRevision":1,"operationId":uuid(),"divisionId":snapshot["divisions"][0]["id"],"teams":[{"id":a,"name":"Park","locked":false,"playerIds":[incumbent]},{"id":b,"name":"Hill","locked":false,"playerIds":[east]}]});
+    dispatch(&mut db, PROFILE, save.clone()).unwrap();
+    let mut wait = player("1", "River");
+    wait["status"] = json!("waitlist");
+    let mut unseated = player("4", "Unseated");
+    unseated["status"] = json!("waitlist");
+    let change = reviewed(
+        &mut db,
+        import(&league, 2, json!([wait, player("3", "Late"), unseated])),
+    );
+    dispatch(&mut db, PROFILE, change).unwrap();
+    let next = opened(&mut db, &league);
+    save["operationId"] = json!(uuid());
+    save["expectedRevision"] = json!(3);
+    save["teams"][1]["playerIds"] = json!([east, id(&next, "3")]);
+    let mut moved = save.clone();
+    moved["teams"][0]["playerIds"] = json!([]);
+    moved["teams"][1]["playerIds"] = json!([east, incumbent, id(&next, "3")]);
+    assert!(dispatch(&mut db, PROFILE, moved)
+        .unwrap_err()
+        .starts_with("INVALID"));
+    let mut added = save.clone();
+    added["teams"][0]["playerIds"] = json!([incumbent, id(&next, "4")]);
+    assert!(dispatch(&mut db, PROFILE, added).is_err());
+    dispatch(&mut db, PROFILE, save).unwrap();
+    let persisted = opened(&mut db, &league);
+    assert_eq!(
+        persisted["teams"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == a)
+            .unwrap()["playerIds"],
+        json!([incumbent])
+    );
+    assert_eq!(
+        persisted["players"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == incumbent)
+            .unwrap()["status"],
+        "waitlist"
+    );
+}
+
+#[test]
+fn persists_the_reviewed_buddy_name_and_played_division_and_refuses_foreign_buddies() {
+    let path = std::env::temp_dir().join(format!("squadlogic-reviewed-buddy-{}.sqlite", uuid()));
+    let mut db = Connection::open(&path).unwrap();
+    migrate(&mut db).unwrap();
+    let l = create(&mut db);
+    let r = reviewed(
+        &mut db,
+        import(&l, 0, json!([player("1", "River"), player("2", "Sky")])),
+    );
+    dispatch(&mut db, PROFILE, r).unwrap();
+    let snap = opened(&mut db, &l);
+    let one = &snap["players"][0];
+    let two = &snap["players"][1];
+    let div = &snap["divisions"][0]["id"];
+    let entry = json!({"playerId":one["id"],"kind":"play-up","requested":true,"naturalAge":8,"registeredDivision":div,"playedDivision":div,"heldSeat":false,"buddyFacts":{"playerId":two["id"],"divisionId":div}});
+    let mut save = json!({"type":"saveRoster","operationId":uuid(),"leagueId":l["id"],"expectedRevision":1,"divisionId":div,"teams":[{"id":uuid(),"name":"Team","locked":false,"playerIds":[one["id"],two["id"]]}],"diagnostics":{"unplaced":[],"playUp":[entry]}});
+    save["diagnostics"]["playerFacts"] = json!([{"playerId":one["id"],"placement":"play_up","waitlisted":false,"naturalAge":8},{"playerId":two["id"],"placement":"unknown","waitlisted":false,"naturalAge":null}]);
+    let mut missing = save.clone();
+    missing["diagnostics"]["playerFacts"]
+        .as_array_mut()
+        .unwrap()
+        .pop();
+    assert!(dispatch(&mut db, PROFILE, missing).is_err());
+    let mut foreign = save.clone();
+    foreign["diagnostics"]["playUp"][0]["buddyFacts"]["playerId"] = json!(uuid());
+    assert!(dispatch(&mut db, PROFILE, foreign).is_err());
+    let mut wrong = save.clone();
+    wrong["diagnostics"]["playUp"][0]["buddyFacts"]["divisionId"] = json!(uuid());
+    assert!(dispatch(&mut db, PROFILE, wrong).is_err());
+    dispatch(&mut db, PROFILE, save.clone()).unwrap();
+    drop(db);
+    let mut db = Connection::open(&path).unwrap();
+    migrate(&mut db).unwrap();
+    let historical = opened(&mut db, &l)["runs"][0]["diagnostics"]["playUp"][0].clone();
+    assert_eq!(historical["buddyId"], two["id"]);
+    assert_eq!(
+        historical["buddyName"],
+        format!("{} Example", two["first_name"].as_str().unwrap())
+    );
+    assert_eq!(historical["buddyDivision"], *div);
+    assert_eq!(historical["buddyDivisionName"], "U10");
+    assert_eq!(historical["buddyInPlayedDivision"], true);
+    save["operationId"] = json!(uuid());
+    save["expectedRevision"] = json!(2);
+    save["diagnostics"]["playUp"][0]["buddyFacts"] = json!({"playerId":null,"divisionId":null});
+    dispatch(&mut db, PROFILE, save).unwrap();
+    assert_eq!(
+        opened(&mut db, &l)["runs"][0]["diagnostics"]["playUp"][0].get("buddyId"),
+        Some(&Value::Null)
+    );
+    drop(db);
+    std::fs::remove_file(path).unwrap();
+}

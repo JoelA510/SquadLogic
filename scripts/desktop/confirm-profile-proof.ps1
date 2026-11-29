@@ -16,7 +16,7 @@ $phases = @('initial', 'relaunch', 'upgraded', 'relaunch', 'relaunch', 'clean')
 if ($events.Count -ne $phases.Count) { throw 'The second account did not report every installed WebView check.' }
 $marker = [guid]$events[0].marker
 if ($marker -eq [guid]::Empty -or $marker -eq $FirstMarker) { throw 'The two Windows accounts must use independent markers.' }
-$origins = if ($Receipt.configuration -eq 'hosted') { @('bundled', 'hosted') } else { @('bundled') }
+$origins = if ($Receipt.configuration -eq 'hosted') { @('bundled', 'hosted') } elseif ($Receipt.configuration -in @('offline','offline-smoke')) { @('league') } else { @('bundled') }
 for ($i = 0; $i -lt $events.Count; $i++) {
     $event = $events[$i]
     $version = if ($i -lt 2) { $Receipt.predecessor.installer.version } else { $Receipt.candidate.installer.version }

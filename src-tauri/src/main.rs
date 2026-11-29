@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::ptr::null_mut;
+mod local_domain;
 mod local_vault;
 use local_vault::{LocalVault, Profile, Unlocked};
 use tauri::{webview::NewWindowResponse, Manager, State, Url, WebviewWindow, WebviewWindowBuilder};
@@ -82,6 +83,19 @@ fn lock_local_profile(
 }
 
 #[tauri::command]
+fn local_league_action(
+    window: WebviewWindow,
+    state: State<'_, LocalVault>,
+    session: String,
+    request: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    require_local_workspace(&window)?;
+    state.with_connection(&session, |db, profile| {
+        local_domain::dispatch(db, profile, request)
+    })
+}
+
+#[tauri::command]
 fn change_local_profile_lock(
     window: WebviewWindow,
     state: State<'_, LocalVault>,
@@ -155,7 +169,8 @@ fn main() {
             create_local_profile,
             unlock_local_profile,
             lock_local_profile,
-            change_local_profile_lock
+            change_local_profile_lock,
+            local_league_action
         ])
         .setup(|app| {
             app.manage(LocalVault::new(app.path().app_local_data_dir()?));

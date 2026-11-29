@@ -8,6 +8,7 @@ on:
       - 'src-tauri/**'
       - 'scripts/desktop/**'
       - 'tests/desktopProfileProof.Tests.ps1'
+      - 'tests/desktopPackaging.test.js'
       - 'scripts/runViteWithPersistenceEndpoint.js'
       - 'scripts/configurePersistenceEndpoint.js'
       - 'frontend/**'
@@ -23,9 +24,14 @@ on:
         description: Base64 of the one-run recipient's public PEM certificate
         required: true
         type: string
+      workspace:
+        description: Workspace to exercise and privately deliver
+        type: choice
+        options: [offline, hosted]
+        default: offline
       turnstile_site_key:
-        description: Public Turnstile site key configured for the hosted pilot
-        required: true
+        description: Public Turnstile site key for the hosted workspace only
+        required: false
         type: string
 
 permissions: {}
@@ -91,20 +97,21 @@ jobs:
       - name: Check the second-account evidence validator
         run: ./tests/desktopProfileProof.Tests.ps1
 
-      - name: Build and exercise an uncredentialed pull request
+      - name: Install and exercise a local workspace with no cloud credentials
         if: github.event_name == 'pull_request'
-        env:
-          VITE_SUPABASE_URL: https://project-ref.supabase.co
-          VITE_SUPABASE_ANON_KEY: sb_publishable_ci-build-stand-in
-        run: ./scripts/desktop/windows-pilot.ps1 -BundleDirectory "$env:RUNNER_TEMP/pilot/files" -CiSmoke -VerifySecondUser
+        run: ./scripts/desktop/windows-pilot.ps1 -BundleDirectory "$env:RUNNER_TEMP/pilot/files" -OfflineSmoke -VerifySecondUser
+
+      - name: Build and exercise the private offline candidate
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.workspace == 'offline'
+        run: ./scripts/desktop/windows-pilot.ps1 -BundleDirectory "$env:RUNNER_TEMP/pilot/files" -VerifySecondUser
 
       - name: Build and exercise the private hosted candidate
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.workspace == 'hosted'
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
           VITE_TURNSTILE_SITE_KEY: ${{ inputs.turnstile_site_key }}
-        run: ./scripts/desktop/windows-pilot.ps1 -BundleDirectory "$env:RUNNER_TEMP/pilot/files" -VerifySecondUser
+        run: ./scripts/desktop/windows-pilot.ps1 -BundleDirectory "$env:RUNNER_TEMP/pilot/files" -Connected -VerifySecondUser
 
       - name: Exercise the native shell
         working-directory: src-tauri

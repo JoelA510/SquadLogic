@@ -84,7 +84,7 @@ BEGIN
     END IF;
     relation=CASE WHEN loc=ARRAY['results','assignments','[]'] AND key='id' THEN 'practice_assignments'
       WHEN loc=ARRAY['results','assignments','[]'] AND key='teamId' THEN 'teams'
-      WHEN key='slotId' AND loc IN (ARRAY['results','assignments','[]'],ARRAY['results','slotUtilization','[]']) THEN 'practice_slots'
+      WHEN key='slotId' AND loc IN (ARRAY['results','assignments','[]'],ARRAY['results','slotUtilization','[]'],ARRAY['results','edgeEvaluation','slotUtilization','[]']) THEN 'practice_slots'
       WHEN key='baseSlotId' AND loc IN (ARRAY['results','baseSlotDistribution','[]'],ARRAY['results','underutilizedBaseSlots','[]']) THEN 'practice_slots'
       WHEN key='baseSlotId' AND loc[1:2]=ARRAY['results','divisionBaseSlotDistribution'] AND loc[4:5]=ARRAY['baseSlots','[]'] THEN 'practice_slots' END;
     IF loc=ARRAY['parameters'] AND key='organizationId' THEN
@@ -99,7 +99,7 @@ BEGIN
   RETURN result;
 END $part$);
   EXECUTE stmt;
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM '24562c6e3781b263aade10073789eb62' THEN RAISE EXCEPTION 'Unexpected desktop_practice_report_ids body'; END IF;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM 'ac6f4b2013d1dd0c808e2dbcf5a680b5' THEN RAISE EXCEPTION 'Unexpected desktop_practice_report_ids body'; END IF;
 END $change$;
 DO $change$ DECLARE fn regprocedure='public.desktop_team_report_value(uuid,jsonb,jsonb,jsonb)'::regprocedure; stmt text=pg_get_functiondef(fn); BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM 'd2efc83fbe9118f47a2cd0a902028819' THEN RAISE EXCEPTION 'Unexpected desktop_team_report_value body'; END IF;

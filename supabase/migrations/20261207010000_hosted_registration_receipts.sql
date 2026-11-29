@@ -14,7 +14,8 @@ BEGIN
     OR j.season_settings_id IS NULL OR NOT EXISTS(SELECT FROM public.season_settings s WHERE s.id=j.season_settings_id AND s.organization_id=j.organization_id)
     OR (j.age_rule_season_id IS NOT NULL AND j.age_rule_season_id<>j.season_settings_id)
     OR (j.storage_path IS NOT NULL AND (label='' OR label<>btrim(label) OR char_length(label)>200 OR label IN ('.','..') OR label~'[[:cntrl:]:*?"<>|]' OR strpos(label,chr(92))>0))
-    OR j.total_rows<0 OR j.processed_rows<0 OR j.processed_rows>j.total_rows
+    OR j.total_rows<0 OR j.processed_rows<0 OR (j.processed_rows>j.total_rows AND NOT coalesce(
+      j.total_rows=0 AND result->'total_promoted_rows'=to_jsonb(j.processed_rows),false))
     OR (j.error_summary IS NOT NULL AND j.error_summary NOT IN ('{}'::jsonb,'{"rowErrors":[]}'::jsonb))
     OR (j.warning_summary IS NOT NULL AND (jsonb_typeof(j.warning_summary)<>'object' OR j.warning_summary-ARRAY['finalize','buddy_pairs']<>'{}'::jsonb))
   THEN RETURN NULL; END IF;
@@ -43,18 +44,14 @@ DO $change$ DECLARE definition text=pg_get_functiondef('public.desktop_core_proj
   EXECUTE definition;
 END $change$;
 DO $checked$ BEGIN IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.desktop_core_projection(uuid,uuid)'::regprocedure) IS DISTINCT FROM '230e22bc609595e4ebb23d35a9736a01' THEN RAISE EXCEPTION 'Unexpected desktop_core_projection body'; END IF; END $checked$;
-DO $guard$ BEGIN
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.desktop_begin_organization_snapshot(uuid)'::regprocedure) IS DISTINCT FROM '7ae1470a62489784812b74b18da1edb1' THEN RAISE EXCEPTION 'Unexpected desktop_begin_organization_snapshot body'; END IF;
-  EXECUTE replace(pg_get_functiondef('public.desktop_begin_organization_snapshot(uuid)'::regprocedure),'FUNCTION public.desktop_begin_organization_snapshot(','FUNCTION public.desktop_before_web_job_begin_organization_snapshot(');
-END $guard$;
-REVOKE ALL ON FUNCTION public.desktop_before_web_job_begin_organization_snapshot(uuid) FROM PUBLIC,anon,authenticated,service_role;
-DO $change$ DECLARE definition text=pg_get_functiondef('public.desktop_begin_organization_snapshot(uuid)'::regprocedure); BEGIN
-  definition=replace(definition,$patch$      'import_jobs','import_application_records'$patch$,$patch$      'import_application_records'$patch$);
-  definition=replace(definition,$patch$    IF cardinality(unhandled)>0$patch$,$patch$    IF EXISTS(SELECT FROM public.import_jobs j WHERE j.organization_id=p_organization_id AND public.desktop_hosted_registration_receipt(j) IS NULL) THEN unhandled=array_append(unhandled,'unavailable or unfinished import receipts'); END IF;
-    IF cardinality(unhandled)>0$patch$);
-  EXECUTE definition;
+DO $change$ DECLARE fn regprocedure='public.desktop_begin_organization_snapshot(uuid)'::regprocedure; stmt text=pg_get_functiondef(fn); BEGIN
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM '7ae1470a62489784812b74b18da1edb1' THEN RAISE EXCEPTION 'Unexpected desktop_begin_organization_snapshot body'; END IF;
+  stmt=replace(stmt,$part$      'import_jobs','import_application_records'$part$,$part$      'import_application_records'$part$);
+  stmt=replace(stmt,$part$    IF cardinality(unhandled)>0$part$,$part$    IF EXISTS(SELECT FROM public.import_jobs j WHERE j.organization_id=p_organization_id AND public.desktop_hosted_registration_receipt(j) IS NULL) THEN unhandled=array_append(unhandled,'unavailable or unfinished import receipts'); END IF;
+    IF cardinality(unhandled)>0$part$);
+  EXECUTE stmt;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM '5e239a97f4cbeadbf40104ed05330e74' THEN RAISE EXCEPTION 'Unexpected desktop_begin_organization_snapshot body'; END IF;
 END $change$;
-DO $checked$ BEGIN IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.desktop_begin_organization_snapshot(uuid)'::regprocedure) IS DISTINCT FROM '5e239a97f4cbeadbf40104ed05330e74' THEN RAISE EXCEPTION 'Unexpected desktop_begin_organization_snapshot body'; END IF; END $checked$;
 DO $guard$ BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.desktop_registration_valid_batch(jsonb)'::regprocedure) IS DISTINCT FROM '4de549cf3cf5f92c0a1d8bf2d44f87b7' THEN RAISE EXCEPTION 'Unexpected desktop_registration_valid_batch body'; END IF;
   EXECUTE replace(pg_get_functiondef('public.desktop_registration_valid_batch(jsonb)'::regprocedure),'FUNCTION public.desktop_registration_valid_batch(','FUNCTION public.desktop_before_web_job_registration_valid_batch(');
@@ -73,3 +70,12 @@ CREATE OR REPLACE FUNCTION public.desktop_registration_valid_batch(p jsonb) RETU
       OR NOT public.desktop_valid_registration_review(entry#>'{receipt,outcome,registrationReview}'))) END
 $fn$;
 DO $checked$ BEGIN IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.desktop_registration_valid_batch(jsonb)'::regprocedure) IS DISTINCT FROM 'c906fd412a474fbacc0f2d5454357d91' THEN RAISE EXCEPTION 'Unexpected desktop_registration_valid_batch body'; END IF; END $checked$;
+
+-- Some completed web imports retain the initial zero estimate. Require independent final counts.
+DO $change$ DECLARE fn regprocedure='public.desktop_check_registration_graph(uuid,jsonb)'::regprocedure; BEGIN
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM 'c34c979911b7c55bb5f828a2b20adff6' THEN RAISE EXCEPTION 'Unexpected desktop_check_registration_graph body'; END IF;
+  EXECUTE replace(pg_get_functiondef(fn),$part$(p#>>'{receipt,processedRows}')::bigint>(p#>>'{receipt,totalRows}')::bigint$part$,$part$((p#>>'{receipt,processedRows}')::bigint>(p#>>'{receipt,totalRows}')::bigint AND NOT coalesce(
+                 p#>>'{receipt,source}'='hosted' AND p#>>'{receipt,totalRows}'='0'
+                 AND p#>'{receipt,outcome,registrationReview,finalize,total_promoted_rows}'=p#>'{receipt,processedRows}',false))$part$);
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM '74183e60c67dc9b56ed1dce7a855bbb2' THEN RAISE EXCEPTION 'Unexpected updated desktop_check_registration_graph body'; END IF;
+END $change$;

@@ -1,6 +1,6 @@
 BEGIN;
 DO $undo$ BEGIN
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.desktop_run_receipt(public.scheduler_runs)'::regprocedure) IS DISTINCT FROM 'fc833e87dbc236ce8ddad9762660b77e' THEN RAISE EXCEPTION 'Unexpected practice scheduler function body'; END IF;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.desktop_run_receipt(public.scheduler_runs)'::regprocedure) IS DISTINCT FROM '6e35a311fb31f17a6bd5d91b83ccc741' THEN RAISE EXCEPTION 'Unexpected practice scheduler function body'; END IF;
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.desktop_run_before_practice_report(public.scheduler_runs)'::regprocedure) IS DISTINCT FROM '4af81ccd071c3894f13e9836f8dc8bb6' THEN RAISE EXCEPTION 'Unexpected practice scheduler function body'; END IF;
   EXECUTE replace(pg_get_functiondef('public.desktop_run_before_practice_report(public.scheduler_runs)'::regprocedure),'FUNCTION public.desktop_run_before_practice_report(','FUNCTION public.desktop_run_receipt(');
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.desktop_run_receipt(public.scheduler_runs)'::regprocedure) IS DISTINCT FROM '4af81ccd071c3894f13e9836f8dc8bb6' THEN RAISE EXCEPTION 'Unexpected practice scheduler function body'; END IF;

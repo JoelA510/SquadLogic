@@ -1,7 +1,7 @@
 BEGIN;
 \set squadlogic_fixture_include 1
 \ir _fixtures.sql
-SELECT plan(12);
+SELECT plan(15);
 \set alice '11111111-1111-1111-1111-111111111111'
 \set bob '22222222-2222-2222-2222-222222222222'
 SELECT gen_random_uuid() AS source, gen_random_uuid() AS season, gen_random_uuid() AS job \gset
@@ -13,8 +13,8 @@ INSERT INTO public.import_jobs(id,organization_id,season_settings_id,job_type,st
  created_at,started_at,completed_at,last_heartbeat_at,total_rows,processed_rows,progress_percent,age_rule_season_id,
  age_rule_revision,warning_summary,efficiency_metadata)
 VALUES(:'job',:'source',:'season','registration','completed','private-prefix/Rosters.csv',:'alice',
- '2027-01-21T18:00Z','2027-01-21T18:01Z','2027-01-21T18:04Z','2027-01-21T18:03Z',5,5,100,:'season',0,
- '{"finalize":{"status":"completed","staged_rows":5,"inserted_players":3,"updated_players":2},"buddy_pairs":{"status":"completed","requested_rows":2,"materialized_pairs":1}}',
+ '2027-01-21T18:00Z','2027-01-21T18:01Z','2027-01-21T18:04Z','2027-01-21T18:03Z',0,5,100,:'season',0,
+ '{"finalize":{"status":"completed","staged_rows":5,"total_promoted_rows":5,"inserted_players":3,"updated_players":2},"buddy_pairs":{"status":"completed","requested_rows":2,"materialized_pairs":1}}',
  '{"latency":0,"efficiency":100,"needs_confirmation":["Registration ID"]}');
 SELECT set_config('request.jwt.claim.sub',:'alice',true);
 SET LOCAL ROLE authenticated;
@@ -31,6 +31,11 @@ SELECT ok(NOT public.desktop_registration_valid_batch(jsonb_build_array(jsonb_se
 SELECT ok(NOT public.desktop_registration_valid_batch(jsonb_build_array(jsonb_set(:'doc','{receipt,source}','"local"'))),'hosted evidence cannot claim a local origin');
 SELECT ok(NOT public.desktop_registration_valid_batch(jsonb_build_array(jsonb_set(:'doc','{receipt,effectSet,reason}','"noJobUndo"'))),'origin-only undo availability is preserved');
 SELECT ok(NOT public.desktop_registration_valid_batch(jsonb_build_array(jsonb_set(:'doc','{receipt,outcome,registrationReview,efficiency,needs_confirmation}','["Unrecognized column"]'))),'only recognized mapping labels can travel');
+SELECT is(:'doc'::jsonb#>'{receipt,totalRows}','0'::jsonb,'a missing initial estimate retains the recorded zero even after five rows were promoted');
+SELECT ok((SELECT public.desktop_hosted_registration_receipt(jsonb_populate_record(j,'{"total_rows":1}')) IS NULL FROM public.import_jobs j WHERE id=:'job'),
+  'a nonzero estimate below the processed count remains inconsistent');
+SELECT ok((SELECT public.desktop_hosted_registration_receipt(jsonb_populate_record(j,'{"warning_summary":{}}')) IS NULL FROM public.import_jobs j WHERE id=:'job'),
+  'the zero estimate requires the original finalizer to confirm the promoted count');
 UPDATE public.import_jobs SET status='processing' WHERE id=:'job';
 SET LOCAL ROLE authenticated;
 SELECT throws_ok(format('SELECT public.desktop_begin_organization_snapshot(%L)',:'source'),'0A000',NULL,'an unfinished import keeps the season from being marked available offline');

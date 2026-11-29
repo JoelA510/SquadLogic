@@ -90,7 +90,6 @@
     "desktop_availability_rows(p_org uuid) returns TABLE(relation_name text, host_id uuid, division_id uuid, anchor_date date, content jsonb, edited_at timestamp with time zone)",
     "desktop_base_schedule_review_rows(p_org uuid) returns TABLE(relation_name text, host_id uuid, content jsonb, edited_at timestamp with time zone)",
     "desktop_basic_run_receipt(r scheduler_runs) returns jsonb",
-    "desktop_before_web_job_begin_organization_snapshot(p_organization_id uuid) returns jsonb",
     "desktop_before_web_job_core_projection(p_org uuid, p_family uuid) returns TABLE(relation_name text, host_id uuid, content jsonb, edited_at timestamp with time zone)",
     "desktop_before_web_job_registration_valid_batch(p jsonb) returns boolean",
     "desktop_begin_organization_snapshot(p_organization_id uuid) returns jsonb",

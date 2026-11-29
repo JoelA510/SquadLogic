@@ -59,6 +59,25 @@ describe('organization connections', () => {
       remember: true,
     });
   });
+  it('opens the deployment website to manage a remembered account while working offline', async () => {
+    const invoke = vi.fn(async (_, { request }) => {
+      if (request.type === 'list') return { connections: [{ ...row, connected: false }] };
+      if (request.type === 'openAccessManagement') return { status: 'opened' };
+      throw Error('Unexpected command');
+    });
+    view(invoke);
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Manage desktop access in browser' })
+    );
+    expect(
+      await screen.findByText('Opened desktop access settings in your browser.')
+    ).toBeVisible();
+    expect(invoke.mock.calls.at(-1)[1].request).toEqual({
+      type: 'openAccessManagement',
+      connectionId,
+    });
+  });
+
   it('requires a second decision before forgetting and verifies the native receipt', async () => {
     let attempts = 0;
     const invoke = vi.fn(async (_, { request }) => {

@@ -60,6 +60,9 @@ pub(crate) enum Action {
     OpenWorkspace {
         connection_id: Uuid,
     },
+    OpenAccessManagement {
+        connection_id: Uuid,
+    },
     Disconnect {
         connection_id: Uuid,
     },
@@ -133,13 +136,20 @@ pub(crate) fn run(
         vault.with_deployment(session, |_, _| Ok(()))?;
         match action {
             Action::List => unreachable!(),
-            Action::OpenWorkspace { connection_id } => {
+            Action::OpenWorkspace { connection_id }
+            | Action::OpenAccessManagement { connection_id } => {
+                let manage_access = matches!(action, Action::OpenAccessManagement { .. });
                 let site = vault.with_deployment(session, |db, _| {
                     let saved = store::find(db, connection_id)?;
                     let configured = saved.project.deployment.normalized(false)?;
-                    Url::parse(&configured.auth_origin).map_err(|_| {
-                        "CONNECTION_SETUP: The saved workspace website is invalid.".into()
-                    })
+                    let mut url = Url::parse(&configured.auth_origin).map_err(|_| {
+                        "CONNECTION_SETUP: The saved workspace website is invalid.".to_owned()
+                    })?;
+                    if manage_access {
+                        url.set_path("/desktop/access");
+                        url.set_fragment(Some(&format!("account={}", saved.user)));
+                    }
+                    Ok(url)
                 })?;
                 open(&site)?;
                 Ok(json!({"status":"opened"}))

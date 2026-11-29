@@ -40,6 +40,11 @@ export function createDesktopConnectionClient(session, invoke = invokeDesktop) {
         { type: 'openWorkspace', connectionId: id.parse(connectionId) },
         z.object({ status: z.literal('opened') })
       ),
+    openAccessManagement: (connectionId) =>
+      call(
+        { type: 'openAccessManagement', connectionId: id.parse(connectionId) },
+        z.object({ status: z.literal('opened') })
+      ),
     list: () => call({ type: 'list' }, z.object({ connections: z.array(connection) })),
     beginOfficial: () => call({ type: 'beginOfficial' }, waiting),
     begin: (deployment) => call({ type: 'begin', deployment }, waiting),

@@ -121,9 +121,7 @@ export default function DesktopConnections({
           ? 'Saved sign-in forgotten.'
           : type === 'disconnect'
             ? 'Working offline.'
-            : type === 'revoke'
-              ? 'Organization session revoked.'
-              : 'Organization connection resumed.'
+            : 'Organization connection resumed.'
       );
       load();
     });
@@ -139,7 +137,7 @@ export default function DesktopConnections({
       }}
     >
       <div className="local-fields">
-        <p>Local profile · {profile.name}</p>
+        <p>Local profile Â· {profile.name}</p>
         {message && <p role="status">{message}</p>}
         {action.error && <p role="alert">{action.error}</p>}
         {readError && (
@@ -191,7 +189,7 @@ export default function DesktopConnections({
                         <option value="">Choose an organization</option>
                         {orgs.map((o) => (
                           <option key={o.organizationId} value={o.organizationId}>
-                            {o.name} · {o.role}
+                            {o.name} Â· {o.role}
                           </option>
                         ))}
                       </select>
@@ -235,23 +233,17 @@ export default function DesktopConnections({
           </>
         ) : (
           <>
-            {list === null && !readError && <p role="status">Reading saved connections…</p>}
+            {list === null && !readError && <p role="status">Reading saved connectionsâ€¦</p>}
             {list?.map((row) => (
               <section key={row.connectionId} className="card local-panel">
                 <h3>{row.organizationName}</h3>
                 <p>
-                  {row.apiOrigin} · {row.role} · {row.connected ? 'Connected' : 'Offline'} ·{' '}
+                  {row.apiOrigin} Â· {row.role} Â· {row.connected ? 'Connected' : 'Offline'} Â·{' '}
                   {row.remembered ? 'Remembered on this profile' : 'This session'}
                 </p>
-                {confirmation?.id === row.connectionId ? (
+                {confirmation === row.connectionId ? (
                   <>
-                    <p>
-                      {confirmation.type === 'revoke'
-                        ? 'Revoke this connected session on ' + row.organizationName + '?'
-                        : 'Forget the saved sign-in for ' +
-                          row.organizationName +
-                          ' on this profile?'}
-                    </p>
+                    <p>Forget the saved sign-in for {row.organizationName} on this profile?</p>
                     <div className="local-actions">
                       <Button
                         variant="secondary"
@@ -263,9 +255,9 @@ export default function DesktopConnections({
                       <Button
                         variant="danger"
                         disabled={action.busy}
-                        onClick={() => manage(confirmation.type, row)}
+                        onClick={() => manage('forget', row)}
                       >
-                        Confirm {confirmation.type === 'revoke' ? 'revoke' : 'forget'}
+                        Confirm forget
                       </Button>
                     </div>
                   </>
@@ -284,7 +276,7 @@ export default function DesktopConnections({
                       <Button
                         variant="ghost"
                         disabled={action.busy}
-                        onClick={() => setConfirmation({ id: row.connectionId, type: 'forget' })}
+                        onClick={() => setConfirmation(row.connectionId)}
                       >
                         Forget sign-in
                       </Button>
@@ -303,13 +295,18 @@ export default function DesktopConnections({
                         Open organization in browser
                       </Button>
                     )}
-                    {row.connected && (
+                    {(row.connected || row.remembered) && (
                       <Button
                         variant="ghost"
                         disabled={action.busy}
-                        onClick={() => setConfirmation({ id: row.connectionId, type: 'revoke' })}
+                        onClick={() =>
+                          void action.run(async () => {
+                            await client.openAccessManagement(row.connectionId);
+                            setMessage('Opened desktop access settings in your browser.');
+                          })
+                        }
                       >
-                        Revoke session
+                        Manage desktop access in browser
                       </Button>
                     )}
                   </div>

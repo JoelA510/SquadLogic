@@ -101,6 +101,21 @@ fn saved_deployment_metadata_and_grants_are_profile_scoped() {
     )
     .unwrap();
     assert_eq!(workspace["status"], "opened");
+    let management = run(
+        &vault,
+        &Operations::default(),
+        &again.session,
+        Action::OpenAccessManagement { connection_id: id },
+        |url| {
+            assert_eq!(
+                url.as_str(),
+                format!("https://league.example/desktop/access#account={user}")
+            );
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(management["status"], "opened");
     let listed = offline(&again.session, Action::List).unwrap();
     assert_eq!(listed["connections"][0]["connected"], false);
     assert_eq!(listed["connections"][0]["remembered"], true);

@@ -197,6 +197,14 @@ the exact approved authentication return URL required by your release, the accou
 flow and `/auth/reset-password`. Configure the site's CAPTCHA keys and outbound mail provider
 before testing invite and recovery links. [Supabase redirect configuration](https://supabase.com/docs/guides/auth/redirect-urls)
 
+## Manage desktop access
+
+**Forget sign-in** in SquadLogic Desktop removes the saved sign-in for the selected local
+profile. To revoke this account’s desktop access across devices, choose **Manage desktop
+access in browser**. Sign in to the deployment website using the same account, review the
+scope, and confirm. The website checks the grant again after revocation. Other accounts
+keep their grants, and existing offline copies stay on their devices.
+
 ## Transfer one league
 
 On releases supporting encrypted league transfer and synchronization, verify the source, destination

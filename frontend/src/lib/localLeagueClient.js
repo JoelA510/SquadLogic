@@ -20,6 +20,38 @@ export function createLocalLeagueClient(session, invoke = invokeDesktop, boundSe
       action({ type: 'createLeague', operationId, name, seasonName, seasonYear }),
     readLeague: (leagueId, seasonId = undefined) =>
       action({ type: 'readLeague', leagueId, ...(seasonId ? { seasonId } : {}) }),
+    setTeamRosterLocked: (
+      leagueId,
+      seasonId,
+      expectedRevision,
+      { teamId, locked },
+      operationId = crypto.randomUUID()
+    ) =>
+      action({
+        type: 'changeTeam',
+        leagueId,
+        seasonId,
+        expectedRevision,
+        teamId,
+        operationId,
+        edit: { type: 'lock', locked },
+      }),
+    renameTeam: (
+      leagueId,
+      seasonId,
+      expectedRevision,
+      { teamId, name },
+      operationId = crypto.randomUUID()
+    ) =>
+      action({
+        type: 'changeTeam',
+        leagueId,
+        seasonId,
+        expectedRevision,
+        teamId,
+        operationId,
+        edit: { type: 'rename', name },
+      }),
     saveDivisionRosterLimits: (
       leagueId,
       expectedRevision,

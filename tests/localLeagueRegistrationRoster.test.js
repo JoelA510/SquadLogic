@@ -8,10 +8,38 @@ import {
   restoreLocalRosterReview,
 } from '../frontend/src/lib/localLeagueTeaming.js';
 import { parseLocalLeagueResponse } from '../frontend/src/lib/localLeagueSchemas.js';
+import { createLocalLeagueClient } from '../frontend/src/lib/localLeagueClient.js';
 
 import { summarizePlacementReview } from '../frontend/src/utils/placementReview.js';
 const division = { id: '35503d44-86c4-4448-8c72-e3990cf4e78f', name: 'U10' };
 const league = { seasonYear: 2026, ageCutoffMode: 'school_year_aug_jul' };
+it('sends explicit team edits to the selected season and detects the wrong target in an acknowledgment', async () => {
+  const teamId = crypto.randomUUID(),
+    leagueId = crypto.randomUUID(),
+    seasonId = crypto.randomUUID();
+  const requests = [];
+  const client = createLocalLeagueClient('test', async (_command, { request }) => {
+    requests.push(request);
+    return {
+      id: request.edit.type === 'lock' ? teamId : crypto.randomUUID(),
+      revision: request.expectedRevision + 1,
+    };
+  });
+  await expect(
+    client.setTeamRosterLocked(leagueId, seasonId, 3, { teamId, locked: false })
+  ).resolves.toEqual({ id: teamId, revision: 4 });
+  await expect(client.renameTeam(leagueId, seasonId, 4, { teamId, name: 'North' })).rejects.toThrow(
+    /unreadable/
+  );
+  expect(requests[0]).toMatchObject({
+    leagueId,
+    seasonId,
+    teamId,
+    expectedRevision: 3,
+    edit: { type: 'lock', locked: false },
+  });
+  expect(requests[1].edit).toEqual({ type: 'rename', name: 'North' });
+});
 const initial = { league, divisions: [division], players: [], teams: [], runs: [] };
 const header =
   'Registration ID,First Name,Last Name,Date of Birth,Division,Waitlist,Parent Email,Medical Info';

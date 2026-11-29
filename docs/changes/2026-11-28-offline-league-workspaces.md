@@ -80,6 +80,10 @@ For history, reschedule a game and a practice, move a player between two named t
 
 ## Risks, rollback and decision
 
+Offline administrators can explicitly rename or lock a saved team. A locked roster must be
+unlocked before renaming. Both actions retain the team ID and its memberships. The desktop keeps
+the selected team open after saving and reuses the operation ID when retrying a lost response.
+
 Duplicating a database rule in a local adapter can change a league's outcome. A parity failure blocks that workflow's release and yields a named failing fixture. Power loss, a full disk or interrupted sync must leave a recoverable last commit. Before an incompatible local upgrade, make and verify a recoverable checkpoint. Roll out online schema additions compatibly through CI, guard migration replacements, and supply the repository's smoke and revert scripts. Restore displaced record versions through an audited new revision. Keep archives outside the app-owned uninstall directory.
 
 This work serves existing league administrators and retains the existing data-minimization contract. The approved exception to AGENTS.md §2 applies only to the device's local store, whether connected or disconnected, with local authorization on every read and write. All shared Supabase access continues through organization-scoped RLS. The offline target has its own installed acceptance criteria. [Product brief](../product.md) · [Repository rules](../../AGENTS.md)

@@ -131,6 +131,14 @@ enum Action {
         league_id: String,
         season_id: String,
     },
+    ChangeTeam {
+        league_id: String,
+        season_id: String,
+        expected_revision: i64,
+        operation_id: String,
+        team_id: String,
+        edit: roster::Edit,
+    },
     ChangeSchedule {
         league_id: String,
         season_id: String,
@@ -362,6 +370,7 @@ fn perform(db: &mut Connection, profile: &str, request: Value) -> Result<Value> 
         | Action::CreateSeason { operation_id, .. }
         | Action::SaveSeasonSettings { operation_id, .. }
         | Action::ChangeSchedule { operation_id, .. }
+        | Action::ChangeTeam { operation_id, .. }
         | Action::SaveDivisionAgeBand { operation_id, .. }
         | Action::SetActiveSeason { operation_id, .. }
         | Action::SaveFacility { operation_id, .. }
@@ -495,6 +504,25 @@ fn perform(db: &mut Connection, profile: &str, request: Value) -> Result<Value> 
                 diagnostics,
                 expected_revision + 1,
             )?;
+            (league_id, expected_revision + 1, result, changes)
+        }
+        Action::ChangeTeam {
+            league_id,
+            season_id,
+            expected_revision,
+            team_id,
+            edit,
+            ..
+        } => {
+            seasons::write_scope(
+                &tx,
+                profile,
+                &league_id,
+                expected_revision,
+                Some(&season_id),
+            )?;
+            let (result, changes) =
+                roster::edit(&tx, &season_id, &team_id, edit, expected_revision + 1)?;
             (league_id, expected_revision + 1, result, changes)
         }
         Action::ChangeSchedule {

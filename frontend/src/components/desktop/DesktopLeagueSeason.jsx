@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Button from '../ui/Button.jsx';
 import DesktopRegistrationImport from './DesktopRegistrationImport.jsx';
 import DesktopRosterEditor from './DesktopRosterEditor.jsx';
@@ -19,6 +19,8 @@ export default function DesktopLeagueSeason({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [divisionChoice, setDivisionChoice] = useState(null);
+  const [selectedTeamId, setSelectedTeamId] = useState(null);
+  const focusAfterTeamEdit = useRef(null);
   const [page, setPage] = useState('Registration and teams');
   const seasonId = snapshot?.league.seasonId;
   const seasonClient = useMemo(
@@ -100,6 +102,18 @@ export default function DesktopLeagueSeason({
                 onSaved={reload}
                 divisionChoice={divisionChoice}
                 onChooseDivision={setDivisionChoice}
+                selectedTeamId={selectedTeamId}
+                onChooseTeam={setSelectedTeamId}
+                onTeamSaved={(message) => {
+                  focusAfterTeamEdit.current = selectedTeamId;
+                  reload(message);
+                }}
+                teamHeadingRef={(element) => {
+                  if (element && focusAfterTeamEdit.current === selectedTeamId) {
+                    focusAfterTeamEdit.current = null;
+                    element.focus();
+                  }
+                }}
               />
             </div>
           )}

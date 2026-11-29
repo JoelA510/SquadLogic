@@ -14,6 +14,63 @@ pub(super) struct Team {
     player_ids: Vec<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+pub(super) enum Edit {
+    Lock { locked: bool },
+    Rename { name: String },
+}
+
+pub(super) fn edit(
+    db: &Connection,
+    season: &str,
+    team: &str,
+    edit: Edit,
+    revision: i64,
+) -> Result<(Value, Value)> {
+    let (division,name,locked):(String,String,bool)=db.query_row(
+        "SELECT t.division_id,t.name,t.locked FROM local_teams t JOIN local_divisions d ON d.id=t.division_id WHERE t.id=? AND d.season_id=?",
+        params![id(team)?,season],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?))
+    ).optional()?.ok_or_else(||Error("NOT_FOUND: This team is outside the selected season.".into()))?;
+    let before = json!({"name":name,"locked":locked});
+    let (action, after) = match edit {
+        Edit::Lock { locked: desired } => {
+            db.execute(
+                "UPDATE local_teams SET locked=? WHERE id=? AND division_id=?",
+                params![desired, team, division],
+            )?;
+            (
+                if desired {
+                    "team.locked"
+                } else {
+                    "team.unlocked"
+                },
+                json!({"name":name,"locked":desired}),
+            )
+        }
+        Edit::Rename { name: requested } => {
+            if locked {
+                return Err(Error(
+                    "LOCKED: Unlock this named team before renaming it.".into(),
+                ));
+            }
+            let requested = label(&requested, 160)?;
+            if db.query_row("SELECT EXISTS(SELECT 1 FROM local_teams WHERE division_id=? AND id<>? AND name=? COLLATE NOCASE)",params![division,team,requested],|row|row.get::<_,bool>(0))? {
+                return Err(Error("CONFLICT: Another team in this division already has that name.".into()));
+            }
+            db.execute(
+                "UPDATE local_teams SET name=? WHERE id=? AND division_id=?",
+                params![requested, team, division],
+            )?;
+            ("team.renamed", json!({"name":requested,"locked":locked}))
+        }
+    };
+    Ok((
+        json!({"id":team,"revision":revision}),
+        json!({"action":action,"seasonId":season,"divisionId":division,"entityId":team,"before":before,"after":after}),
+    ))
+}
+
 pub(super) fn read(db: &Connection, season: &str) -> Result<Vec<Value>> {
     let mut stmt=db.prepare("SELECT t.id,t.name,t.locked,t.division_id FROM local_teams t JOIN local_divisions d ON d.id=t.division_id WHERE d.season_id=? ORDER BY t.name COLLATE NOCASE,t.id")?;
     let rows = stmt
@@ -85,6 +142,9 @@ pub(super) fn save(
                 return Err(Error(
                     "LOCKED: A locked roster must keep its identity, name and members.".into(),
                 ));
+            }
+            if saved["name"] != team.name {
+                return Err(Error("CONFLICT: The team's saved name differs. Reopen this roster, or use Rename team to change it deliberately.".into()));
             }
         } else if db.query_row(
             "SELECT EXISTS(SELECT 1 FROM local_teams WHERE id=?)",

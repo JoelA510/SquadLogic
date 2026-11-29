@@ -130,6 +130,7 @@ const schemas = {
     previewToken: z.string().regex(/^[a-f0-9]{64}$/),
   }),
   applyRegistrations: registrationReceipt,
+  changeTeam: z.object({ revision: count, id }),
   saveRoster: z.object({ revision: count, runId: id }),
   saveDivisionRosterLimits: z.object({ revision: count, divisionId: id, rosterLimits }),
 };
@@ -152,7 +153,10 @@ export function parseLocalLeagueResponse(request, value) {
         ['minRosterSize', 'maxRosterSize', 'targetTeamSize'].some(
           (key) => result.data.rosterLimits[key] !== request.rosterLimits[key]
         ))) ||
-    (['applyRegistrations', 'saveRoster', 'saveDivisionRosterLimits'].includes(operation) &&
+    (operation === 'changeTeam' && result.data.id !== request.teamId) ||
+    (['changeTeam', 'applyRegistrations', 'saveRoster', 'saveDivisionRosterLimits'].includes(
+      operation
+    ) &&
       result.data.revision !== request.expectedRevision + 1)
   ) {
     throw new Error(

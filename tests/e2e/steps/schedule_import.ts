@@ -390,3 +390,21 @@ Then('the import has no recorded publication baseline', async ({ page }) => {
   await expect(page.getByTestId('schedule-import-baseline')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Roll back this import' })).toBeEnabled();
 });
+
+When(
+  "the connection is restored and I check the reopened import's publication baseline",
+  async ({ page }) => {
+    await page.unroute('**/ImportBaseline.jsx*');
+    await page.goto('/import');
+    await page.getByRole('button', { name: /^games\b/i }).click();
+    const last = page.getByTestId('schedule-import-last');
+    await last.getByRole('button', { name: 'Check publication baseline' }).click();
+    await expect(last).toContainText('No publication baseline was recorded for this import.');
+  }
+);
+
+Then('I can review the current schedule in Exports before publishing it', async ({ page }) => {
+  await page.getByRole('link', { name: 'Review the current schedule in Exports' }).click();
+  await expect(page.getByRole('heading', { name: 'Exports', exact: true })).toBeVisible();
+  await expect(page.getByText(/Nothing has been published yet/)).toBeVisible();
+});

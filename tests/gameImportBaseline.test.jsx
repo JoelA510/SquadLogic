@@ -11,7 +11,7 @@
 // hand: every row a reader reads was written by a writer of the app.
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ADMIN,
@@ -602,6 +602,100 @@ describe('(5) a roll back does not silently leave a baseline that describes game
     expect((await screen.findByTestId('schedule-import-baseline-rolled-back')).textContent).toMatch(
       ROLLED_NOTE
     );
+  });
+
+  it('looks up the exact baseline of a completed import when the panel reopens', async () => {
+    const first = render(<ScheduleImportPanel />);
+    await toConfirm();
+    await confirm();
+    await baselineNotice();
+    first.unmount();
+    render(<ScheduleImportPanel />);
+    const last = await screen.findByTestId('schedule-import-last');
+    fireEvent.click(within(last).getByRole('button', { name: 'Check publication baseline' }));
+    expect(
+      await within(last).findByText(/This import recorded published baseline v1/)
+    ).toBeVisible();
+    expect(await table('publication_baselines')).toHaveLength(1);
+  });
+
+  it('guides a reopened import with no baseline to review the current schedule without publishing', async () => {
+    const first = render(<ScheduleImportPanel />);
+    await toConfirm();
+    fireEvent.click(checkbox(RECORD));
+    await confirm();
+    first.unmount();
+    // A separate publication means that finding none must be specific to THIS completed job.
+    await mockSupabase.rpc('admin_publish_schedule_baseline', {
+      p_organization_id: ORG,
+      p_document: await otherBaselineDocument(),
+    });
+    render(<ScheduleImportPanel />);
+    const last = await screen.findByTestId('schedule-import-last');
+    fireEvent.click(within(last).getByRole('button', { name: 'Check publication baseline' }));
+    expect(
+      await within(last).findByText(/No publication baseline was recorded for this import/)
+    ).toBeVisible();
+    expect(
+      within(last).getByRole('link', { name: 'Review the current schedule in Exports' })
+    ).toHaveAttribute('href', '/exports');
+    expect(await table('publication_baselines')).toHaveLength(1);
+  });
+
+  it('keeps a refused lookup distinct from a missing baseline and allows another check', async () => {
+    const first = render(<ScheduleImportPanel />);
+    await toConfirm();
+    await confirm();
+    await baselineNotice();
+    first.unmount();
+    render(<ScheduleImportPanel />);
+    const last = await screen.findByTestId('schedule-import-last');
+    const check = within(last).getByRole('button', { name: 'Check publication baseline' });
+    const from = mockSupabase.from.bind(mockSupabase);
+    const intercepted = vi.spyOn(mockSupabase, 'from').mockImplementation((tableName) => {
+      if (tableName === 'publication_baselines') throw new Error('baselines unavailable');
+      return from(tableName);
+    });
+    fireEvent.click(check);
+    expect(
+      await within(last).findByText(/could not be checked.*baselines unavailable/)
+    ).toBeVisible();
+    expect(within(last).queryByRole('link')).toBeNull();
+    intercepted.mockRestore();
+    fireEvent.click(check);
+    expect(await within(last).findByText(/recorded published baseline v1/)).toBeVisible();
+  });
+
+  it('makes the check available again if the reopened read never answers', async () => {
+    const first = render(<ScheduleImportPanel />);
+    await toConfirm();
+    await confirm();
+    await baselineNotice();
+    first.unmount();
+    render(<ScheduleImportPanel />);
+    const last = await screen.findByTestId('schedule-import-last');
+    const check = within(last).getByRole('button', { name: 'Check publication baseline' });
+    const from = mockSupabase.from.bind(mockSupabase);
+    const pendingRead = vi.fn(() => new Promise(() => {}));
+    const delayedQuery = {
+      select: () => delayedQuery,
+      eq: () => delayedQuery,
+      maybeSingle: pendingRead,
+    };
+    vi.spyOn(mockSupabase, 'from').mockImplementation((tableName) => {
+      return tableName === 'publication_baselines' ? delayedQuery : from(tableName);
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      fireEvent.click(check);
+      expect(check).toBeDisabled();
+      await waitFor(() => expect(pendingRead).toHaveBeenCalled());
+      act(() => vi.advanceTimersByTime(60000));
+      expect(within(last).getByText(/received no answer within a minute/)).toBeVisible();
+      expect(check).toBeEnabled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('CONTROL: an import that recorded no baseline says nothing about one when it is rolled back', async () => {

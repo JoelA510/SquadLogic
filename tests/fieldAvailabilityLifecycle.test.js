@@ -153,6 +153,10 @@ describe('field availability lifecycle', () => {
       p_import_job_id: job.id,
     });
     expect(rb.error).toBeNull();
+    expect(getMockData('import_jobs').find((row) => row.id === job.id)).toMatchObject({
+      status: 'needs_fix',
+      warning_summary: { availability_rollback: { deleted_profiles: 1 } },
+    });
     expect(getMockData('field_availability_profiles').length).toBe(0);
     expect(getMockData('field_availability_profile_formats').length).toBe(0);
     expect(getMockData('field_blackout_windows').length).toBe(0);

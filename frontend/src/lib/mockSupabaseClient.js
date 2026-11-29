@@ -1611,6 +1611,7 @@ const createMockQuery = (table, data = null) => {
   // A generic read honours the restricted tables' SELECT policies
   // (20261021020000; mockReadPolicies.js says what is and is not mirrored).
   let results = data || getMockData(table);
+  const sortKeys = [];
   if (!data && RESTRICTED_TABLES.includes(table)) {
     results = applyMockReadPolicy(getDB(), table, results, mockSessionUserId());
   }
@@ -1914,10 +1915,17 @@ const createMockQuery = (table, data = null) => {
       results = results.filter((item) => valStrings.includes(String(item[col])));
       return proxy;
     },
-    order: (col, { ascending } = { ascending: true }) => {
+    order: (col, { ascending = true, nullsFirst = !ascending } = {}) => {
+      sortKeys.push({ col, ascending, nullsFirst });
       results = [...results].sort((a, b) => {
-        if (a[col] < b[col]) return ascending ? -1 : 1;
-        if (a[col] > b[col]) return ascending ? 1 : -1;
+        for (const key of sortKeys) {
+          const left = a[key.col];
+          const right = b[key.col];
+          if (left == null && right != null) return key.nullsFirst ? -1 : 1;
+          if (right == null && left != null) return key.nullsFirst ? 1 : -1;
+          if (left < right) return key.ascending ? -1 : 1;
+          if (left > right) return key.ascending ? 1 : -1;
+        }
         return 0;
       });
       return proxy;
@@ -6920,6 +6928,8 @@ export const mockSupabase = {
 
     if (name === 'rollback_field_availability_import_job') {
       const { p_import_job_id } = params || {};
+      const job = (db.import_jobs || []).find((item) => item.id === p_import_job_id);
+      if (!job) return { data: null, error: { message: 'Import job not found' } };
       const now = new Date().toISOString();
       const records = (db.import_application_records || []).filter(
         (r) =>
@@ -6953,8 +6963,11 @@ export const mockSupabase = {
         dropByProfile('field_availability_scenario_members', 'profile_id');
         record.rolled_back_at = now;
       });
+      const receipt = { deleted_profiles: records.length };
+      job.status = 'needs_fix';
+      job.warning_summary = { ...job.warning_summary, availability_rollback: receipt };
       saveDB(db);
-      return { data: { status: 'rolled_back', deleted_profiles: records.length }, error: null };
+      return { data: { status: 'rolled_back', ...receipt }, error: null };
     }
 
     if (name === 'rollback_field_import_job') {

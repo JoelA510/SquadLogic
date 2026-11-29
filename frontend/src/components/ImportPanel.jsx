@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useReducer, useRef, useState } from 'react';
 import Papa from 'papaparse';
 import {
   UploadCloud,
@@ -162,7 +162,11 @@ export default function ImportPanel({ onImport }) {
   const fileInputId = React.useId();
   const [isDragging, setIsDragging] = useState(false);
   const [file, setFile] = useState(null);
-  const [error, setError] = useState(null);
+  // A repeated rejection is a new alert even when its wording is identical.
+  const [{ message: error, attempt: errorAttempt }, setError] = useReducer(
+    (previous, message) => ({ message, attempt: previous.attempt + 1 }),
+    { message: null, attempt: 0 }
+  );
   const [previewData, setPreviewData] = useState(null);
   const [importType, setImportType] = useState(/** @type {ImportType} */ ('players'));
   // When the required-headers check fails (or the user clicks "Adjust
@@ -206,6 +210,17 @@ export default function ImportPanel({ onImport }) {
   const theme = PERSISTENCE_THEMES.green;
   const isComplete = COMPLETED_IMPORT_STATUSES.has(importStatus);
   const isReadyToApply = importStatus === 'ready_to_apply';
+  const outcomeHeading = useRef(/** @type {HTMLHeadingElement | null} */ (null));
+  const previousStatus = useRef(importStatus);
+  useEffect(() => {
+    if (previousStatus.current === importStatus) return;
+    previousStatus.current = importStatus;
+    const heading = outcomeHeading.current;
+    if (heading && (isReadyToApply || isComplete)) {
+      const active = document.activeElement;
+      if (active === document.body || heading.closest('section')?.contains(active)) heading.focus();
+    }
+  }, [importStatus, isReadyToApply, isComplete]);
   const deferredImportType = activeJob?.warning_summary?.deferred_apply?.import_type;
   // A deferred job's own type is the screen's type from the moment it waits for its confirm to the
   // end of the apply. The screen's local type is only a default (players) after a reload, while the
@@ -278,6 +293,8 @@ export default function ImportPanel({ onImport }) {
       return;
     }
     const selectedFile = e.target.files[0];
+    // Let the browser report a new selection if the same file is chosen again.
+    e.target.value = '';
     validateAndReadFile(selectedFile);
   };
 
@@ -569,7 +586,11 @@ export default function ImportPanel({ onImport }) {
             </div>
           )}
 
-          <h2 className="text-3xl font-display font-bold text-text-primary mb-2">
+          <h2
+            ref={outcomeHeading}
+            tabIndex={-1}
+            className="text-3xl font-display font-bold text-text-primary mb-2"
+          >
             {isComplete
               ? importStatus === 'completed_with_warnings'
                 ? 'Import Applied with Warnings'
@@ -588,6 +609,8 @@ export default function ImportPanel({ onImport }) {
 
           {error && (
             <div
+              key={errorAttempt}
+              role="alert"
               data-testid="import-error-banner"
               className="bg-red-500/10 border border-red-500/20 text-status-error-text px-4 py-2 rounded-lg text-sm mb-6 animate-slideUp flex items-center gap-2"
             >
@@ -1024,6 +1047,8 @@ export default function ImportPanel({ onImport }) {
               </div>
               {error && (
                 <div
+                  key={errorAttempt}
+                  role="alert"
                   data-testid="import-error-banner"
                   className="bg-red-500/10 border border-red-500/20 text-status-error-text px-4 py-2 rounded-lg text-sm mt-2 animate-slideUp flex items-center gap-2"
                 >

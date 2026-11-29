@@ -71,6 +71,51 @@ const empty = {
 const teamName = (id) => (id === home ? 'West' : 'East');
 
 describe('disconnected season scheduling', () => {
+  it('saves a date-only change on an existing unlocked practice', async () => {
+    const record = {
+      id: gameId,
+      divisionId,
+      teamId: home,
+      slotId,
+      firstDate: '2026-09-01',
+      lastDate: '2026-10-31',
+      locked: false,
+    };
+    const client = { editPractice: vi.fn().mockResolvedValue({ revision: 4 }) };
+    render(
+      <DesktopFixtureDetails
+        kind="practices"
+        record={record}
+        facilities={{ ...facilities, practiceSlots: [slot] }}
+        league={league}
+        teamName={teamName}
+        client={client}
+        onSaved={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+    const save = screen.getByRole('button', { name: 'Save fixture change' });
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Last practice date'), {
+      target: { value: '2026-10-20' },
+    });
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(client.editPractice).toHaveBeenCalledWith(
+        leagueId,
+        seasonId,
+        3,
+        {
+          practiceId: gameId,
+          slotId,
+          locked: false,
+          firstDate: '2026-09-01',
+          lastDate: '2026-10-20',
+        },
+        expect.any(String)
+      )
+    );
+  });
   it('generates using the real teams and slots, stages the review, and applies that exact run only after reopening and confirming', async () => {
     const saved = vi.fn();
     const facilityClient = { readFacilities: vi.fn().mockResolvedValue(facilities) };

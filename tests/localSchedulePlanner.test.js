@@ -66,6 +66,65 @@ const fixture = () => ({
   seed: 7,
 });
 describe('offline season generation uses the live game and dated practice engines', () => {
+  it('uses overlapping halves independently and keeps the whole field free of simultaneous fixtures', async () => {
+    const input = fixture();
+    input.snapshot.teams.push(
+      ...[21, 22].map((i) => ({ id: uid(i), name: 'Team ' + i, divisionId: divId }))
+    );
+    const a = uid(23),
+      b = uid(24),
+      full = uid(25);
+    const first = input.facilities.gameSlots[0];
+    const unitSlot = (id, unit, start, end) => ({
+      ...first,
+      id,
+      field_subunit_id: unit,
+      start_time: start,
+      end_time: end,
+      start: '2026-09-12T' + start + ':00-07:00',
+      end: '2026-09-12T' + end + ':00-07:00',
+    });
+    const slots = [
+      unitSlot(gameslot, a, '10:00', '11:00'),
+      unitSlot(uid(26), full, '10:30', '11:30'),
+    ];
+    const facilities = {
+      ...input.facilities,
+      gameSlots: slots,
+      fieldSubunits: [
+        { id: a, label: 'Half A' },
+        { id: b, label: 'Half B' },
+        { id: full, label: 'Full' },
+      ],
+    };
+    const plan = () => prepareLocalSchedule({ ...input, facilities, kind: 'games' });
+    const partial = await plan();
+    expect(partial.assignments).toHaveLength(1);
+    expect(partial.unplaced.filter((g) => g.weekIndex === 1)).toHaveLength(1);
+    expect(partial.assignments.length + partial.unplaced.length).toBe(6);
+    const pinned = { ...partial.assignments[0], published: true };
+    input.schedule.games = [pinned];
+    const reopened = await plan();
+    expect(reopened.assignments).toEqual([pinned]);
+    input.schedule.games = [];
+    slots[0] = { ...slots[0], capacity: 2 };
+    expect((await plan()).assignments).toHaveLength(2);
+    slots[0] = { ...slots[0], capacity: 1 };
+    slots[1] = unitSlot(uid(26), b, '10:30', '11:30');
+    expect((await plan()).assignments).toHaveLength(2);
+    slots[1] = unitSlot(uid(26), full, '11:00', '12:00');
+    expect((await plan()).assignments).toHaveLength(2);
+  });
+  it('carries a practice on a retired field without allocating its spare capacity', async () => {
+    const input = fixture();
+    const original = await prepareLocalSchedule({ ...input, kind: 'practices' });
+    input.schedule.practices = [original.assignments[0]];
+    input.facilities.fields[0].active = false;
+    input.facilities.practiceSlots[0].capacity = 2;
+    const result = await prepareLocalSchedule({ ...input, kind: 'practices' });
+    expect(result.assignments).toEqual(input.schedule.practices);
+    expect(result.unplaced.map((p) => p.teamId)).toEqual(original.unplaced.map((p) => p.teamId));
+  });
   it('stages a real two-team matchup, reports a blocked slot as TIME TBD and preserves a subsequently held game', async () => {
     const inputs = fixture();
     const review = await prepareLocalSchedule({ ...inputs, kind: 'games' });

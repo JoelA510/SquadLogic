@@ -23,8 +23,11 @@ practice targets. In **Fields and availability**, enter venues, fields, weekly p
 slots, dated game slots and closures. A saved roster supplies the teams for **Practices**
 and **Games**. Generate a preview, review placements and Time TBD reasons, save the
 preview and confirm it against the same league revision. Open a fixture to record a
-score, move an eligible game to another slot or change a practice. Published games and
-fixed practices keep their placements through regeneration.
+score, move an eligible game to another slot or change the slot and dates of an unlocked
+practice. Whole-field and half-field game slots share the corresponding ground. A team can
+play once per round. Retiring a field preserves its saved practices and removes it from
+consideration for new placements. Published games and fixed practices keep their placements
+through regeneration.
 
 **Fully validated on a private Windows executable with an isolated application identity.** An administrator imported 24 synthetic registrations, saved two teams, set the season dates and time zone, and created a venue, field and dated game slot. They generated and confirmed the game, entered a 0–2 score, closed the league, exited the process and verified the same roster, field, kickoff and score after reopening the selected league. The Windows installer job exercises these steps across an upgrade as well.
 

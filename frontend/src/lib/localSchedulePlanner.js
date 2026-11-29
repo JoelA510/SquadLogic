@@ -82,6 +82,7 @@ function prepareGames({ facilities, schedule }, teams, findings) {
   const heldSlots = new Set(held.map((g) => g.slotId));
   const blocked = new Set(findings.map((x) => x.slotId));
   const fields = new Map(facilities.fields.map((f) => [f.id, f]));
+  const sections = new Map((facilities.fieldSubunits ?? []).map((s) => [s.id, s.label]));
   const slots = facilities.gameSlots
     .filter((s) => heldSlots.has(s.id) || (fields.get(s.field_id)?.active && !blocked.has(s.id)))
     .map((s) => {
@@ -94,10 +95,12 @@ function prepareGames({ facilities, schedule }, teams, findings) {
         weekIndex: s.week_index ?? 1,
         division: s.division_id ?? null,
         fieldId: s.field_id,
+        groundSection:
+          sections.get(s.field_subunit_id) === 'Full' ? null : (s.field_subunit_id ?? null),
         priority: fields.get(s.field_id)?.priority_rating ?? 1,
         start: s.start,
         end: s.end,
-        capacity: s.capacity,
+        capacity: fields.get(s.field_id)?.active && !blocked.has(s.id) ? s.capacity : 0,
       };
     });
   const known = new Map(schedule.games.map((g) => [g.id, g]));
@@ -228,11 +231,16 @@ async function preparePractices(
       day: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][weekday],
       start,
       end,
-      capacity: s.capacity,
+      capacity: fields.get(s.field_id)?.active ? s.capacity : 0,
       baseSlotId: s.id,
     });
   }
-  const reservations = new Set(slots.map((s) => s.divisionId).filter(Boolean));
+  const reservations = new Set(
+    slots
+      .filter((s) => s.capacity > 0)
+      .map((s) => s.divisionId)
+      .filter(Boolean)
+  );
   const prepared = teams.map((t) => ({ ...t, reservedDivisionIds: reservations }));
   const holds = locked.map((p) => ({
     id: p.id,

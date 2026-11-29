@@ -103,7 +103,8 @@ export default function DesktopFixtureDetails({
                   practiceId: record.id,
                   slotId,
                   locked,
-                  ...(unplaced ? { firstDate, lastDate } : {}),
+                  firstDate,
+                  lastDate,
                 },
                 'Practice updated.'
               );
@@ -115,6 +116,7 @@ export default function DesktopFixtureDetails({
               Scheduled slot
               <select
                 value={slotId}
+                disabled={!game && Boolean(record.locked)}
                 required
                 onChange={(e) => {
                   setSlot(e.target.value);
@@ -129,7 +131,7 @@ export default function DesktopFixtureDetails({
                 ))}
               </select>
             </label>
-            {!game && unplaced && (
+            {!game && (
               <>
                 <label>
                   First practice date
@@ -139,6 +141,7 @@ export default function DesktopFixtureDetails({
                     min={league.startDate}
                     max={league.endDate}
                     value={firstDate}
+                    disabled={Boolean(record.locked)}
                     onChange={(e) => {
                       setFirstDate(e.target.value);
                       changed();
@@ -153,6 +156,7 @@ export default function DesktopFixtureDetails({
                     min={firstDate}
                     max={league.endDate}
                     value={lastDate}
+                    disabled={Boolean(record.locked)}
                     onChange={(e) => {
                       setLastDate(e.target.value);
                       changed();
@@ -177,7 +181,14 @@ export default function DesktopFixtureDetails({
             <Button
               type="submit"
               variant="secondary"
-              disabled={!slotId || (slotId === record.slotId && (game || locked === record.locked))}
+              disabled={
+                !slotId ||
+                (slotId === record.slotId &&
+                  (game ||
+                    (locked === record.locked &&
+                      firstDate === record.firstDate &&
+                      lastDate === record.lastDate)))
+              }
             >
               Save fixture change
             </Button>

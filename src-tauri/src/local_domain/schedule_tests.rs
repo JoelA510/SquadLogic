@@ -222,7 +222,28 @@ fn an_odd_round_robin_accounts_for_every_independently_registered_teams_bye() {
         .unwrap_err()
         .contains("omits a team's bye"));
     review["byes"].as_array_mut().unwrap().push(omitted);
-    l.edit(json!({"type":"stage","review":review})).unwrap();
+    let saved = l.edit(json!({"type":"stage","review":review})).unwrap();
+    l.edit(json!({"type":"apply","runId":saved["runId"]}))
+        .unwrap();
+    // Two different kickoffs in one week are valid availability. A shared team still
+    // cannot play both fixtures, including when placing one from TIME TBD.
+    let field = l.field();
+    let first = l.facility(json!({"kind":"gameSlot","field_id":field,"slot_date":"2026-09-12","start_time":"10:00","end_time":"11:00","capacity":1,"week_index":1}));
+    let next = l.facility(json!({"kind":"gameSlot","field_id":field,"slot_date":"2026-09-13","start_time":"11:00","end_time":"12:00","capacity":1,"week_index":1}));
+    let later = l.facility(json!({"kind":"gameSlot","field_id":field,"slot_date":"2026-09-19","start_time":"11:00","end_time":"12:00","capacity":1,"week_index":2}));
+    l.edit(json!({"type":"moveGame","gameId":unplaced[0]["id"],"slotId":first}))
+        .unwrap();
+    assert!(l
+        .edit(json!({"type":"moveGame","gameId":unplaced[1]["id"],"slotId":next}))
+        .unwrap_err()
+        .contains("twice in the same week"));
+    assert_eq!(l.read()["unplaced"]["games"].as_array().unwrap().len(), 2);
+    l.edit(json!({"type":"moveGame","gameId":unplaced[1]["id"],"slotId":later}))
+        .unwrap();
+    assert!(l
+        .edit(json!({"type":"moveGame","gameId":unplaced[1]["id"],"slotId":next}))
+        .unwrap_err()
+        .contains("twice in the same week"));
 }
 
 #[test]
@@ -238,4 +259,39 @@ fn an_explicit_full_field_shares_ground_with_either_half() {
         validation::same_ground(&units, &slot("a"), &slot("b")),
         Ok(false)
     ));
+}
+
+#[test]
+fn retired_field_keeps_saved_practice_and_rejects_new_placements() {
+    let mut l = League::new();
+    let field = l.field();
+    let slot = l.facility(json!({"kind":"practiceSlot","field_id":field,"day_of_week":"mon","start_time":"17:00","end_time":"18:00","capacity":2}));
+    let practice = json!({"id":uuid(),"teamId":l.home,"divisionId":l.div,"slotId":slot,"firstDate":"2026-09-07","lastDate":"2026-11-30","locked":false});
+    let short =
+        json!({"id":uuid(),"teamId":l.away,"divisionId":l.div,"reason":"no-slot-available"});
+    let review = json!({"kind":"practices","assignments":[practice],"unplaced":[short],"byes":[],"findings":[]});
+    let saved = l.edit(json!({"type":"stage","review":review})).unwrap();
+    l.edit(json!({"type":"apply","runId":saved["runId"]}))
+        .unwrap();
+    let facilities = dispatch(
+        &mut l.db,
+        OWNER,
+        json!({"type":"readFacilities","leagueId":l.l,"seasonId":l.s}),
+    )
+    .unwrap();
+    let mut retired = facilities["fields"][0].clone();
+    retired["active"] = json!(false);
+    l.facility(retired);
+    l.edit(json!({"type":"stage","review":review})).unwrap();
+    let mut extra = practice.clone();
+    extra["id"] = short["id"].clone();
+    extra["teamId"] = short["teamId"].clone();
+    let new_review = json!({"kind":"practices","assignments":[practice,extra],"unplaced":[],"byes":[],"findings":[]});
+    assert!(l
+        .edit(json!({"type":"stage","review":new_review}))
+        .unwrap_err()
+        .contains("active field"));
+    assert!(l.edit(json!({"type":"movePractice","practiceId":short["id"],"slotId":slot,"locked":false,"firstDate":"2026-09-07","lastDate":"2026-11-30"})).unwrap_err().contains("active field"));
+    l.edit(json!({"type":"movePractice","practiceId":practice["id"],"slotId":slot,"locked":false,"lastDate":"2026-11-23"})).unwrap();
+    assert_eq!(l.read()["practices"][0]["lastDate"], "2026-11-23");
 }

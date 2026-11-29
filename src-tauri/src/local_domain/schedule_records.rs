@@ -285,8 +285,18 @@ pub(super) fn move_practice(
     {
         return Err(invalid("The practice falls outside the season dates."));
     }
-    matches.push(edited.clone());
     let facility = facilities::read(db, league, season, next - 1)?;
+    let within_saved_placement = before["slotId"].as_str() == Some(slot_id)
+        && before["firstDate"]
+            .as_str()
+            .is_some_and(|start| start <= edited.first_date.as_str())
+        && before["lastDate"]
+            .as_str()
+            .is_some_and(|end| end >= edited.last_date.as_str());
+    if !within_saved_placement {
+        validation::require_active_practice_field(&facility, slot_id)?;
+    }
+    matches.push(edited.clone());
     validation::practice_placements(&facility, &matches)?;
     let affected = db.execute("INSERT INTO local_practices(id,season_id,division_id,team_id,slot_id,first_date,last_date,locked) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET slot_id=excluded.slot_id,locked=excluded.locked,first_date=excluded.first_date,last_date=excluded.last_date WHERE local_practices.season_id=excluded.season_id",
     params![key,season,edited.division_id,edited.team_id,slot_id,edited.first_date,edited.last_date,locked])?;

@@ -104,35 +104,21 @@ pub(super) fn review(db: &Connection, league: &str, season: &str, review: &Revie
             let saved = records::saved_games(db, season)?;
             let prior: HashMap<_, _> = saved.iter().map(|g| (&g.id, g)).collect();
             let mut pairs = HashSet::new();
-            let mut weeks = HashSet::new();
-            let mut include = |home: &str,
-                               away: &str,
-                               division: &str,
-                               week: u16,
-                               placed: bool,
-                               held: bool|
-             -> Result<()> {
-                team_in(&teams, home, division)?;
-                team_in(&teams, away, division)?;
-                if teams[home].2 && !held {
-                    return Err(invalid(
-                        "An unheld game cannot be scheduled for a practice-only division.",
-                    ));
-                }
-                let (a, b) = pair(home, away);
-                if home == away
-                    || week == 0
-                    || !pairs.insert((a.to_owned(), b.to_owned()))
-                    || (placed
-                        && (!weeks.insert((home.to_owned(), week))
-                            || !weeks.insert((away.to_owned(), week))))
-                {
-                    return Err(invalid(
-                        "A matchup is duplicated or a team plays twice in the same week.",
-                    ));
-                }
-                Ok(())
-            };
+            let mut include =
+                |home: &str, away: &str, division: &str, week: u16, held: bool| -> Result<()> {
+                    team_in(&teams, home, division)?;
+                    team_in(&teams, away, division)?;
+                    if teams[home].2 && !held {
+                        return Err(invalid(
+                            "An unheld game cannot be scheduled for a practice-only division.",
+                        ));
+                    }
+                    let (a, b) = pair(home, away);
+                    if home == away || week == 0 || !pairs.insert((a.to_owned(), b.to_owned())) {
+                        return Err(invalid("A matchup is duplicated or has an invalid week."));
+                    }
+                    Ok(())
+                };
             for game in &games {
                 id(&game.id)?;
                 if !identities.insert(game.id.clone()) {
@@ -143,7 +129,6 @@ pub(super) fn review(db: &Connection, league: &str, season: &str, review: &Revie
                     &game.away_team_id,
                     &game.division_id,
                     game.week_index,
-                    true,
                     game.published || game.scored,
                 )?;
                 let foreign: bool = db.query_row(
@@ -194,7 +179,6 @@ pub(super) fn review(db: &Connection, league: &str, season: &str, review: &Revie
                     short.away_team_id.as_deref().unwrap_or(""),
                     &short.division_id,
                     short.week_index.unwrap_or(0),
-                    false,
                     false,
                 )?;
             }
@@ -290,10 +274,13 @@ pub(super) fn review(db: &Connection, league: &str, season: &str, review: &Revie
                             "LOCKED: Generation must preserve every applied practice. Edit the named series to change it.".into(),
                         ));
                     }
-                } else if p.locked {
-                    return Err(invalid(
-                        "A newly generated practice cannot claim a prior lock.",
-                    ));
+                } else {
+                    if p.locked {
+                        return Err(invalid(
+                            "A newly generated practice cannot claim a prior lock.",
+                        ));
+                    }
+                    require_active_practice_field(&facility, &p.slot_id)?;
                 }
                 *counts.entry(&p.team_id).or_default() += 1;
             }
@@ -332,7 +319,15 @@ fn reserved(slot: &Value, division: &str) -> Result<()> {
 }
 pub(super) fn game_placements(facility: &Value, games: &[Game]) -> Result<()> {
     let mut usage = HashMap::<&str, usize>::new();
+    let mut team_weeks = HashSet::new();
     for (i, g) in games.iter().enumerate() {
+        if !team_weeks.insert((&g.home_team_id, g.week_index))
+            || !team_weeks.insert((&g.away_team_id, g.week_index))
+        {
+            return Err(invalid(
+                "A team plays twice in the same week. Choose a different week.",
+            ));
+        }
         let slot = find_slot(facility, "gameSlots", &g.slot_id)?;
         // A held game's own stored clock remains authoritative if later availability changes.
         if !(g.published || g.scored) {
@@ -429,6 +424,16 @@ fn weekly_span(start: &str, end: &str, weekday: &str) -> Result<Option<(i32, i32
     let high = last.num_days_from_ce()
         - (last.weekday().num_days_from_monday() as i32 - target).rem_euclid(7);
     Ok((low <= high).then_some((low, high)))
+}
+pub(super) fn require_active_practice_field(facility: &Value, slot_id: &str) -> Result<()> {
+    let slot = find_slot(facility, "practiceSlots", slot_id)?;
+    let field = find_slot(facility, "fields", text(slot, "field_id")?)?;
+    if field["active"] != true {
+        return Err(invalid(
+            "Choose an active field for a new or extended practice placement.",
+        ));
+    }
+    Ok(())
 }
 pub(super) fn practice_placements(facility: &Value, practices: &[Practice]) -> Result<()> {
     let mut occupancy = HashMap::<&str, Vec<(i32, i32)>>::new();

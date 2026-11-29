@@ -82,6 +82,8 @@
  *     pitch configurations, spatial overlap, size vs lining, date-scoped
  *     equipment) lives in `facility/`.
  *     @see {@link import('./facility/types.js').FacilitySurface}
+ * @property {string|null} [groundSection] - When supplied, overlapping slots on this field compete
+ *   for the same section. Null denotes the whole field. Each slot retains its own capacity.
  * @property {number} [priority]
  */
 

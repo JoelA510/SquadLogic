@@ -1,0 +1,109 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import DesktopConnections from '../frontend/src/components/desktop/DesktopConnections.jsx';
+import { createDesktopConnectionClient } from '../frontend/src/lib/desktopConnectionClient.js';
+
+const attemptId = '632eeec5-4b21-40d1-b6d7-5709ad72ced5';
+const connectionId = '7cd75ded-1953-4cb5-80e3-be16f7ba1d44';
+const organizationId = 'bee318fb-7b07-438f-a469-978cb803b7d3';
+const row = {
+  organizationId,
+  organizationName: 'River league',
+  connectionId,
+  role: 'admin',
+  remembered: true,
+  connected: true,
+  apiOrigin: 'https://fixture.example',
+  authOrigin: 'https://league.example',
+};
+function view(invoke, onClose = vi.fn()) {
+  const client = createDesktopConnectionClient('local-session', invoke);
+  render(<DesktopConnections client={client} profile={{ name: 'Robin' }} onClose={onClose} />);
+  return onClose;
+}
+describe('organization connections', () => {
+  it('reads locally first, then uses explicit browser consent and profile-specific remember choice', async () => {
+    const invoke = vi.fn(async (_, { session, request }) => {
+      expect(session).toBe('local-session');
+      switch (request.type) {
+        case 'list':
+          return { connections: [] };
+        case 'beginOfficial':
+          return { status: 'waiting', attemptId };
+        case 'poll':
+          return {
+            status: 'chooseOrganization',
+            organizations: [{ organizationId, name: row.organizationName, role: 'admin' }],
+          };
+        case 'selectOrganization':
+          return { connection: row };
+        default:
+          throw Error('Unexpected command');
+      }
+    });
+    view(invoke);
+    await screen.findByRole('button', { name: 'Sign in to official SquadLogic' });
+    expect(invoke.mock.calls.map((c) => c[1].request.type)).toEqual(['list']);
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to official SquadLogic' }));
+    const org = await screen.findByLabelText('Organization');
+    expect(screen.getByRole('button', { name: 'Use selected organization' })).toBeDisabled();
+    expect(screen.getByLabelText('Remember this sign-in for Robin')).not.toBeChecked();
+    fireEvent.change(org, { target: { value: organizationId } });
+    fireEvent.click(screen.getByLabelText('Remember this sign-in for Robin'));
+    fireEvent.click(screen.getByRole('button', { name: 'Use selected organization' }));
+    expect(await screen.findByText('Connected to River league.')).toBeVisible();
+    expect(invoke.mock.calls.map((c) => c[1].request)).toContainEqual({
+      type: 'selectOrganization',
+      attemptId,
+      organizationId,
+      remember: true,
+    });
+  });
+  it('requires a second decision before forgetting and verifies the native receipt', async () => {
+    let attempts = 0;
+    const invoke = vi.fn(async (_, { request }) => {
+      if (request.type === 'list') return { connections: [row] };
+      if (request.type === 'forget')
+        return { status: ++attempts === 1 ? 'disconnected' : 'forgotten' };
+      throw Error('Unexpected command');
+    });
+    view(invoke);
+    fireEvent.click(await screen.findByRole('button', { name: 'Forget sign-in' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep connection' }));
+    expect(attempts).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Forget sign-in' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm forget' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not verify');
+    expect(screen.queryByText('Saved sign-in forgotten.')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm forget' }));
+    expect(await screen.findByText('Saved sign-in forgotten.')).toBeVisible();
+  });
+  it('lets the user cancel an in-flight request after a polling error', async () => {
+    const invoke = vi.fn(async (_, { request }) => {
+      if (request.type === 'list') return { connections: [] };
+      if (request.type === 'beginOfficial') return { status: 'waiting', attemptId };
+      if (request.type === 'poll') throw Error('Network unavailable');
+      if (request.type === 'cancel') return { status: 'canceled' };
+      throw Error('Unexpected command');
+    });
+    view(invoke);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in to official SquadLogic' }));
+    expect(await screen.findByText('Network unavailable')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel sign-in' }));
+    expect(await screen.findByText('Sign-in canceled.')).toBeVisible();
+    expect(invoke.mock.calls.at(-1)[1].request).toEqual({ type: 'cancel', attemptId });
+  });
+  it('binds reconnect to the chosen connection and distinguishes local disconnect from provider revocation', async () => {
+    const invoke = vi
+      .fn()
+      .mockResolvedValueOnce({ connection: { ...row, connectionId: attemptId } })
+      .mockResolvedValueOnce({ status: 'disconnected' })
+      .mockResolvedValueOnce({ status: 'forgotten' });
+    const client = createDesktopConnectionClient('local-session', invoke);
+    await expect(client.manage('resume', connectionId)).rejects.toThrow('could not be confirmed');
+    await expect(client.manage('disconnect', connectionId)).resolves.toEqual({
+      status: 'disconnected',
+    });
+    await expect(client.manage('revoke', connectionId)).rejects.toThrow('could not verify');
+  });
+});

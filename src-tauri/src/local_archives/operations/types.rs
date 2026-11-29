@@ -245,7 +245,8 @@ impl Receipt {
             || self
                 .processed_rows
                 .zip(self.total_rows)
-                .is_some_and(|(a, b)| a > b)
+                .is_some_and(|(processed, total)| processed > total && !(total == 0
+                    && matches!(&self.outcome, Outcome::Import { registration_review: Some(review) } if review.confirms_promoted(processed))))
         {
             return Err(INVALID.into());
         }

@@ -88,6 +88,13 @@ fn valid_step(values: &BTreeMap<String, Value>, allowed: &[&str]) -> bool {
     })
 }
 impl RegistrationReview {
+    pub fn confirms_promoted(&self, count: u32) -> bool {
+        self.0
+            .pointer("/finalize/total_promoted_rows")
+            .and_then(Value::as_u64)
+            == Some(u64::from(count))
+    }
+
     pub fn valid(&self) -> bool {
         let Some(fields) = self.0.as_object() else {
             return false;

@@ -17,6 +17,10 @@ import Button from '../ui/Button.jsx';
 import DesktopLeaguePicker from './DesktopLeaguePicker.jsx';
 import DesktopLeagueSeason from './DesktopLeagueSeason.jsx';
 import DesktopProfileSettings from './DesktopProfileSettings.jsx';
+import DesktopConnections from './DesktopConnections.jsx';
+import { createDesktopConnectionClient } from '../../lib/desktopConnectionClient.js';
+import { createDesktopSyncClient } from '../../lib/desktopSyncClient.js';
+import DesktopLeagueSync from './DesktopLeagueSync.jsx';
 
 export default function DesktopLocalWorkspace({ profile, session, lock, changeLock }) {
   const client = useMemo(() => createLocalLeagueClient(session), [session]);
@@ -33,6 +37,11 @@ export default function DesktopLocalWorkspace({ profile, session, lock, changeLo
   const permitClient = useMemo(() => createLocalPermitClient(session), [session]);
   const reportClient = useMemo(() => createDesktopReportClient(session), [session]);
   const archive = useMemo(() => createLocalArchiveClient(session), [session]);
+  const connections = useMemo(() => createDesktopConnectionClient(session), [session]);
+  const syncClient = useMemo(() => createDesktopSyncClient(session), [session]);
+  const [sync, setSync] = useState(null);
+  const [generation, setGeneration] = useState(0);
+  const [showConnections, setShowConnections] = useState(false);
   const [leagueId, setLeagueId] = useState(null);
   const [settings, setSettings] = useState(false);
   const [notice, setNotice] = useState('');
@@ -41,6 +50,14 @@ export default function DesktopLocalWorkspace({ profile, session, lock, changeLo
       <header className="local-bar">
         <span className="local-brand">SquadLogic</span>
         <span>{profile.name} · Local profile</span>
+        <Button variant="secondary" size="sm" onClick={() => setShowConnections(true)}>
+          Organization connections
+        </Button>
+        {!leagueId && (
+          <Button variant="secondary" size="sm" onClick={() => setSync({ league: null })}>
+            Sync a league
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="sm"
@@ -70,9 +87,43 @@ export default function DesktopLocalWorkspace({ profile, session, lock, changeLo
           }}
         />
       )}
+      {showConnections && (
+        <DesktopConnections
+          client={connections}
+          profile={profile}
+          onKeepOffline={(connection) => {
+            setShowConnections(false);
+            setSync({ league: null, connection });
+          }}
+          onClose={() => setShowConnections(false)}
+        />
+      )}
+      {sync && (
+        <DesktopLeagueSync
+          client={syncClient}
+          connections={connections}
+          profile={profile}
+          league={sync.league}
+          initialConnection={sync.connection}
+          onClose={() => setSync(null)}
+          onConnect={() => {
+            setSync(null);
+            setShowConnections(true);
+          }}
+          onSaved={(id, message) => {
+            setSync(null);
+            setLeagueId(id);
+            setGeneration((n) => n + 1);
+            setNotice(message);
+          }}
+        />
+      )}
       {leagueId ? (
         <DesktopLeagueSeason
-          key={leagueId}
+          key={leagueId + '-' + generation}
+          onSync={(league, connection) => setSync({ league, connection })}
+          connections={connections}
+          syncClient={syncClient}
           client={client}
           facilityClient={facilityClient}
           scheduleClient={scheduleClient}

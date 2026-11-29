@@ -2,6 +2,7 @@
 
 use std::ptr::null_mut;
 mod local_archives;
+mod local_connections;
 mod local_domain;
 mod local_permits;
 mod local_reports;
@@ -256,6 +257,43 @@ async fn local_league_history(
     .await
     .map_err(|_| "HISTORY_IO: The history operation was interrupted.".to_owned())?
 }
+
+#[tauri::command]
+async fn local_league_sync(
+    window: WebviewWindow,
+    session: String,
+    request: local_connections::transfer::Action,
+) -> Result<serde_json::Value, String> {
+    require_local_workspace(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        local_connections::transfer::run(
+            &window.state::<LocalVault>(),
+            &window.state::<local_connections::Operations>(),
+            &session,
+            request,
+        )
+    })
+    .await
+    .map_err(|_| {
+        "SYNC_INTERRUPTED: The transfer was interrupted. Reopen its saved status before retrying."
+            .to_owned()
+    })?
+}
+
+#[tauri::command]
+async fn local_deployment_connection(
+    window: WebviewWindow,
+    session: String,
+    request: local_connections::Action,
+) -> Result<serde_json::Value, String> {
+    require_local_workspace(&window)?;
+    tauri::async_runtime::spawn_blocking(move||{
+        local_connections::run(&window.state::<LocalVault>(),&window.state::<local_connections::Operations>(),&session,request,|url|{
+            if launch_browser(url){Ok(())}else{Err("CONNECTION_BROWSER: Windows could not open the sign-in page. Check your default browser.".into())}
+        })
+    }).await.map_err(|_|"CONNECTION_INTERRUPTED: The connection was interrupted. Try again.".to_owned())?
+}
+
 #[tauri::command]
 fn change_local_profile_lock(
     window: WebviewWindow,
@@ -300,6 +338,18 @@ fn permit_link(url: &Url) -> bool {
 }
 
 fn open_browser(url: &Url) {
+    if !launch_browser(url) {
+        unsafe {
+            MessageBoxW(
+                null_mut(),
+                w!("Windows could not open this link. Check your default browser and try again."),
+                w!("SquadLogic"),
+                MB_ICONERROR,
+            );
+        }
+    }
+}
+fn launch_browser(url: &Url) -> bool {
     let address: Vec<u16> = url.as_str().encode_utf16().chain(Some(0)).collect();
     // ShellExecute receives one validated web URL, with no command interpreter.
     // A signed permit address must never enter logs.
@@ -312,14 +362,7 @@ fn open_browser(url: &Url) {
             null_mut(),
             SW_SHOWNORMAL,
         );
-        if result as isize <= 32 {
-            MessageBoxW(
-                null_mut(),
-                w!("Windows could not open this link. Check your default browser and try again."),
-                w!("SquadLogic"),
-                MB_ICONERROR,
-            );
-        }
+        result as isize > 32
     }
 }
 
@@ -338,9 +381,12 @@ fn main() {
             local_facility_permit_pdf_page,
             local_save_report,
             local_league_history,
-            local_publication_baseline
+            local_publication_baseline,
+            local_deployment_connection,
+            local_league_sync
         ])
         .setup(|app| {
+            app.manage(local_connections::Operations::default());
             app.manage(LocalVault::new(app.path().app_local_data_dir()?));
             let mut builder = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?;
             if is_offline_build() {

@@ -15,7 +15,7 @@ $libraries = @($image | ForEach-Object {
 if (!$libraries.Count -or $libraries -notcontains 'kernel32.dll') { throw 'The native dependency check found no Windows import table.' }
 $system = @('advapi32.dll','bcrypt.dll','bcryptprimitives.dll','combase.dll','comctl32.dll','comdlg32.dll','crypt32.dll',
     'dwmapi.dll','gdi32.dll','imm32.dll','kernel32.dll','ntdll.dll','ole32.dll','oleaut32.dll',
-    'shell32.dll','shlwapi.dll','user32.dll','winhttp.dll','ws2_32.dll')
+    'secur32.dll','shell32.dll','shlwapi.dll','user32.dll','winhttp.dll','ws2_32.dll')
 $unknown = @($libraries | Where-Object { $_ -notin $system -and $_ -notlike 'api-ms-win-*.dll' -and $_ -notlike 'ext-ms-win-*.dll' })
 if ($unknown.Count) { throw ("Native payload requires a library outside the verified Windows system imports: " + ($unknown -join ', ')) }
 $libraries

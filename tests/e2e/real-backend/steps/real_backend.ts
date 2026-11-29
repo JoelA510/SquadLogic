@@ -12,6 +12,7 @@
  * shows.
  */
 import { createBdd } from 'playwright-bdd';
+import { verifyReviewTransfer } from './reviewTransfer.js';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Page, type Request } from '@playwright/test';
@@ -25,6 +26,22 @@ import {
 } from './registrations.js';
 
 const { Given, When, Then, Before, After } = createBdd();
+
+Then('a second league can reopen the original generated practice report', async ({ page }) => {
+  await verifyReviewTransfer(
+    stackUrl(),
+    await adminSession(page),
+    SEEDED_ADMIN.organizationId,
+    true
+  );
+});
+
+Then(
+  'a second league can reopen the generated and manually edited roster reviews',
+  async ({ page }) => {
+    await verifyReviewTransfer(stackUrl(), await adminSession(page), SEEDED_ADMIN.organizationId);
+  }
+);
 
 Then('Reports shows the {int} registered players', async ({ page }, count: number) => {
   await page.getByRole('link', { name: 'Reports', exact: true }).click();

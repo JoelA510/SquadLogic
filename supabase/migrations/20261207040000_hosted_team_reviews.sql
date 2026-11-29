@@ -784,7 +784,7 @@ END $fn$;
 REVOKE ALL ON FUNCTION public.desktop_team_report_value(uuid,jsonb,jsonb,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
 DO $guard$ DECLARE target regprocedure='public.desktop_run_receipt(public.scheduler_runs)'::regprocedure; BEGIN
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=target) IS DISTINCT FROM 'fc833e87dbc236ce8ddad9762660b77e' THEN RAISE EXCEPTION 'Unexpected scheduler function before team review'; END IF;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=target) IS DISTINCT FROM '6e35a311fb31f17a6bd5d91b83ccc741' THEN RAISE EXCEPTION 'Unexpected scheduler function before team review'; END IF;
   EXECUTE replace(pg_get_functiondef(target),'FUNCTION public.desktop_run_receipt(','FUNCTION public.desktop_run_before_team_report(');
 END $guard$;
 REVOKE ALL ON FUNCTION public.desktop_run_before_team_report(public.scheduler_runs) FROM PUBLIC,anon,authenticated,service_role;

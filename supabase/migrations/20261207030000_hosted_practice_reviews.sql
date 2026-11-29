@@ -3,7 +3,7 @@ CREATE FUNCTION public.desktop_valid_practice_report(doc jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE STRICT SET search_path='' AS $fn$
   SELECT extensions.jsonb_matches_schema($schema${
   "type": "object",
-  "properties": {"parameters":{"$ref":"#/definitions/params"},"results":{"$ref":"#/definitions/results"}},
+  "properties": {"optimizerMetrics":{"$ref":"#/definitions/optimization"},"parameters":{"$ref":"#/definitions/params"},"results":{"$ref":"#/definitions/results"}},
   "required": ["parameters","results"],
   "additionalProperties": false,
   "definitions": {
@@ -48,10 +48,10 @@ LANGUAGE sql IMMUTABLE STRICT SET search_path='' AS $fn$
     "assignment": {
       "type": "object",
       "properties": {
-        "id": {"$ref":"#/definitions/id"},
+        "id": {"anyOf":[{"$ref":"#/definitions/id"},{"type":"null"}]},
         "slotId": {"$ref":"#/definitions/id"},
         "teamId": {"$ref":"#/definitions/id"},
-        "assignedVia": {"enum":["auto","manual","import","locked","generated","override","manual_override","retained"]},
+        "assignedVia": {"enum":[null,"auto","manual","import","locked","generated","override","manual_override","retained","repair","recommendation"]},
         "source": {"enum":["auto","manual","import","locked","generated","override","manual_override","retained"]},
         "effectiveFrom": {"anyOf":[{"$ref":"#/definitions/date"},{"type":"null"}]},
         "effectiveUntil": {"anyOf":[{"$ref":"#/definitions/date"},{"type":"null"}]},
@@ -145,6 +145,30 @@ LANGUAGE sql IMMUTABLE STRICT SET search_path='' AS $fn$
       "required": ["totalAssigned","averageStartMinutes","dayBreakdown"],
       "additionalProperties": false
     },
+    "optimization": {
+      "type": "object",
+      "properties": {
+        "seedScore":{"type":"number"},"bestScore":{"type":"number"},"improvement":{"type":"number"},
+        "iterations":{"$ref":"#/definitions/count"},"restarts":{"$ref":"#/definitions/count"},"elapsedMs":{"$ref":"#/definitions/ratio"},
+        "terminationReason":{"enum":["cpu-cap","wall-clock-safety","time-budget","max-iterations"]}
+      },
+      "required":["seedScore","bestScore","improvement","iterations","restarts","elapsedMs","terminationReason"],"additionalProperties":false
+    },
+    "edgeEvaluation": {
+      "type":"object",
+      "properties":{
+        "status":{"enum":["ok","attention-needed","action-required"]},
+        "summary":{"type":"object","properties":{
+          "dateModel":{"enum":["dated","undated"]},"totalTeams":{"$ref":"#/definitions/count"},"assignedTeams":{"$ref":"#/definitions/count"},
+          "unassignedTeams":{"$ref":"#/definitions/count"},"fairnessScore":{"$ref":"#/definitions/share"},
+          "assignmentRate":{"$ref":"#/definitions/share"},"coveragePercent":{"type":"number","minimum":0,"maximum":100}},
+          "required":["dateModel","totalTeams","assignedTeams","unassignedTeams","fairnessScore","assignmentRate","coveragePercent"],"additionalProperties":false},
+        "slotUtilization":{"type":"array","maxItems":20000,"items":{"$ref":"#/definitions/slot"}},
+        "issues":{"type":"array","maxItems":0},"coachConflicts":{"type":"array","maxItems":0},
+        "manualFollowUpResults":{"type":"array","maxItems":0},"timeTbd":{"type":"array","maxItems":0}
+      },
+      "required":["status","summary","slotUtilization","issues","coachConflicts","manualFollowUpResults"],"additionalProperties":false
+    },
     "results": {
       "type": "object",
       "properties": {
@@ -177,8 +201,8 @@ LANGUAGE sql IMMUTABLE STRICT SET search_path='' AS $fn$
             "additionalProperties": false
           }
         },
-        "optimization": {"type":"null"},
-        "edgeEvaluation": {"type":"null"},
+        "optimization": {"anyOf":[{"type":"null"},{"$ref":"#/definitions/optimization"}]},
+        "edgeEvaluation": {"anyOf":[{"type":"null"},{"$ref":"#/definitions/edgeEvaluation"}]},
         "timeTbd": {"type":"array","maxItems":0},
         "unassigned": {"type":"array","maxItems":0},
         "closed_rows": {"type":"array","maxItems":0},
@@ -221,7 +245,7 @@ BEGIN
     END IF;
     relation=CASE WHEN loc=ARRAY['results','assignments','[]'] AND key='id' THEN 'practice_assignments'
       WHEN loc=ARRAY['results','assignments','[]'] AND key='teamId' THEN 'teams'
-      WHEN key='slotId' AND loc IN (ARRAY['results','assignments','[]'],ARRAY['results','slotUtilization','[]']) THEN 'practice_slots'
+      WHEN key='slotId' AND loc IN (ARRAY['results','assignments','[]'],ARRAY['results','slotUtilization','[]'],ARRAY['results','edgeEvaluation','slotUtilization','[]']) THEN 'practice_slots'
       WHEN key='baseSlotId' AND loc IN (ARRAY['results','baseSlotDistribution','[]'],ARRAY['results','underutilizedBaseSlots','[]']) THEN 'practice_slots'
       WHEN key='baseSlotId' AND loc[1:2]=ARRAY['results','divisionBaseSlotDistribution'] AND loc[4:5]=ARRAY['baseSlots','[]'] THEN 'practice_slots' END;
     IF loc=ARRAY['parameters'] AND key='organizationId' THEN
@@ -250,10 +274,19 @@ DECLARE source public.scheduler_runs=r; doc jsonb; base jsonb;
 BEGIN
   IF r.run_type<>'practice' OR NOT coalesce(r.results?'metricsArm',false) THEN RETURN public.desktop_run_before_practice_report(r); END IF;
   doc=jsonb_build_object('parameters',r.parameters,'results',r.results);
+  IF r.metrics ? 'seedScore' THEN
+    doc=doc||jsonb_build_object('optimizerMetrics',r.metrics);
+    source.metrics='{}';
+  END IF;
   IF NOT public.desktop_valid_practice_report(doc) OR r.parameters->>'organizationId' IS DISTINCT FROM r.organization_id::text THEN RETURN NULL; END IF;
   source.parameters=r.parameters-ARRAY['organizationId','timezone','schoolDayEnd','lockedCount'];
   source.results='{}';
+  -- Legacy practice writers could record a server start after a client-supplied finish.
+  IF r.started_at>r.completed_at THEN source.started_at=NULL; END IF;
   base=public.desktop_basic_run_receipt(source);
   IF base IS NULL THEN RETURN NULL; END IF;
+  IF r.started_at>r.completed_at THEN
+    base=jsonb_set(base,'{receipt,outcome,startedAt}',to_jsonb(to_char(r.started_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')));
+  END IF;
   RETURN jsonb_set(base,'{receipt,outcome,practiceReview}',public.desktop_practice_report_ids(r.organization_id,doc,ARRAY[]::text[]));
 END $fn$;

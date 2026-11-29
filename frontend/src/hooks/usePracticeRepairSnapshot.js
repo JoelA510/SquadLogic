@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabaseClient.js';
 import { fetchAllPages } from '../lib/pagedFetch.js';
+import { eligibleSeasonRows, loadSeasonAvailability } from '../lib/seasonAvailability.js';
 import { loadSeasonPracticeAssignments } from '@squadlogic/core/practiceSupabase.js';
 import { PREFERENCE_COLUMNS } from './useCoachPracticePreferences.js';
 
@@ -116,6 +117,13 @@ export async function loadPracticeRepairSnapshot(client, { organizationId, seaso
   }
   if (season.ok !== true) {
     return { ok: false, message: 'message' in season ? season.message : 'practice_assignments' };
+  }
+  try {
+    const scope = await loadSeasonAvailability(client, organizationId, seasonSettingsId);
+    rows.practiceSlots = eligibleSeasonRows(rows.practiceSlots, scope, 'practiceSlots');
+    rows.fieldClosures = eligibleSeasonRows(rows.fieldClosures, scope, 'blackouts');
+  } catch (error) {
+    return { ok: false, message: error.message };
   }
   // Back to the table's own column names: the adapter reads database rows.
   rows.practiceAssignments = season.rows.map((row) => ({

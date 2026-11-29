@@ -54,6 +54,13 @@ vi.mock('../frontend/src/lib/supabaseClient.js', () => {
   const supabase = {
     from,
     rpc: (name) => {
+      if (name === 'get_season_availability_exclusions') {
+        h.reads.push(`rpc:${name}`);
+        return Promise.resolve({
+          data: { gameSlots: [], practiceSlots: [], blackouts: [] },
+          error: null,
+        });
+      }
       // 8.6 3b PR 11c: the loader reads the writer fingerprint first. It is
       // a read (STABLE, SECURITY INVOKER); any other RPC is counted a write.
       if (name === 'practice_schedule_fingerprint') {

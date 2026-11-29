@@ -66,6 +66,7 @@ import { carryGameIds, holdReason, isHeld } from '@squadlogic/core/gameIdentity.
 import { rekeyReview } from '../utils/gameReviewRekey.js';
 import { isUnknownPersistenceOutcome } from '../lib/persistenceRequest.js';
 import { useFieldClosures } from '../hooks/useFieldClosures.js';
+import { eligibleSeasonRows, loadSeasonAvailability } from '../lib/seasonAvailability.js';
 import { toBlackoutWarnings, toClosureInputs, toFieldBookings } from '../utils/fieldBookings.js';
 import { todayIso } from '../utils/today.js';
 import { isFieldOfferableOn, venueOf, venueRegistry } from '../utils/fieldLifecycle.js';
@@ -260,6 +261,13 @@ export function normalizeGameSlot(row, { fieldById, divisionById, timezone }) {
     anchorOrThrow(row.end, timezone) ??
     buildDateTime(slotDate, row.end_time ?? row.endTime, timezone);
   const weekIndex = Number(row.week_index ?? row.weekIndex ?? 1);
+  const subunit =
+    row.field_subunit_id && field?.field_subunits?.find((s) => s.id === row.field_subunit_id);
+  if (row.field_subunit_id && !subunit) {
+    throw new Error(
+      'The game slot refers to an unavailable field section. Review its ground in Field Management.'
+    );
+  }
 
   if (!row.id || !start || !end || !Number.isInteger(weekIndex) || weekIndex <= 0) {
     throw new Error('Game slots must include id, start/end, and a positive week index.');
@@ -274,6 +282,7 @@ export function normalizeGameSlot(row, { fieldById, divisionById, timezone }) {
     end,
     capacity: Math.max(1, Number(row.capacity ?? 1)),
     fieldId: row.field_id ?? row.fieldId ?? null,
+    groundSection: subunit && subunit.label !== 'Full' ? subunit.id : null,
     fieldName: field?.name ?? row.fieldName ?? null,
     priority: Number(field?.priority_rating ?? field?.priority ?? row.priority ?? 1),
     label: formatDateTime(start, timezone),
@@ -701,7 +710,7 @@ export default function GameSchedulingPage() {
   // CLAUDE.md section 3 names: a subject set derived from the data a break
   // would corrupt.
   const [allFields, setAllFields] = useState([]);
-  const { closures: fieldClosures } = useFieldClosures();
+  const { closures: fieldClosures } = useFieldClosures(currentSeasonSetting?.id);
   const [gameSlotRows, setGameSlotRows] = useState([]);
   // D2: each division's current `plays_games`, read with the grid's
   // reference data. The persisted team run carries no division settings.
@@ -770,6 +779,7 @@ export default function GameSchedulingPage() {
           { data: slotRows, error: slotError },
           { data: venueRows, error: venueError },
           { data: divisionData, error: divisionReadError },
+          seasonAvailability,
         ] = await Promise.all([
           // **No `.eq('active', true)` any more.** `fields.active` is a
           // WRITE-TIME CACHE of `effective_to`, not a continuously true
@@ -783,7 +793,10 @@ export default function GameSchedulingPage() {
           // 3's work. `isLiveOn()` is the reading `field_is_live_on` gives in
           // SQL; `active` is still honoured, because it also means
           // "deactivated" for every field deactivated before dating existed.
-          supabase.from('fields').select('*').eq('organization_id', currentOrganization.id),
+          supabase
+            .from('fields')
+            .select('*, field_subunits(id,label)')
+            .eq('organization_id', currentOrganization.id),
           supabase
             .from('game_slots')
             .select('*, divisions(id, name)')
@@ -808,6 +821,7 @@ export default function GameSchedulingPage() {
             .from('divisions')
             .select('id, name, season_settings_id, plays_games')
             .eq('organization_id', currentOrganization.id),
+          loadSeasonAvailability(supabase, currentOrganization.id, currentSeasonSetting?.id),
         ]);
 
         if (!isMounted) return;
@@ -876,7 +890,7 @@ export default function GameSchedulingPage() {
         setFields(
           (fieldRows ?? []).filter((row) => isFieldOfferableOn(row, asOf, venueOf(row, venuesById)))
         );
-        setGameSlotRows(slotRows ?? []);
+        setGameSlotRows(eligibleSeasonRows(slotRows ?? [], seasonAvailability, 'gameSlots'));
         setDivisionRows(divisionList ?? []);
       } catch (err) {
         if (!isMounted) return;
@@ -894,7 +908,7 @@ export default function GameSchedulingPage() {
     return () => {
       isMounted = false;
     };
-  }, [currentOrganization?.id]);
+  }, [currentOrganization?.id, currentSeasonSetting?.id]);
 
   const practiceOnly = useMemo(
     () => practiceOnlyDivisionsOf(divisionRows, currentSeasonSetting?.id),
@@ -1854,22 +1868,26 @@ export default function GameSchedulingPage() {
     /** @type {Array<Record<string, any>>} */
     let freshRows = [];
     if (missingSlotIds.length > 0) {
-      const { data, error } = await supabase
-        .from('game_slots')
-        .select('*, divisions(id, name)')
-        .in('id', missingSlotIds);
-      const read = data ?? [];
-      if (error || read.length !== missingSlotIds.length) {
+      try {
+        const [{ data, error }, scope] = await Promise.all([
+          supabase.from('game_slots').select('*, divisions(id, name)').in('id', missingSlotIds),
+          loadSeasonAvailability(supabase, currentOrganization?.id, currentSeasonSetting?.id),
+        ]);
+        if (error) throw new Error(error.message);
+        freshRows = eligibleSeasonRows(data ?? [], scope, 'gameSlots');
+        if (freshRows.length !== missingSlotIds.length) {
+          throw new Error('A requested slot is missing or unavailable in this season');
+        }
+      } catch (error) {
         setApplyStatus('error');
         setApplyError(
           withLeftSlots(
-            `The new time slots could not be read: ${error?.message ?? 'not every slot was returned'}. Nothing was saved, and the review is as it was: apply again.`,
+            `The new time slots could not be read: ${error.message}. Nothing was saved, and the review is as it was: apply again.`,
             resolved.made
           )
         );
         return;
       }
-      freshRows = read;
     }
 
     // 3. The final games, their flags and their summary, from the resolved review and the slot rows it is saved in:
@@ -1964,6 +1982,7 @@ export default function GameSchedulingPage() {
     canApplySchedule,
     canManageSchedule,
     currentOrganization?.id,
+    currentSeasonSetting?.id,
     divisionNameOf,
     fieldNameOf,
     game?.runId,

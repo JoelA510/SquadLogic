@@ -11,6 +11,7 @@ import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { seedSchedulingAccess } from './helpers/seasonAccess.js';
 import { seedMockDb } from './helpers/seedMockDb.js';
 
 const ORG = '00000000-0000-4000-8000-0000000000e1';
@@ -105,6 +106,7 @@ const SLOT = {
 };
 
 function seed() {
+  seedSchedulingAccess(ORG, 'season-gtimeout', ROLE.name);
   seedMockDb({
     fields: [{ id: 'field-gt1', name: 'Field 1', organization_id: ORG, location_id: 'loc-gt1' }],
     locations: [{ id: 'loc-gt1', organization_id: ORG }],
@@ -160,6 +162,41 @@ describe('the game page records what the scheduler could not place', () => {
       expect(entry.matchup.homeTeamId).not.toBe(entry.matchup.awayTeamId);
     }
   });
+
+  it.each([
+    ['season-gtimeout', [3]],
+    ['other-season', [2, 3]],
+  ])(
+    'books the second week only when this season can use its slot (%s)',
+    async (origin, missingWeeks) => {
+      const scope = crypto.randomUUID();
+      seedMockDb({
+        season_settings: [{ id: 'other-season', organization_id: ORG }],
+        availability_scopes: [
+          { id: scope, organization_id: ORG, origin_season_id: origin, mode: 'origin' },
+        ],
+        game_slots: [
+          {
+            ...SLOT,
+            id: crypto.randomUUID(),
+            slot_date: '2026-10-10',
+            week_index: 2,
+            availability_scope_id: scope,
+          },
+        ],
+      });
+      const saves = [];
+      SAVE.impl = async (request) => {
+        saves.push(request);
+        return { runId: 'run-1' };
+      };
+      fireEvent.click(await generate());
+      await waitFor(() => expect(saves).toHaveLength(1));
+      expect(saves[0].runMetadata.results.unscheduled.map((game) => game.weekIndex).sort()).toEqual(
+        missingWeeks
+      );
+    }
+  );
 
   it('a rollback sends no list at all, so it leaves the recorded one as it is', async () => {
     const saves = [];

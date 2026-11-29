@@ -29,6 +29,7 @@ import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { seedSchedulingAccess } from './helpers/seasonAccess.js';
 import { seedMockDb } from './helpers/seedMockDb.js';
 import {
   ScoringInputSchema,
@@ -346,6 +347,7 @@ function teamRead(teams) {
 }
 
 async function renderPage({ roster = ROSTER, slots = SLOTS, rows = ROWS, exceptions = [] } = {}) {
+  seedSchedulingAccess(ORG, SEASON);
   TEAM_READ.value = teamRead(roster);
   seedMockDb(dbOf({ roster, slots, rows, exceptions }));
   return render(
@@ -383,6 +385,29 @@ describe('the practice page evaluates its real schedule (13.1)', () => {
     const assigned = new Set(ROWS.map((r) => r.team_id));
     expect(ROSTER.filter((t) => !assigned.has(t.id)).length).toBeGreaterThan(0);
   });
+
+  it.each([true, false])(
+    'includes a restricted slot in evaluation only in its own season (%s)',
+    async (ownSeason) => {
+      const scope = crypto.randomUUID();
+      const slot = { ...SLOTS[0], id: crypto.randomUUID(), availability_scope_id: scope };
+      seedMockDb({
+        season_settings: [{ id: 'other-season', organization_id: ORG }],
+        availability_scopes: [
+          {
+            id: scope,
+            organization_id: ORG,
+            origin_season_id: ownSeason ? SEASON : 'other-season',
+            mode: 'origin',
+          },
+        ],
+      });
+      await renderPage({ slots: [...SLOTS, slot] });
+      const body = await settledRequest();
+      const expected = ownSeason ? [...SLOTS, slot] : SLOTS;
+      expect(body.practice.slots.map((s) => s.id).sort()).toEqual(expected.map((s) => s.id).sort());
+    }
+  );
 
   it('sends the page roster and slot list, not empty lists, and they pass the Edge schema', async () => {
     await renderPage();

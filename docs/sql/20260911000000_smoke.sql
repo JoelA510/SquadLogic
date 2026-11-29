@@ -114,21 +114,25 @@ BEGIN
     RAISE EXCEPTION 'expected 5 callers of the producer, examined % -- the loop found nothing to check', v_n;
   END IF;
 
-  -- **The three pre-existing callers pass NO scope**, which is what makes
-  -- leaving their 619 lines untouched safe. If one of them ever starts naming
-  -- a scope it must be read rather than assumed, so this fails and says so.
+  -- Field retirement and deletion use field scope. Import rollback also names
+  -- section scope in its section arm and retains field scope in its field arm.
   FOR r IN
     SELECT p.proname, p.prosrc AS src
       FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
      WHERE n.nspname='public'
-       AND p.proname IN ('admin_retire_field','admin_delete_field','rollback_field_import_job')
+       AND p.proname IN ('admin_retire_field','admin_delete_field')
   LOOP
     IF r.src LIKE '%field_bookings(%''location''%' OR r.src LIKE '%field_bookings(%''subunit''%' THEN
       RAISE EXCEPTION '% now names a scope; its call site needs reading, not a default', r.proname;
     END IF;
   END LOOP;
 
-  -- And the two new ones DO name theirs, by name, in the call.
+  IF NOT EXISTS (SELECT FROM pg_proc WHERE oid='public.rollback_field_import_job(uuid)'::regprocedure
+    AND regexp_replace(prosrc,'\s+',' ','g') LIKE '%public.field_bookings( v_job.organization_id, v_record.target_id, NULL, ''subunit'')%'
+    AND regexp_replace(prosrc,'\s+',' ','g') ~ 'public\.field_bookings\( v_job\.organization_id, v_record\.target_id, NULL\s*\)') THEN
+    RAISE EXCEPTION 'import rollback requires a distinct booking scope for field sections and whole fields';
+  END IF;
+  -- Venue and section retirement also name their scopes.
   IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
                   WHERE n.nspname='public' AND p.proname='admin_retire_location'
                     AND p.prosrc LIKE '%''location'')%')
@@ -138,7 +142,7 @@ BEGIN
                     AND p.prosrc LIKE '%''subunit'')%')
   THEN RAISE EXCEPTION 'admin_retire_field_subunit does not pass the subunit scope explicitly'; END IF;
 
-  RAISE NOTICE 'one scoped producer, 5 callers, 3 of them scope-free by default and 2 naming their scope';
+  RAISE NOTICE 'one scoped producer, 5 callers, with distinct field and section import rollback scopes';
 END $$;
 
 -- ---------------------------------------------------------------------------
@@ -242,14 +246,7 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------
--- 4. Why three arms are EMPTY at subunit scope -- read from the schema
--- ---------------------------------------------------------------------------
---
--- At `subunit` scope the game_slot, game_assignment and
--- availability_profile arms match nothing. **That is a claim about the
--- schema**, not an oversight, and asserting it from `information_schema` is
--- what makes it one: if `game_slots` ever gains a `field_subunit_id`, its arm
--- has to be revisited and this fails until somebody does.
+-- 4. The two direct field-section booking types and their deletion rules.
 DO $$
 DECLARE t text; v_n int := 0; v_named text[];
 BEGIN
@@ -260,13 +257,10 @@ BEGIN
   IF v_named IS NULL THEN
     RAISE EXCEPTION 'no table names a sub-surface at all; the subunit scope can never match anything';
   END IF;
-  IF v_named <> ARRAY['practice_slots'] THEN
-    RAISE EXCEPTION
-      'field_subunit_id now appears on %, not just practice_slots. The subunit arm of public.field_bookings reaches only practice_slots, so every new one is a booking the guard cannot see.',
-      v_named;
+  IF v_named <> ARRAY['game_slots','practice_slots'] THEN
+    RAISE EXCEPTION 'review direct section bookings: %',v_named;
   END IF;
-
-  FOREACH t IN ARRAY ARRAY['game_slots','game_assignments','field_availability_profiles'] LOOP
+  FOREACH t IN ARRAY ARRAY['game_assignments','field_availability_profiles'] LOOP
     IF to_regclass(format('public.%I', t)) IS NULL THEN
       RAISE EXCEPTION 'expected booking table public.% is missing', t;
     END IF;
@@ -275,7 +269,7 @@ BEGIN
     THEN RAISE EXCEPTION '% can name a sub-surface now; its arm passes NULL and would miss it', t; END IF;
     v_n := v_n + 1;
   END LOOP;
-  IF v_n <> 3 THEN RAISE EXCEPTION 'checked % arms, expected 3', v_n; END IF;
+  IF v_n <> 2 THEN RAISE EXCEPTION 'checked % arms, expected 2', v_n; END IF;
 
   -- And the cascade that makes the subunit arm's `cascades` true.
   IF NOT EXISTS (
@@ -289,7 +283,11 @@ BEGIN
     RAISE EXCEPTION 'practice_slots does not CASCADE from field_subunits; the arm claims a destruction that does not happen';
   END IF;
 
-  RAISE NOTICE 'subunit scope: 1 table names a sub-surface, % arms structurally empty, cascade confirmed', v_n;
+  IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='public.game_slots'::regclass
+      AND confrelid='public.field_subunits'::regclass AND confdeltype='a') THEN
+    RAISE EXCEPTION 'game slots must prevent deletion of their booked section';
+  END IF;
+  RAISE NOTICE 'game slots and practice slots name sections; both deletion rules confirmed';
 END $$;
 
 -- ---------------------------------------------------------------------------

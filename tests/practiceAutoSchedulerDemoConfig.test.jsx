@@ -5,6 +5,7 @@ import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { unscopedSchedulingRpc } from './helpers/seasonAccess.js';
 import { createChainMock } from './helpers/index.js';
 import { ROLE_PERMISSIONS, ROLES } from '../frontend/src/constants/permissions.js';
 import { MOCK_ORG_ID, MOCK_SEASON_ID } from '../frontend/src/lib/mockSeedIds.js';
@@ -97,7 +98,7 @@ vi.mock('../frontend/src/lib/supabaseClient.js', () => ({
     // exists; every other table reads empty.
     from: (table) =>
       createChainMock({ data: table === 'practice_slots' ? [state.slotRow] : [], error: null }),
-    rpc: async () => ({ data: null, error: null }),
+    rpc: unscopedSchedulingRpc,
     // A session, so `persistPracticeScheduleReview` reaches its `fetch`.
     auth: {
       getSession: async () => ({ data: { session: { access_token: 'test-token' } }, error: null }),

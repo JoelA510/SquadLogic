@@ -137,7 +137,7 @@ DECLARE
   -- eight; the walk below returned twelve and failed the run, which is what
   -- it exists for.
   v_declared text[] := ARRAY[
-    'facility_permit_scopes',
+    'desktop_game_transfer_clocks','desktop_practice_locks','facility_permit_scopes',
     'field_availability_profile_formats','field_availability_profiles',
     'field_availability_scenario_members','field_blackout_windows',
     'field_blackouts','field_equipment_requirements','field_subunits',
@@ -160,6 +160,8 @@ DECLARE
   -- account by requiring each of them to reach `fields` ONLY through the
   -- profile -- an independent path would make it a member in its own right.
   v_excluded text[] := ARRAY[
+    -- Clock spelling and lock provenance belong to the reported fixture itself.
+    'desktop_game_transfer_clocks','desktop_practice_locks',
     'field_availability_profile_formats','field_availability_scenario_members',
     'field_blackout_windows','field_blackouts','field_equipment_requirements',
     'field_subunits',
@@ -212,6 +214,15 @@ BEGIN
     RAISE EXCEPTION 'the cascade closure from fields is empty; the walk is not reading pg_constraint';
   END IF;
 
+  IF EXISTS (
+    SELECT FROM (VALUES('desktop_game_transfer_clocks','game_assignments','game_id'),
+                       ('desktop_practice_locks','practice_assignments','assignment_id')) pairs(child,parent,key)
+    WHERE NOT EXISTS (SELECT FROM pg_constraint c JOIN pg_attribute a
+      ON a.attrelid=c.conrelid AND c.conkey=ARRAY[a.attnum]
+      WHERE c.conrelid=to_regclass('public.'||child) AND c.confrelid=to_regclass('public.'||parent)
+      AND c.contype='f' AND c.confdeltype='c' AND a.attname=key AND a.attnotnull)) THEN
+    RAISE EXCEPTION 'desktop fixture metadata must belong to the original reported booking';
+  END IF;
   IF v_actual <> (SELECT array_agg(x ORDER BY x) FROM unnest(v_declared) x) THEN
     RAISE EXCEPTION
       'the cascade closure from fields changed: schema reaches %, this migration declares %. Decide whether the new member is a booking.',

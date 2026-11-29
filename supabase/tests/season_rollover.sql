@@ -983,6 +983,9 @@ SELECT is(
     0, 'and the trigger functions and catalogues are executable by neither');
 
 -- ── The catalogue check can fail ───────────────────────────────────────────
+-- Complete the preceding season edits, including their deferred foreign keys and booking
+-- checks, before changing the table definition for this catalogue probe.
+SET CONSTRAINTS ALL IMMEDIATE;
 ALTER TABLE public.divisions ADD COLUMN rollover_probe integer;
 ALTER TABLE public.season_settings ADD COLUMN rollover_probe integer;
 SELECT is(

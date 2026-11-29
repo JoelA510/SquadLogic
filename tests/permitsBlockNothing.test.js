@@ -49,6 +49,8 @@ const ALLOWED = new Set([
   'supabase/migrations/20261125010000_game_import_guards.sql',
   // Undoing a carried game preserves those same facility permit references.
   'supabase/migrations/20261201010000_carried_game_scores.sql',
+  // Snapshots track permit edits and report whether the offline format can carry them.
+  'supabase/migrations/20261205010000_desktop_league_snapshots.sql',
 ]);
 
 // What reads a permit: the tables, the RPC, the hooks and the core helpers. In JavaScript the tables

@@ -18,11 +18,11 @@ const START = /^CREATE (?:OR REPLACE )?FUNCTION public\.([a-z_0-9]+)\(/;
 const END = /^\$(?:function)?\$;$/;
 
 /** Every `CREATE [OR REPLACE] FUNCTION public.<name>(` statement of a file, as `{ name, start, end }` line spans. */
-function functionSpans(lines) {
+function functionSpans(lines, names = null) {
   const spans = [];
   for (let i = 0; i < lines.length; i += 1) {
     const match = START.exec(lines[i]);
-    if (!match) continue;
+    if (!match || (names && !names.has(match[1]))) continue;
     let j = i;
     while (j < lines.length && !END.test(lines[j])) j += 1;
     if (j === lines.length) throw new Error(`no end of function ${match[1]} found`);
@@ -35,6 +35,8 @@ function functionSpans(lines) {
 /** @returns {{ sql: string, replaced: Record<string, string> }} the text, and which file each swapped body is from */
 export function gameImportSqlAsItStands() {
   const baseLines = readFileSync(path.join(DIR, BASE), 'utf8').split('\n');
+  const original = functionSpans(baseLines);
+  const names = new Set(original.map((span) => span.name));
   const later = readdirSync(DIR)
     .filter((name) => name.endsWith('.sql') && name > BASE)
     .sort();
@@ -42,7 +44,7 @@ export function gameImportSqlAsItStands() {
   const latest = new Map();
   for (const file of later) {
     const lines = readFileSync(path.join(DIR, file), 'utf8').split('\n');
-    for (const span of functionSpans(lines)) {
+    for (const span of functionSpans(lines, names)) {
       latest.set(span.name, { file, lines: lines.slice(span.start, span.end + 1) });
     }
   }
@@ -50,7 +52,7 @@ export function gameImportSqlAsItStands() {
   const replaced = {};
   const out = [];
   let cursor = 0;
-  for (const span of functionSpans(baseLines)) {
+  for (const span of original) {
     const newer = latest.get(span.name);
     if (!newer) continue;
     out.push(...baseLines.slice(cursor, span.start));

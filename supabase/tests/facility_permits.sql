@@ -395,16 +395,17 @@ SELECT ok(NOT has_function_privilege('anon', 'public.get_facility_permits(uuid)'
 -- admin_delete_field, which lists the permits it unlinks, and rollback_game_import_job (20261121010000),
 -- which reads the scopes only to KEEP a field or venue a permit refers to (as admin_delete_field's
 -- permits_linked refusal is about the same link) and refuses nothing on a permit. A function in this
--- list that is not meant to be fails here until someone argues it in.
+-- list that is not meant to be fails here until someone argues it in. The desktop snapshot
+-- checks for permit records so a transfer cannot silently omit a league's documents.
 SELECT is(
     (SELECT array_agg(p.proname::text ORDER BY p.proname)
        FROM pg_proc p
       WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f'
         AND p.prosrc ~ 'facility_permit(s|_scopes)'),
     ARRAY['admin_create_facility_permit', 'admin_delete_facility_permit', 'admin_delete_field',
-          'admin_set_facility_permit_file', 'admin_update_facility_permit', 'facility_permit_json',
+          'admin_set_facility_permit_file', 'admin_update_facility_permit', 'desktop_begin_organization_snapshot', 'facility_permit_json',
           'get_facility_permits', 'rollback_game_import_job'],
-    'the only functions that read a permit table are the permit RPCs, their helpers, admin_delete_field and the games import''s rollback'
+    'only the named permit operations, desktop snapshot, field deletion and game rollback read permit tables'
 );
 
 SELECT * FROM finish();

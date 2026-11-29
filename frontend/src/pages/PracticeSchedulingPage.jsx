@@ -12,6 +12,7 @@ import EvaluationPanel from '../components/EvaluationPanel.jsx';
 import GameConflictBanner from '../components/scheduling/GameConflictBanner.jsx';
 import { findBlackoutConflicts } from '@squadlogic/core/fieldAdmin/index.js';
 import { useFieldClosures } from '../hooks/useFieldClosures.js';
+import { eligibleSeasonRows, loadSeasonAvailability } from '../lib/seasonAvailability.js';
 import { toBlackoutWarnings, toClosureInputs, toFieldBookings } from '../utils/fieldBookings.js';
 import { requireZonedInstant, seasonCalendarDate } from '@squadlogic/core/timing/index.js';
 import { buildPracticeRunResults } from '@squadlogic/core/utils/practiceRunResults.js';
@@ -574,7 +575,7 @@ export default function PracticeSchedulingPage() {
   const [assignments, setAssignments] = useState(practice?.scheduleAssignments ?? []);
   const [reviewAssignments, setReviewAssignments] = useState(null);
   const [practiceSlotRows, setPracticeSlotRows] = useState([]);
-  const { closures: fieldClosures } = useFieldClosures();
+  const { closures: fieldClosures } = useFieldClosures(currentSeasonSetting?.id);
   const [practiceSlotsLoading, setPracticeSlotsLoading] = useState(false);
   const [practiceSlotsError, setPracticeSlotsError] = useState(null);
   const [isEditMode, setIsEditMode] = useState(false);
@@ -670,10 +671,11 @@ export default function PracticeSchedulingPage() {
       setPracticeSlotsError(null);
 
       try {
-        const { data, error } = await supabase
-          .from('practice_slots')
-          .select(
-            `
+        const [{ data, error }, seasonAvailability] = await Promise.all([
+          supabase
+            .from('practice_slots')
+            .select(
+              `
             id,
             day_of_week,
             start_time,
@@ -689,14 +691,16 @@ export default function PracticeSchedulingPage() {
               location_id
             )
           `
-          )
-          .eq('organization_id', currentOrganization.id)
-          .order('day_of_week', { ascending: true })
-          .order('start_time', { ascending: true });
+            )
+            .eq('organization_id', currentOrganization.id)
+            .order('day_of_week', { ascending: true })
+            .order('start_time', { ascending: true }),
+          loadSeasonAvailability(supabase, currentOrganization.id, currentSeasonSetting?.id),
+        ]);
 
         if (cancelled) return;
         if (error) throw error;
-        setPracticeSlotRows(data ?? []);
+        setPracticeSlotRows(eligibleSeasonRows(data ?? [], seasonAvailability, 'practiceSlots'));
       } catch (err) {
         if (cancelled) return;
         setPracticeSlotsError(err.message || 'Practice slots could not be loaded.');
@@ -711,7 +715,7 @@ export default function PracticeSchedulingPage() {
     return () => {
       cancelled = true;
     };
-  }, [currentOrganization?.id]);
+  }, [currentOrganization?.id, currentSeasonSetting?.id]);
 
   const schedulerTeams = useMemo(
     () => (team?.teams ?? []).map(normalizeTeam).filter(Boolean),

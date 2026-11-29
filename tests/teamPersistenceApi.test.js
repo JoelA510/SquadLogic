@@ -205,6 +205,7 @@ test('processTeamPersistenceRequest persists snapshot after validation and auth'
         organizationId: 'org-55',
         seasonSettingsId: 55,
         createdBy: 'user-99',
+        completedAt: '2024-08-10T10:29:00.000Z',
         parameters: { trigger: 'edge-function' },
       },
     },
@@ -226,6 +227,8 @@ test('processTeamPersistenceRequest persists snapshot after validation and auth'
   assert.strictEqual(schedulerRunCall.rows[0].season_id, 55);
   assert.strictEqual(schedulerRunCall.rows[0].season_settings_id, 55);
   assert.strictEqual(schedulerRunCall.rows[0].created_by, 'user-99');
+  assert.strictEqual(schedulerRunCall.rows[0].started_at, '2024-08-10T10:29:00.000Z');
+  assert.strictEqual(schedulerRunCall.rows[0].completed_at, schedulerRunCall.rows[0].started_at);
 });
 
 test('processTeamPersistenceRequest surfaces validation errors', async () => {

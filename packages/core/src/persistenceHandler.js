@@ -161,7 +161,7 @@ export async function persistSnapshotTransactional({
   rpcName,
   transformPayload,
 }) {
-  // Prepare Run Data Payload
+  const completedAt = runMetadata?.completedAt ?? now.toISOString();
   const runData = {
     ...(runMetadata?.runId ? { id: runMetadata.runId } : {}),
     organization_id: runMetadata?.organizationId,
@@ -172,8 +172,8 @@ export async function persistSnapshotTransactional({
     metrics: runMetadata?.metrics ?? {},
     results: runMetadata?.results ?? {},
     created_by: runMetadata?.createdBy ?? 'system',
-    started_at: runMetadata?.startedAt ?? now.toISOString(),
-    completed_at: runMetadata?.completedAt ?? now.toISOString(),
+    started_at: runMetadata?.startedAt ?? completedAt,
+    completed_at: completedAt,
     updated_at: now.toISOString(),
   };
 

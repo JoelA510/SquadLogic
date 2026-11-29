@@ -2,14 +2,25 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][int]$ApplicationProcessId,
-    [Parameter(Mandatory)][ValidateSet('Open','Save')][string]$Mode,
-    [Parameter(Mandatory)][string]$ArchivePath
+    [Parameter(Mandatory)][ValidateSet('Open','Save','SaveReport')][string]$Mode,
+    [Parameter(Mandatory)][string]$ArchivePath,
+    [string]$SuggestedName
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-if (![IO.Path]::IsPathRooted($ArchivePath) -or [IO.Path]::GetExtension($ArchivePath) -ne '.squadlogic') {
-    throw 'The installed archive test requires an absolute league archive path.'
+$extension = [IO.Path]::GetExtension($ArchivePath)
+if ($Mode -eq 'SaveReport') {
+    if (!$SuggestedName -or [IO.Path]::GetFileName($SuggestedName) -ne $SuggestedName -or
+        $extension -notin @('.csv','.ics') -or [IO.Path]::GetExtension($SuggestedName) -ne $extension) {
+        throw 'The report test needs the suggested name and matching report extension.'
+    }
+    $title = 'Save league report'
+} else {
+    if ($extension -ne '.squadlogic') { throw 'The archive test needs a league file.' }
+    $title = "$Mode encrypted league archive"
+    $SuggestedName = if ($Mode -eq 'Save') { 'SquadLogic league.squadlogic' } else { '' }
 }
+if (![IO.Path]::IsPathFullyQualified($ArchivePath)) { throw 'Choose an absolute test output path.' }
 # The picker is an owned Win32 dialog. Some Windows versions expose only its shell
 # pane through the automation tree. Locate the native file-name edit first.
 Add-Type @'
@@ -48,12 +59,12 @@ public static class SquadLogicFileDialog {
         GetClassName(GetParent(combo), name, name.Capacity);
         return name.ToString() == "FloatNotifySink";
     }
-    public static bool Ready(IntPtr edit, bool save) {
-        if (!save) return true;
+    public static bool Ready(IntPtr edit, string suggested) {
+        if (String.IsNullOrEmpty(suggested)) return true;
         var text = new StringBuilder(260);
         IntPtr length;
         return ReadText(edit, 0x000D, (IntPtr)text.Capacity, text, 2, 3000, out length) != IntPtr.Zero
-            && (text.ToString() == "SquadLogic league.squadlogic" || text.ToString() == "SquadLogic league");
+            && (text.ToString() == suggested || text.ToString() == System.IO.Path.GetFileNameWithoutExtension(suggested));
     }
     public static bool Select(IntPtr edit, IntPtr button, string path) {
         const uint wmNextDlgCtl = 0x0028, emSetSel = 0x00B1, wmChar = 0x0102;
@@ -98,9 +109,9 @@ public static class SquadLogicFileDialog {
 '@
 $until = [DateTime]::UtcNow.AddSeconds(30)
 do {
-    $controls = [SquadLogicFileDialog]::Find($ApplicationProcessId, "$Mode encrypted league archive")
+    $controls = [SquadLogicFileDialog]::Find($ApplicationProcessId, $title)
     $ready = $controls[0] -ne [IntPtr]::Zero -and $controls[1] -ne [IntPtr]::Zero -and
-        [SquadLogicFileDialog]::Ready($controls[0], $Mode -eq 'Save')
+        [SquadLogicFileDialog]::Ready($controls[0], $SuggestedName)
     if ($ready) { break }
     Start-Sleep -Milliseconds 125
 } while ([DateTime]::UtcNow -lt $until)
@@ -108,5 +119,5 @@ if (!$ready) {
     throw "The $Mode file dialog did not expose its file name and confirmation controls."
 }
 if (![SquadLogicFileDialog]::Select($controls[0], $controls[1], $ArchivePath)) {
-    throw 'The Windows dialog did not accept the exact archive file.'
+    throw 'The Windows dialog did not accept the exact chosen file.'
 }

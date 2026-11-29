@@ -2,6 +2,14 @@ import { escapeCsvCell } from './csv.js';
 import { coachExportCells, coachesOfTeamRow } from './people/coachList.js';
 import { PUBLICATION_TBD } from './reserve/reasonCodes.js';
 import { ScheduleTbdItemSchema, scheduleTbdNote } from './scheduleTbd.js';
+import { PRACTICE_TBD_CAUSES } from './utils/practiceOccurrences.js';
+import { z } from 'zod';
+
+const practiceDateNotice = z.strictObject({
+  teamId: z.string().min(1),
+  date: z.iso.date().nullable(),
+  code: z.string().refine((code) => Object.hasOwn(PRACTICE_TBD_CAUSES, code)),
+});
 
 /**
  * The schedule exports: one row per team per event, in a fixed column order.
@@ -67,6 +75,7 @@ export const SCHEDULE_EXPORT_COLUMNS = Object.freeze([...MASTER_HEADERS]);
  * @param {Array<Object>} params.teams  a team flagged `isExternal: true` is an outside club: it is named as the opponent in
  *   the rows of the league's own teams and has no rows or file of its own
  * @param {Array<Object>} [params.practiceAssignments=[]]
+ * @param {Array<{teamId:string, date:string|null, code:string}>} [params.practiceDateNotices=[]] - calendar occurrences whose time cannot be confirmed
  * @param {Array<Object>} [params.gameAssignments=[]]
  * @param {Array<Object>} [params.tbdItems=[]] - practices a team is still short of and games not placed
  *   (`scheduleTbd.js`): each prints as a row with Start `TIME TBD`, End blank, Field `LOCATION TBD` and
@@ -78,6 +87,7 @@ export const SCHEDULE_EXPORT_COLUMNS = Object.freeze([...MASTER_HEADERS]);
 export function generateScheduleExports({
   teams,
   practiceAssignments = [],
+  practiceDateNotices = [],
   gameAssignments = [],
   tbdItems = [],
   timezone = undefined,
@@ -271,6 +281,24 @@ export function generateScheduleExports({
     );
   });
 
+  for (const raw of practiceDateNotices) {
+    const { teamId, date, code } = practiceDateNotice.parse(raw);
+    const team = teamDirectory.get(teamId);
+    if (!team) throw Error('A dated practice change references an unknown team.');
+    pushRow(
+      teamId,
+      formatTbdRow({
+        team,
+        eventType: 'Practice',
+        role: '',
+        opponentName: null,
+        start: PUBLICATION_TBD.TIME,
+        end: '',
+        fieldId: PUBLICATION_TBD.LOCATION,
+        notes: (date ? date + ' · ' : '') + PRACTICE_TBD_CAUSES[code],
+      })
+    );
+  }
   masterRows.sort(compareRows);
   for (const rows of teamRows.values()) {
     rows.sort(compareRows);

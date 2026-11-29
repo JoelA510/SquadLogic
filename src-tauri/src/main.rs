@@ -3,6 +3,8 @@
 use std::ptr::null_mut;
 mod local_archives;
 mod local_domain;
+mod local_permits;
+mod local_reports;
 mod local_vault;
 use local_vault::{LocalVault, Profile, Unlocked};
 use tauri::{webview::NewWindowResponse, Manager, State, Url, WebviewWindow, WebviewWindowBuilder};
@@ -91,9 +93,7 @@ fn local_league_action(
     request: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     require_local_workspace(&window)?;
-    state.with_connection(&session, |db, profile| {
-        local_domain::dispatch(db, profile, request)
-    })
+    state.league_action(&session, request)
 }
 
 #[tauri::command]
@@ -106,29 +106,156 @@ async fn local_league_archive(
     tauri::async_runtime::spawn_blocking(move || {
         let state = window.state::<LocalVault>();
         local_archives::run(&state, &session, request, |save| {
-            let (result, receiver) = std::sync::mpsc::sync_channel(1);
-            let dialog = window.clone();
-            window
-                .run_on_main_thread(move || {
-                    let selection = dialog
-                        .hwnd()
-                        .map_err(|_| {
-                            "ARCHIVE_DIALOG: Windows could not find the local workspace.".to_owned()
-                        })
-                        .and_then(|owner| local_archives::choose(owner.0, save));
-                    // A closing workspace can drop the waiting worker.
-                    let _ = result.send(selection);
-                })
-                .map_err(|_| "ARCHIVE_DIALOG: Windows could not display the file picker.")?;
-            receiver
-                .recv()
-                .map_err(|_| "ARCHIVE_DIALOG: The workspace closed before choosing a file.")?
+            pick_file(
+                &window,
+                if save {
+                    local_archives::FileSelection::SaveArchive
+                } else {
+                    local_archives::FileSelection::OpenArchive
+                },
+            )
         })
     })
     .await
     .map_err(|_| "ARCHIVE_IO: The file operation was interrupted.")?
 }
 
+fn pick_file(
+    window: &WebviewWindow,
+    selection: local_archives::FileSelection,
+) -> Result<Option<std::path::PathBuf>, String> {
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    let dialog = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let result = dialog
+                .hwnd()
+                .map_err(|_| "FILE_DIALOG: Windows could not find the local workspace.".to_owned())
+                .and_then(|hwnd| local_archives::choose(hwnd.0, selection));
+            let _ = sender.send(result); // A closing workspace can drop its waiting worker.
+        })
+        .map_err(|_| "FILE_DIALOG: Windows could not display the file picker.")?;
+    receiver
+        .recv()
+        .map_err(|_| "FILE_DIALOG: The workspace closed before choosing a file.".to_owned())?
+}
+
+#[tauri::command]
+async fn local_facility_permit(
+    window: WebviewWindow,
+    session: String,
+    request: local_permits::Action,
+) -> Result<serde_json::Value, String> {
+    require_local_workspace(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let vault = window.state::<LocalVault>();
+        local_permits::run(&vault, &session, request, |selection| {
+            pick_file(&window, selection)
+        })
+    })
+    .await
+    .map_err(|_| "PERMIT_IO: The permit operation was interrupted.".to_owned())?
+}
+
+#[tauri::command]
+async fn local_facility_permit_preview(
+    window: WebviewWindow,
+    session: String,
+    league_id: String,
+    permit_id: String,
+    sha256: String,
+) -> Result<tauri::ipc::Response, String> {
+    require_local_workspace(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        local_permits::preview_bytes(
+            &window.state::<LocalVault>(),
+            &session,
+            &league_id,
+            &permit_id,
+            &sha256,
+        )
+        .map(tauri::ipc::Response::new)
+    })
+    .await
+    .map_err(|_| "PERMIT_IO: The attachment preview was interrupted.".to_owned())?
+}
+
+#[tauri::command]
+async fn local_facility_permit_pdf_page(
+    window: WebviewWindow,
+    session: String,
+    league_id: String,
+    permit_id: String,
+    sha256: String,
+    page_index: u32,
+) -> Result<tauri::ipc::Response, String> {
+    require_local_workspace(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        local_permits::pdf::page(
+            &window.state::<LocalVault>(),
+            &session,
+            &league_id,
+            &permit_id,
+            &sha256,
+            page_index,
+        )
+        .map(tauri::ipc::Response::new)
+    })
+    .await
+    .map_err(|_| "PERMIT_PDF: Windows interrupted the page preview.".to_owned())?
+}
+
+#[tauri::command]
+async fn local_save_report(
+    window: WebviewWindow,
+    session: String,
+    format: String,
+    suggested_name: String,
+    content: String,
+    context: Option<local_archives::ExportContext>,
+) -> Result<serde_json::Value, String> {
+    require_local_workspace(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        local_reports::save_scoped(
+            &window.state::<LocalVault>(),
+            &session,
+            format,
+            suggested_name,
+            content,
+            context,
+            |selection| pick_file(&window, selection),
+        )
+    })
+    .await
+    .map_err(|_| "REPORT_IO: The report export was interrupted.".to_owned())?
+}
+
+#[tauri::command]
+async fn local_publication_baseline(
+    window: WebviewWindow,
+    session: String,
+    request: local_archives::publication::Action,
+) -> Result<serde_json::Value, String> {
+    require_local_workspace(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        local_archives::publication::run(&window.state::<LocalVault>(), &session, request)
+    })
+    .await
+    .map_err(|_| "PUBLICATION_IO: The baseline operation was interrupted.".to_owned())?
+}
+#[tauri::command]
+async fn local_league_history(
+    window: WebviewWindow,
+    session: String,
+    request: local_archives::activity::Action,
+) -> Result<serde_json::Value, String> {
+    require_local_workspace(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        local_archives::activity::run(&window.state::<LocalVault>(), &session, request)
+    })
+    .await
+    .map_err(|_| "HISTORY_IO: The history operation was interrupted.".to_owned())?
+}
 #[tauri::command]
 fn change_local_profile_lock(
     window: WebviewWindow,
@@ -205,7 +332,13 @@ fn main() {
             lock_local_profile,
             change_local_profile_lock,
             local_league_action,
-            local_league_archive
+            local_league_archive,
+            local_facility_permit,
+            local_facility_permit_preview,
+            local_facility_permit_pdf_page,
+            local_save_report,
+            local_league_history,
+            local_publication_baseline
         ])
         .setup(|app| {
             app.manage(LocalVault::new(app.path().app_local_data_dir()?));

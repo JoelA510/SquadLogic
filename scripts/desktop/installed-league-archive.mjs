@@ -10,7 +10,7 @@ import { expect } from '@playwright/test';
 const run = promisify(execFile);
 const selector = fileURLToPath(new URL('./select-archive-file.ps1', import.meta.url));
 
-async function selectArchive(trigger, appPid, mode, file) {
+export async function selectLeagueFile(trigger, appPid, mode, file, suggestedName) {
   assert.match(String(appPid), /^[1-9]\d*$/);
   await Promise.all([
     run(
@@ -26,6 +26,7 @@ async function selectArchive(trigger, appPid, mode, file) {
         mode,
         '-ArchivePath',
         file,
+        ...(suggestedName ? ['-SuggestedName', suggestedName] : []),
       ],
       { windowsHide: true, timeout: 45000 }
     ),
@@ -48,7 +49,7 @@ export async function checkLeagueArchive(
     await button('Export league file').click();
     await dialog.getByLabel('Archive passphrase', { exact: true }).fill(phrase);
     await dialog.getByLabel('Confirm archive passphrase', { exact: true }).fill(phrase);
-    await selectArchive(button('Choose where to save'), appPid, 'Save', file);
+    await selectLeagueFile(button('Choose where to save'), appPid, 'Save', file);
     await expect(
       page.getByRole('status').filter({ hasText: 'Saved Pilot league.squadlogic' })
     ).toBeVisible();
@@ -68,11 +69,11 @@ export async function checkLeagueArchive(
     await button('Open league file as a copy').click();
     const passphrase = dialog.getByLabel('Archive passphrase', { exact: true });
     await passphrase.fill(randomBytes(24).toString('hex'));
-    await selectArchive(button('Choose file to preview'), appPid, 'Open', file);
+    await selectLeagueFile(button('Choose file to preview'), appPid, 'Open', file);
     await expect(dialog.getByRole('alert')).toBeVisible();
     await expect(page.locator('button[data-league-id]')).toHaveCount(0);
     await passphrase.fill(phrase);
-    await selectArchive(button('Choose file to preview'), appPid, 'Open', file);
+    await selectLeagueFile(button('Choose file to preview'), appPid, 'Open', file);
     await expect(dialog.getByRole('heading', { name: 'Review independent copy' })).toBeVisible();
     await expect(dialog.locator('code')).toHaveText(digest);
     await button('Create independent copy').click();

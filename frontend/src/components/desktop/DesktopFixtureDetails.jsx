@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import Button from '../ui/Button.jsx';
 import Modal from '../ui/Modal.jsx';
+import DesktopRecordHistory from './DesktopRecordHistory.jsx';
 import { useDesktopAction } from './useDesktopAction.js';
 
 export function describeLocalSlot(slot, facilities) {
@@ -8,9 +9,12 @@ export function describeLocalSlot(slot, facilities) {
   const field = facilities.fields.find((f) => f.id === slot.field_id);
   return [
     field?.name || 'Field unavailable',
+    slot.label,
     slot.slot_date || slot.day_of_week,
     slot.start_time + '–' + slot.end_time,
-  ].join(' · ');
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 export default function DesktopFixtureDetails({
@@ -19,6 +23,7 @@ export default function DesktopFixtureDetails({
   teamName,
   league,
   facilities,
+  historyClient = undefined,
   client,
   onSaved,
   onClose,
@@ -331,6 +336,16 @@ export default function DesktopFixtureDetails({
           </>
         )}
         {action.error && <p role="alert">{action.error}</p>}
+        {historyClient && (
+          <DesktopRecordHistory
+            client={historyClient}
+            league={league}
+            entityId={record.id}
+            kind={game ? 'game' : 'practice'}
+            name={title}
+            onSaved={onSaved}
+          />
+        )}
         <Button variant="ghost" disabled={action.busy} onClick={onClose}>
           Close fixture
         </Button>

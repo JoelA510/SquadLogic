@@ -26,6 +26,9 @@ export default function DesktopArchiveReview({
   onApply,
   onCancel,
   profile,
+  copyName,
+  changeCopyName,
+  connectionLabel = '',
 }) {
   const [page, setPage] = useState(0);
   const [conflictsOnly, setConflictsOnly] = useState(preview.conflicts.length > 0);
@@ -36,21 +39,45 @@ export default function DesktopArchiveReview({
   const overwrite =
     mode === 'update' &&
     preview.changes.some(
-      (row) => row.action !== 'add' && (!row.conflict || chosen.includes(row.id))
+      (row) =>
+        !row.blockedReason &&
+        !['add', 'unchanged'].includes(row.action) &&
+        (!row.conflict || chosen.includes(row.id))
     );
   return (
     <div className="local-fields">
       <h3>
         {preview.source.leagueName} · revision {preview.source.revision}
       </h3>
-      <p>
-        {preview.fileName} · exported {preview.source.exportedAt} by SquadLogic{' '}
-        {preview.source.applicationVersion}
-      </p>
-      <details>
-        <summary>File digest</summary>
-        <code>{preview.sha256}</code>
-      </details>
+      {connectionLabel ? (
+        <p>{connectionLabel}</p>
+      ) : (
+        <>
+          <p>
+            {preview.fileName} · exported {preview.source.exportedAt} by SquadLogic{' '}
+            {preview.source.applicationVersion}
+          </p>
+          <details>
+            <summary>File digest</summary>
+            <code>{preview.sha256}</code>
+          </details>
+        </>
+      )}
+      {mode === 'copy' && (
+        <label>
+          Name for this local copy
+          <input
+            maxLength={120}
+            disabled={busy}
+            value={copyName}
+            placeholder={preview.source.leagueName + ' (copy)'}
+            onChange={(e) => changeCopyName(e.target.value)}
+          />
+          <span className="local-caption">
+            Leave blank to assign the next available copy name on this profile.
+          </span>
+        </label>
+      )}
       <p>
         {Object.entries(preview.counts)
           .map(([kind, count]) => kind + ' ' + count)
@@ -80,7 +107,11 @@ export default function DesktopArchiveReview({
               Back to changes
             </Button>
             <Button disabled={busy} variant={overwrite ? 'danger' : 'primary'} onClick={onApply}>
-              {overwrite ? 'Confirm reviewed overwrites' : 'Confirm import'}
+              {overwrite
+                ? 'Confirm reviewed overwrites'
+                : connectionLabel
+                  ? 'Confirm sync'
+                  : 'Confirm import'}
             </Button>
           </div>
         </>
@@ -116,9 +147,14 @@ export default function DesktopArchiveReview({
               <details>
                 <summary>
                   {
-                    { add: 'Add', update: 'Update', remove: 'Remove', restore: 'Restore' }[
-                      row.action
-                    ]
+                    {
+                      add: 'Add',
+                      update: 'Update',
+                      remove: 'Remove',
+                      delete: 'Remove',
+                      unchanged: 'Already current',
+                      restore: 'Restore',
+                    }[row.action]
                   }{' '}
                   {row.kind} · {row.label}
                   {row.conflict ? ' (conflict)' : ''}
@@ -191,7 +227,7 @@ export default function DesktopArchiveReview({
         </>
       )}
       <Button variant="ghost" disabled={busy} onClick={onCancel}>
-        Cancel import
+        {connectionLabel ? 'Cancel sync' : 'Cancel import'}
       </Button>
     </div>
   );

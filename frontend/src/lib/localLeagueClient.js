@@ -20,6 +20,22 @@ export function createLocalLeagueClient(session, invoke = invokeDesktop, boundSe
       action({ type: 'createLeague', operationId, name, seasonName, seasonYear }),
     readLeague: (leagueId, seasonId = undefined) =>
       action({ type: 'readLeague', leagueId, ...(seasonId ? { seasonId } : {}) }),
+    setPlayerStatus: (
+      leagueId,
+      seasonId,
+      expectedRevision,
+      { playerId, status },
+      operationId = crypto.randomUUID()
+    ) =>
+      action({
+        type: 'setPlayerStatus',
+        leagueId,
+        seasonId,
+        expectedRevision,
+        playerId,
+        status,
+        operationId,
+      }),
     setTeamRosterLocked: (
       leagueId,
       seasonId,
@@ -69,9 +85,17 @@ export function createLocalLeagueClient(session, invoke = invokeDesktop, boundSe
       }),
     previewRegistrations: (leagueId, expectedRevision, rows) =>
       action({ type: 'previewRegistrations', leagueId, expectedRevision, rows }),
-    applyRegistrations: (leagueId, expectedRevision, rows, operationId, previewToken) =>
+    applyRegistrations: (
+      leagueId,
+      expectedRevision,
+      rows,
+      operationId,
+      previewToken,
+      sourceLabel = undefined
+    ) =>
       action({
         type: 'applyRegistrations',
+        ...(sourceLabel === undefined ? {} : { sourceLabel }),
         leagueId,
         expectedRevision,
         rows,
@@ -81,11 +105,12 @@ export function createLocalLeagueClient(session, invoke = invokeDesktop, boundSe
     saveRoster: (
       leagueId,
       expectedRevision,
-      { divisionId, teams, diagnostics = { unplaced: [], playUp: [] } },
+      { divisionId, teams, diagnostics = { unplaced: [], playUp: [] }, waitlistPromotions = [] },
       operationId = crypto.randomUUID()
     ) =>
       action({
         type: 'saveRoster',
+        ...(waitlistPromotions.length ? { waitlistPromotions } : {}),
         leagueId,
         expectedRevision,
         divisionId,

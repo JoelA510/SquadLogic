@@ -107,12 +107,34 @@ impl Entry {
             _ => (),
         }
     }
-    pub fn validate(&self, season: &str, rows: &BTreeMap<&str, &Content>) -> Result<bool> {
-        let team_in = |id: &str, div: &str| matches!(rows.get(id),Some(Content::Team{division,..}) if division==div);
-        let div_in =
-            |id: &str| matches!(rows.get(id),Some(Content::Division{season:s,..}) if s==season);
-        let slot_in = |id: &str, kind: &str| matches!(rows.get(id),Some(Content::Facility{season:Some(s),data}) if s==season&&data["kind"]==kind);
-        Ok(match self {
+    pub fn validate_history(&self) -> Result<()> {
+        let valid = match self {
+            Self::Run {
+                schedule_kind,
+                status,
+                stage_revision,
+                applied_revision,
+                ready,
+                review,
+            } => {
+                crate::local_domain::validate_portable_schedule_review(review)?;
+                review["kind"] == *schedule_kind
+                    && matches!(status.as_str(), "staged" | "applied" | "superseded")
+                    && *stage_revision >= 0
+                    && (status == "applied") == applied_revision.is_some()
+                    && applied_revision.is_none_or(|r| r >= 0)
+                    && (!*ready || status == "staged")
+            }
+            Self::Exceptions {
+                schedule_kind,
+                unplaced,
+                byes,
+            } => {
+                crate::local_domain::validate_portable_schedule_review(
+                    &json!({"kind":schedule_kind,"assignments":[],"unplaced":unplaced,"byes":byes,"findings":[]}),
+                )?;
+                true
+            }
             Self::Game {
                 division,
                 home_team,
@@ -124,14 +146,15 @@ impl Entry {
                 score,
                 ..
             } => {
-                div_in(division)
-                    && team_in(home_team, division)
-                    && team_in(away_team, division)
+                [division, home_team, away_team, slot]
+                    .iter()
+                    .all(|s| super::model::valid_id(s))
                     && home_team != away_team
                     && *week > 0
-                    && slot_in(slot, "gameSlot")
-                    && chrono::DateTime::parse_from_rfc3339(start).is_ok()
-                    && chrono::DateTime::parse_from_rfc3339(end).is_ok()
+                    && chrono::DateTime::parse_from_rfc3339(start)
+                        .ok()
+                        .zip(chrono::DateTime::parse_from_rfc3339(end).ok())
+                        .is_some_and(|(a, b)| a < b)
                     && score
                         .as_ref()
                         .is_none_or(|s| s.home_score <= 32767 && s.away_score <= 32767)
@@ -144,42 +167,125 @@ impl Entry {
                 last_date,
                 ..
             } => {
-                div_in(division)
-                    && team_in(team, division)
-                    && slot_in(slot, "practiceSlot")
+                [division, team, slot]
+                    .iter()
+                    .all(|s| super::model::valid_id(s))
                     && chrono::NaiveDate::parse_from_str(first_date, "%Y-%m-%d").is_ok()
                     && chrono::NaiveDate::parse_from_str(last_date, "%Y-%m-%d").is_ok()
                     && first_date <= last_date
             }
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(INVALID.into())
+        }
+    }
+    pub fn validate(&self, season: &str, rows: &BTreeMap<&str, &Content>) -> Result<bool> {
+        self.validate_history()?;
+        let team_in = |id: &str, div: &str| matches!(rows.get(id),Some(Content::Team{division,..}) if division==div);
+        let div_in =
+            |id: &str| matches!(rows.get(id),Some(Content::Division{season:s,..})if s==season);
+        let slot_in = |id: &str, kind: &str| matches!(rows.get(id),Some(Content::Facility{season:Some(s),data,sharing}) if data["kind"]==kind && (s==season || sharing.as_ref().is_some_and(|scope| scope.contains(season))));
+        let scoped_rule_refs = |records: &Value| {
+            records.as_array().into_iter().flatten().all(|row|{
+            row["rules"].as_array().into_iter().flatten().all(|key|key.as_str().is_some_and(|id|
+                matches!(rows.get(id),Some(Content::PracticePreference {season:owner,rule}) if owner==season && rule["teamId"]==row["teamId"])))
+        })
+        };
+        let scoped_origins = |records: &Value, schedule_kind: &str| {
+            let scope = if schedule_kind == "games" {
+                "game"
+            } else {
+                "practice"
+            };
+            records.as_array().into_iter().flatten().all(|row| {
+                row["origin"]["runId"].as_str().is_none_or(|id| {
+                    matches!(rows.get(id), Some(Content::OperationReceipt { season: Some(owner), receipt })
+                        if owner == season && super::operations::scheduler::scope(receipt) == Some(scope))
+                })
+            })
+        };
+        match self {
             Self::Run {
-                schedule_kind,
-                status,
-                stage_revision,
-                applied_revision,
-                ready,
                 review,
-            } => {
-                crate::local_domain::validate_portable_schedule_review(review)?;
-                review["kind"] == *schedule_kind
-                    && matches!(status.as_str(), "staged" | "superseded" | "applied")
-                    && *stage_revision >= 0
-                    && (status == "applied") == applied_revision.is_some()
-                    && applied_revision.is_none_or(|n| n >= 0)
-                    && (!*ready || status == "staged")
+                schedule_kind,
+                ..
+            } if !scoped_origins(&review["unplaced"], schedule_kind)
+                || !scoped_rule_refs(&review["unplaced"])
+                || !scoped_rule_refs(&review["findings"]) =>
+            {
+                return Ok(false)
             }
+            Self::Exceptions {
+                unplaced,
+                schedule_kind,
+                ..
+            } if !scoped_origins(unplaced, schedule_kind) || !scoped_rule_refs(unplaced) => {
+                return Ok(false)
+            }
+            _ => (),
+        }
+        Ok(match self {
+            Self::Game {
+                division,
+                home_team,
+                away_team,
+                slot,
+                ..
+            } => {
+                div_in(division)
+                    && team_in(home_team, division)
+                    && team_in(away_team, division)
+                    && slot_in(slot, "gameSlot")
+            }
+            Self::Practice {
+                division,
+                team,
+                slot,
+                ..
+            } => div_in(division) && team_in(team, division) && slot_in(slot, "practiceSlot"),
             Self::Exceptions {
                 schedule_kind,
                 unplaced,
                 byes,
             } => {
-                let data = json!({"kind":schedule_kind,"assignments":[],"unplaced":unplaced,"byes":byes,"findings":[]});
-                crate::local_domain::validate_portable_schedule_review(&data)?;
-                true
+                let mut seen = std::collections::HashSet::new();
+                let mut valid = true;
+                for item in unplaced.as_array().ok_or(INVALID)? {
+                    let id = item["id"].as_str().ok_or(INVALID)?;
+                    let division = item["divisionId"].as_str().ok_or(INVALID)?;
+                    let live = rows.get(id).is_some_and(|r| r.kind() != "removedFixture");
+                    if live || !seen.insert(id) || !div_in(division) {
+                        valid = false;
+                        break;
+                    }
+                    let keys: &[&str] = if schedule_kind == "games" {
+                        &["homeTeamId", "awayTeamId"]
+                    } else {
+                        &["teamId"]
+                    };
+                    if !keys.iter().all(|key| {
+                        item[*key]
+                            .as_str()
+                            .is_some_and(|team| team_in(team, division))
+                    }) {
+                        valid = false;
+                        break;
+                    }
+                }
+                valid
+                    && byes.as_array().ok_or(INVALID)?.iter().all(|row| {
+                        row["divisionId"]
+                            .as_str()
+                            .zip(row["teamId"].as_str())
+                            .is_some_and(|(d, t)| div_in(d) && team_in(t, d))
+                    })
             }
+            _ => true,
         })
     }
-    /// Historical placements can refer to retired teams or slots. Check their own typed fields.
-    pub fn validate_history(&self, id: &str) -> Result<()> {
+    pub fn assignment(&self, id: &str) -> Option<Value> {
         match self {
             Self::Game {
                 division,
@@ -191,11 +297,8 @@ impl Entry {
                 end,
                 published,
                 score,
-            } => crate::local_domain::validate_portable_fixture(
-                "games",
-                &json!({"id":id,"divisionId":division,"homeTeamId":home_team,
-                    "awayTeamId":away_team,"slotId":slot,"weekIndex":week,"start":start,"end":end,"published":published,"scored":score.is_some(),"score":score}),
-                true,
+            } => Some(
+                json!({"id":id,"divisionId":division,"homeTeamId":home_team,"awayTeamId":away_team,"slotId":slot,"weekIndex":week,"start":start,"end":end,"published":published,"scored":score.is_some(),"score":score}),
             ),
             Self::Practice {
                 division,
@@ -204,27 +307,28 @@ impl Entry {
                 first_date,
                 last_date,
                 locked,
-            } => crate::local_domain::validate_portable_fixture(
-                "practices",
-                &json!({"id":id,"divisionId":division,"teamId":team,"slotId":slot,
-                    "firstDate":first_date,"lastDate":last_date,"locked":locked}),
-                false,
+            } => Some(
+                json!({"id":id,"divisionId":division,"teamId":team,"slotId":slot,"firstDate":first_date,"lastDate":last_date,"locked":locked}),
             ),
-            Self::Run { .. } | Self::Exceptions { .. } => {
-                if self.validate("", &BTreeMap::new())? {
-                    Ok(())
-                } else {
-                    Err(INVALID.into())
-                }
-            }
+            _ => None,
         }
     }
-    pub fn removal_guard(&self) -> Option<String> {
-        match self {
-            Self::Game { published, score, .. } if *published || score.is_some() =>
-                Some("The game is Published or has a saved score. Review its protection in Games before removing it.".into()),
-            Self::Practice {locked:true,..} => Some("Unlock the practice in Practices before removing it.".into()),
-            _ => None,
+    pub fn protected_removal(&self) -> Option<String> {
+        if matches!(
+            self,
+            Self::Game {
+                published: true,
+                ..
+            } | Self::Game { score: Some(_), .. }
+        ) {
+            Some(format!("{} has a publication or score. Unpublish it and clear its score in Games before removing it.",self.label()))
+        } else if matches!(self, Self::Practice { locked: true, .. }) {
+            Some(format!(
+                "Unlock {} in Practices before removing it.",
+                self.label()
+            ))
+        } else {
+            None
         }
     }
     pub fn protected_reason(&self, incoming: &Self, label: &str) -> Option<String> {

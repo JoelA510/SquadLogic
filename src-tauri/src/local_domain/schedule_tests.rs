@@ -1,4 +1,10 @@
 use super::*;
+#[path = "practice_override_tests.rs"]
+mod practice_overrides_tests;
+#[path = "schedule_file_tests.rs"]
+mod schedule_files;
+#[path = "availability_tests.rs"]
+mod shared_availability;
 const OWNER: &str = "34938530-4ec0-4c60-b7b4-a715d955f30a";
 fn uuid() -> String {
     Uuid::new_v4().to_string()
@@ -70,6 +76,115 @@ impl League {
         let v = self.facility(json!({"kind":"location","name":"Park","lighting_available":true}));
         self.facility(json!({"kind":"field","name":"Ground","location_id":v,"supports_halves":false,"priority_rating":1,"active":true}))
     }
+}
+
+#[test]
+fn occupied_ground_retires_after_its_last_game_and_keeps_metadata_on_old_form_edits() {
+    let mut l = League::new();
+    let mut venue = json!({"kind":"location","name":"Practice Park","address":"100 Park Lane","lighting_available":true});
+    venue["id"] = l.facility(venue.clone());
+    let mut ground = json!({"kind":"field","location_id":venue["id"],"name":"North","active":true,"supports_halves":false,"priority_rating":1,"max_age":"U10"});
+    ground["id"] = l.facility(ground.clone());
+    let slot=l.facility(json!({"kind":"gameSlot","field_id":ground["id"],"slot_date":"2026-09-12","start_time":"10:00","end_time":"11:00","capacity":1}));
+    let review = json!({"kind":"games","assignments":[{"id":uuid(),"divisionId":l.div,"homeTeamId":l.home,"awayTeamId":l.away,"weekIndex":1,"slotId":slot,"start":"2026-09-12T17:00:00Z","end":"2026-09-12T18:00:00Z","published":false,"scored":false}],"byes":[],"findings":[],"unplaced":[]});
+    for (limit, reason) in [
+        ("U8", "exceeds"),
+        ("Juniors only", "Review the field's maximum age"),
+    ] {
+        ground["max_age"] = json!(limit);
+        l.facility(ground.clone());
+        assert!(l
+            .edit(json!({"type":"stage","review":review}))
+            .unwrap_err()
+            .contains(reason));
+    }
+    ground["max_age"] = json!("U10");
+    l.facility(ground.clone());
+    let run = l.edit(json!({"type":"stage","review":review})).unwrap();
+    l.edit(json!({"type":"apply","runId":run["runId"]}))
+        .unwrap();
+    for rec in [&mut venue, &mut ground] {
+        rec["effective_to"] = json!("2026-09-11");
+        assert!(l
+            .send(json!({"type":"saveFacility","record":rec}))
+            .unwrap_err()
+            .contains("saved game"));
+        rec["effective_to"] = json!("2026-09-12");
+        l.facility(rec.clone());
+    }
+    let mut old = ground.clone();
+    old.as_object_mut().unwrap().remove("max_age");
+    old.as_object_mut().unwrap().remove("effective_to");
+    old["name"] = json!("Renamed North");
+    l.facility(old);
+    let f = facilities::read(&l.db, &l.l, &l.s, l.revision)
+        .map_err(|e| e.0)
+        .unwrap();
+    assert_eq!(f["fields"][0]["max_age"], "U10");
+    assert_eq!(f["fields"][0]["effective_to"], "2026-09-12");
+    assert_eq!(f["locations"][0]["address"], "100 Park Lane");
+    ground["effective_to"] = Value::Null;
+    l.facility(ground);
+    assert!(facilities::read(&l.db, &l.l, &l.s, l.revision)
+        .map_err(|e| e.0)
+        .unwrap()["fields"][0]["effective_to"]
+        .is_null());
+}
+
+#[test]
+fn a_retired_subfield_strands_only_the_bookings_that_name_that_surface() {
+    let mut l = League::new();
+    let venue = l.facility(json!({"kind":"location","name":"South","lighting_available":true}));
+    let field=l.facility(json!({"kind":"field","name":"Court","location_id":venue,"active":true,"supports_halves":true,"priority_rating":1}));
+    let grounds = facilities::read(&l.db, &l.l, &l.s, l.revision)
+        .map_err(|e| e.0)
+        .unwrap();
+    let sub = |name: &str| {
+        grounds["fieldSubunits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["label"] == name)
+            .unwrap()["id"]
+            .clone()
+    };
+    let (a, b) = (sub("Half A"), sub("Half B"));
+    let slot = |surface: &Value| json!({"kind":"gameSlot","field_id":field,"field_subunit_id":surface,"slot_date":"2026-09-12","start_time":"10:00","end_time":"11:00","capacity":1,"week_index":1});
+    let (left, right, whole) = (
+        l.facility(slot(&a)),
+        l.facility(slot(&b)),
+        l.facility(slot(&Value::Null)),
+    );
+    let end = |id: &Value, date: Value| json!({"type":"setSubfieldEnd","subfieldId":id,"effectiveTo":date});
+    l.send(end(&a, json!("2026-09-11"))).unwrap();
+    let game = uuid();
+    let review = |id: &Value, div: &str, home: &str, away: &str| json!({"type":"stage","review":{"kind":"games","assignments":[{"id":game,"divisionId":div,"homeTeamId":home,"awayTeamId":away,"weekIndex":1,"slotId":id,"start":"2026-09-12T17:00:00Z","end":"2026-09-12T18:00:00Z","published":false,"scored":false}],"byes":[],"findings":[],"unplaced":[]}});
+    assert!(l
+        .edit(review(&left, &l.div, &l.home, &l.away))
+        .unwrap_err()
+        .contains("subfield"));
+    l.edit(review(&whole, &l.div, &l.home, &l.away)).unwrap();
+    let run = l.edit(review(&right, &l.div, &l.home, &l.away)).unwrap();
+    l.edit(json!({"type":"apply","runId":run["runId"]}))
+        .unwrap();
+    assert!(l
+        .send(end(&b, json!("2026-09-11")))
+        .unwrap_err()
+        .contains("saved game"));
+    l.send(end(&b, json!("2026-09-12"))).unwrap();
+    l.send(end(&a, Value::Null)).unwrap();
+    let result = facilities::read(&l.db, &l.l, &l.s, l.revision)
+        .map_err(|e| e.0)
+        .unwrap();
+    assert_eq!(
+        result["fieldSubunits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == b)
+            .unwrap()["effective_to"],
+        "2026-09-12"
+    );
 }
 
 #[test]
@@ -147,6 +262,74 @@ fn stage_only_apply_current_then_publish_score_hold_the_original_game() {
     let placed = l.read();
     assert_eq!(placed["games"][0]["id"], shortage);
     assert_eq!(placed["unplaced"]["games"], json!([]));
+}
+
+#[test]
+fn an_accepted_must_controls_stage_and_move_and_requires_file_conflict_confirmation() {
+    let mut l = League::new();
+    let field = l.field();
+    let monday=l.facility(json!({"kind":"practiceSlot","field_id":field,"day_of_week":"mon","start_time":"16:00","end_time":"17:00","capacity":2}));
+    let tuesday=l.facility(json!({"kind":"practiceSlot","field_id":field,"day_of_week":"tue","start_time":"16:00","end_time":"17:00","capacity":2}));
+    let preview = |l: &mut League, mut r: Value| {
+        r["leagueId"] = json!(l.l);
+        r["seasonId"] = json!(l.s);
+        r["expectedRevision"] = json!(l.revision);
+        dispatch(&mut l.db, OWNER, r)
+    };
+    let people =
+        json!({"kind":"coaches","rows":[{"fullName":"QA Coach","email":"rule@example.test"}]});
+    let p = preview(&mut l, json!({"type":"previewPeople","import":people})).unwrap();
+    l.send(json!({"type":"applyPeople","previewToken":p["previewToken"],"import":people}))
+        .unwrap();
+    let coaches = dispatch(
+        &mut l.db,
+        OWNER,
+        json!({"type":"readPeople","leagueId":l.l,"seasonId":l.s}),
+    )
+    .unwrap();
+    let coach = &coaches["coaches"][0]["id"];
+    l.send(json!({"type":"setTeamCoaches","assignment":{"teamId":l.home,"leadCoachId":null,"assistantCoachIds":[coach]}})).unwrap();
+    let key = uuid();
+    let change = json!({"type":"add","rule":{"id":key,"teamId":l.home,"coachId":coach,"level":"must","weekdays":["TUE"]}});
+    let p = preview(
+        &mut l,
+        json!({"type":"previewPracticePreferences","change":change}),
+    )
+    .unwrap();
+    l.send(
+        json!({"type":"applyPracticePreferences","change":change,"previewToken":p["previewToken"]}),
+    )
+    .unwrap();
+    let id1 = uuid();
+    let placed = json!({"id":id1,"teamId":l.home,"divisionId":l.div,"slotId":monday,"firstDate":"2026-09-07","lastDate":"2026-11-30","locked":false});
+    let shortage =
+        json!({"id":uuid(),"divisionId":l.div,"teamId":l.away,"reason":"no-slot-available"});
+    let mut review = json!({"kind":"practices","asOf":"2026-09-01","assignments":[placed],"unplaced":[shortage],"byes":[],"findings":[]});
+    assert!(l
+        .edit(json!({"type":"stage","review":review}))
+        .unwrap_err()
+        .contains("accepted coach preference for weekday"));
+    review["assignments"][0]["slotId"] = tuesday.clone();
+    let run = l.edit(json!({"type":"stage","review":review})).unwrap();
+    l.edit(json!({"type":"apply","runId":run["runId"]}))
+        .unwrap();
+    let r = l.revision;
+    assert!(l
+        .edit(json!({"type":"movePractice","practiceId":id1,"slotId":monday,"locked":false}))
+        .unwrap_err()
+        .contains("accepted coach preference"));
+    assert_eq!(l.revision, r);
+    assert_eq!(l.read()["practices"][0]["slotId"], tuesday);
+    let plan = json!({"kind":"practices","entities":[],"games":[],"practices":[{"row":2,"division":l.div,"team":l.home,"field":field,"day":"wed","startTime":"17:00","endTime":"18:00","capacity":1,"firstDate":"2026-09-01","lastDate":"2026-10-30"}]});
+    let p = preview(&mut l, json!({"type":"previewScheduleFile","plan":plan})).unwrap();
+    assert!(p["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|w| w["code"] == "accepted-coach-preference-conflict"));
+    assert!(l.send(json!({"type":"applyScheduleFile","plan":plan,"previewToken":p["previewToken"],"confirmChanges":false})).unwrap_err().starts_with("CONFIRM"));
+    l.send(json!({"type":"applyScheduleFile","plan":plan,"previewToken":p["previewToken"],"confirmChanges":true})).unwrap();
+    assert_eq!(l.read()["practices"].as_array().unwrap().len(), 2);
 }
 
 #[test]
@@ -259,6 +442,41 @@ fn an_explicit_full_field_shares_ground_with_either_half() {
         validation::same_ground(&units, &slot("a"), &slot("b")),
         Ok(false)
     ));
+}
+
+#[test]
+fn practice_duration_and_paired_days_survive_reopen_and_gate_the_native_review() {
+    let mut l = League::new();
+    let field = l.field();
+    let timing = |div: &str| json!({"type":"practiceTiming","divisionId":div,"practiceMinutes":60,"practicePairs":["mon-wed"]});
+    assert!(l.edit(timing(&l.div)).unwrap_err().contains("two-practice"));
+    l.edit(json!({"type":"divisionRules","divisionId":l.div,"practicesPerWeek":2,"practiceOnly":false})).unwrap();
+    l.edit(timing(&l.div)).unwrap();
+    let snap = dispatch(
+        &mut l.db,
+        OWNER,
+        json!({"type":"readLeague","leagueId":l.l,"seasonId":l.s}),
+    )
+    .unwrap();
+    assert_eq!(snap["divisions"][0]["practice_pairs"], json!(["mon-wed"]));
+    assert_eq!(snap["divisions"][0]["practice_minutes"], 60);
+    let short=l.facility(json!({"kind":"practiceSlot","field_id":field,"day_of_week":"mon","start_time":"17:00","end_time":"17:45","capacity":1}));
+    let full=l.facility(json!({"kind":"practiceSlot","field_id":field,"day_of_week":"mon","start_time":"17:00","end_time":"18:00","capacity":1}));
+    let wed=l.facility(json!({"kind":"practiceSlot","field_id":field,"day_of_week":"wed","start_time":"17:00","end_time":"18:00","capacity":1}));
+    let friday=l.facility(json!({"kind":"practiceSlot","field_id":field,"day_of_week":"fri","start_time":"17:00","end_time":"18:00","capacity":1}));
+    let review = |first: &Value, second: &Value| json!({"kind":"practices","assignments":[{"id":uuid(),"divisionId":l.div,"teamId":l.home,"slotId":first,"firstDate":"2026-09-07","lastDate":"2026-11-30","locked":false},{"id":uuid(),"divisionId":l.div,"teamId":l.home,"slotId":second,"firstDate":"2026-09-07","lastDate":"2026-11-30","locked":false}],"unplaced":[{"id":uuid(),"divisionId":l.div,"teamId":l.away,"reason":"no-slot-available"},{"id":uuid(),"divisionId":l.div,"teamId":l.away,"reason":"no-slot-available"}],"byes":[],"findings":[]});
+    let wrong_length = review(&short, &wed);
+    let wrong_days = review(&full, &friday);
+    let correct = review(&full, &wed);
+    assert!(l
+        .edit(json!({"type":"stage","review":wrong_length}))
+        .unwrap_err()
+        .contains("length"));
+    assert!(l
+        .edit(json!({"type":"stage","review":wrong_days}))
+        .unwrap_err()
+        .contains("pair"));
+    l.edit(json!({"type":"stage","review":correct})).unwrap();
 }
 
 #[test]

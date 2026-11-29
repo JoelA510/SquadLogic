@@ -69,6 +69,139 @@ const seasons = {
 };
 
 describe('local season administration', () => {
+  it('shows the saved venue address and inclusive last date and can explicitly clear either', async () => {
+    const venue = {
+      ...facilities.locations[0],
+      address: '1 Example Road',
+      effective_to: '2026-10-15',
+    };
+    const client = {
+      readFacilities: vi.fn().mockResolvedValue({ ...facilities, locations: [venue] }),
+      saveFacility: vi.fn().mockResolvedValue({ revision: 5 }),
+    };
+    render(<DesktopFacilities client={client} league={league} divisions={[]} onSaved={vi.fn()} />);
+    expect(await screen.findByText(/1 Example Road.*Available through 2026-10-15/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /Edit venue Park/ }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByLabelText('Last available date (inclusive)')).toHaveValue(
+      '2026-10-15'
+    );
+    fireEvent.change(within(dialog).getByLabelText('Venue address'), { target: { value: '' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save venue' }));
+    expect(client.saveFacility).toHaveBeenCalledWith(
+      'league',
+      'fall',
+      4,
+      expect.objectContaining({ id: 'park', address: null, effective_to: '2026-10-15' }),
+      expect.any(String)
+    );
+  });
+  it('reviews the named seasons before sharing a slot and retains bookings when canceled', async () => {
+    const outside = {
+      id: 'slot',
+      kind: 'gameSlot',
+      originSeasonId: 'fall',
+      reason: 'outside-season-dates',
+    };
+    const client = {
+      listSeasons: vi.fn().mockResolvedValue(seasons),
+      readFacilities: vi.fn().mockResolvedValue({
+        ...facilities,
+        unavailableShared: [{ ...outside, id: 'other-slot' }],
+        otherSeasonBookings: [
+          {
+            slotId: 'slot',
+            seasonId: 'spring',
+            firstDate: '2027-04-01',
+            lastDate: '2027-04-01',
+            units: 1,
+          },
+        ],
+      }),
+      previewAvailabilitySharing: vi.fn().mockResolvedValue({
+        previewToken: 'reviewed',
+        after: { mode: 'selected' },
+        affectedSeasons: [
+          { id: 'fall', name: 'Fall', wasShared: true, willBeShared: true },
+          {
+            id: 'spring',
+            name: 'Spring',
+            wasShared: false,
+            willBeShared: true,
+            unavailableReason: 'outside-season-dates',
+          },
+        ],
+      }),
+      applyAvailabilitySharing: vi.fn().mockResolvedValue({ revision: 5 }),
+    };
+    const saved = vi.fn();
+    render(<DesktopFacilities client={client} league={league} divisions={[]} onSaved={saved} />);
+    const share = await screen.findByRole('button', { name: /Share game slot North/ });
+    expect(screen.getByText(/Booked by Spring/)).toHaveTextContent('2027-04-01');
+    for (const confirm of [false, true]) {
+      fireEvent.click(share);
+      const dialog = screen.getByRole('dialog');
+      expect(within(dialog).getByLabelText(/Fall · 2026/)).toBeDisabled();
+      fireEvent.click(within(dialog).getByLabelText(/Spring · 2027/));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Preview affected seasons' }));
+      expect(await within(dialog).findByText(/outside the season dates/)).toHaveTextContent(
+        'Added'
+      );
+      expect(client.applyAvailabilitySharing).not.toHaveBeenCalled();
+      fireEvent.click(
+        within(dialog).getByRole('button', {
+          name: confirm ? 'Confirm availability changes' : 'Cancel',
+        })
+      );
+    }
+    await vi.waitFor(() =>
+      expect(saved).toHaveBeenCalledWith('Field availability saved for the reviewed seasons.')
+    );
+    expect(client.applyAvailabilitySharing).toHaveBeenCalledWith(
+      'league',
+      'fall',
+      4,
+      { kind: 'gameSlot', recordId: 'slot', mode: 'selected', seasonIds: ['fall', 'spring'] },
+      'reviewed',
+      expect.any(String)
+    );
+  });
+
+  it('reviews changes to the time of a shared slot instead of saving them immediately', async () => {
+    const shared = {
+      id: 'slot',
+      kind: 'gameSlot',
+      originSeasonId: 'fall',
+      mode: 'organization',
+      seasons: seasons.seasons,
+    };
+    const client = {
+      listSeasons: vi.fn().mockResolvedValue(seasons),
+      readFacilities: vi.fn().mockResolvedValue({ ...facilities, sharedAvailability: [shared] }),
+      saveFacility: vi.fn(),
+      previewAvailabilitySharing: vi
+        .fn()
+        .mockRejectedValue(new Error('Move the saved fixture first.')),
+    };
+    render(<DesktopFacilities client={client} league={league} divisions={[]} onSaved={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Edit game slot North/ }));
+    fireEvent.change(screen.getByLabelText('End time'), { target: { value: '09:30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review shared changes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Preview affected seasons' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Move the saved fixture');
+    expect(client.previewAvailabilitySharing).toHaveBeenCalledWith(
+      'league',
+      'fall',
+      4,
+      expect.objectContaining({
+        mode: 'organization',
+        seasonIds: [],
+        record: expect.objectContaining({ id: 'slot', end_time: '09:30' }),
+      })
+    );
+    expect(client.saveFacility).not.toHaveBeenCalled();
+  });
+
   it('opens availability from the saved league and saves the edited civil time after a recoverable failure', async () => {
     const snapshot = { league, players: [], teams: [], runs: [], divisions: [] };
     const client = {
@@ -117,6 +250,47 @@ describe('local season administration', () => {
     expect(record).not.toHaveProperty('end');
     expect(client.forSeason).toHaveBeenCalledWith('fall');
     expect(await screen.findByRole('heading', { name: 'Dated game slots' })).toBeVisible();
+  });
+  it('clears an inclusive retirement only on the named field section and retries the same operation', async () => {
+    const client = {
+      readFacilities: vi.fn().mockResolvedValue({
+        ...facilities,
+        fieldSubunits: [
+          { id: 'left', field_id: 'north', label: 'Left half', effective_to: '2026-09-30' },
+          { id: 'right', field_id: 'north', label: 'Right half', effective_to: null },
+        ],
+      }),
+      setSubfieldEnd: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('Reply interrupted'))
+        .mockResolvedValue({ id: 'left', revision: 5 }),
+    };
+    const onSaved = vi.fn();
+    render(<DesktopFacilities league={league} divisions={[]} client={client} onSaved={onSaved} />);
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Edit availability for North · Left half' })
+    );
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByLabelText('Last available day')).toHaveValue('2026-09-30');
+    fireEvent.change(within(dialog).getByLabelText('Last available day'), {
+      target: { value: '' },
+    });
+    const save = within(dialog).getByRole('button', { name: 'Save section availability' });
+    fireEvent.click(save);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Reply interrupted');
+    fireEvent.click(save);
+    await vi.waitFor(() =>
+      expect(onSaved).toHaveBeenCalledWith('Availability saved for North · Left half.')
+    );
+    expect(client.setSubfieldEnd.mock.calls[0]).toEqual([
+      'league',
+      'fall',
+      4,
+      'left',
+      null,
+      expect.any(String),
+    ]);
+    expect(client.setSubfieldEnd.mock.calls[1]).toEqual(client.setSubfieldEnd.mock.calls[0]);
   });
   it('requires confirmation to remove exactly the selected blackout', async () => {
     const client = {

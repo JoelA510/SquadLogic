@@ -92,7 +92,7 @@ jobs:
 
       - name: Exercise the native shell
         working-directory: src-tauri
-        run: cargo test --locked --release
+        run: cargo test --workspace --locked --release
 
       - name: Encrypt only the tested files for the private recipient
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'

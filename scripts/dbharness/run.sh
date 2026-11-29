@@ -1364,6 +1364,7 @@ REVERT_CHECKS+=(20261201010000)
 REVERT_CHECKS+=(20261202010000)
 REVERT_CHECKS+=(20261203010000 20261204010000)
 REVERT_CHECKS+=(20261205010000 20261205120000 20261205130000 20261205140000 20261205150000 20261205160000 20261205170000 20261205180000 20261205190000 20261206010000 20261206020000 20261206030000)
+REVERT_CHECKS+=(20261207010000 20261207020000 20261207030000 20261207040000 20261207050000 20261207060000 20261207070000)
 
 # Every migration that must carry a smoke must carry a revert too, and the
 # reverts named for execution must exist. The first is the coverage the old
@@ -1446,18 +1447,32 @@ for id in "${REVERT_CHECKS[@]}"; do
   if ! fresh_db; then echo "FAIL building a fresh database for ${id}"; STATUS=1; continue; fi
   if ! apply_all "$id"; then echo "FAIL building up to ${id}"; STATUS=1; continue; fi
 
-  if [[ "$id" = 20261203010000 || "$id" = 20261204010000 ]]; then
+  if [[ "$id" =~ ^(20261203010000|20261204010000|20261207020000|20261207050000|20261207060000)$ ]]; then
     # An ordinary successful reversal would prove nothing about the promise to
     # preserve a league's history. Seed the protected row in the same transaction
     # as the exact revert. A refusal rolls the seed back when the session exits.
     org='83000000-0000-4000-8000-000000000001'
-    if [ "$id" = 20261203010000 ]; then
-      seed="INSERT INTO public.league_record_versions(organization_id,transaction_id,kind,record_id,current_value) VALUES('$org',pg_current_xact_id(),'team',gen_random_uuid(),'{}');"
-      expected='Preserve the recorded league versions'
-    else
-      seed="INSERT INTO public.league_restore_receipts VALUES('$org',gen_random_uuid(),gen_random_uuid(),1,'before',1,'{}');"
-      expected='Preserve the confirmed restore receipts'
-    fi
+    case "$id" in
+      20261203010000)
+        seed="INSERT INTO public.league_record_versions(organization_id,transaction_id,kind,record_id,current_value) VALUES('$org',pg_current_xact_id(),'team',gen_random_uuid(),'{}');"
+        expected='Preserve the recorded league versions' ;;
+      20261204010000)
+        seed="INSERT INTO public.league_restore_receipts VALUES('$org',gen_random_uuid(),gen_random_uuid(),1,'before',1,'{}');"
+        expected='Preserve the confirmed restore receipts' ;;
+      20261207020000)
+        seed="WITH e AS (INSERT INTO public.evaluation_runs(organization_id,status,scheduler_run_type) VALUES('$org','completed','team') RETURNING id)
+          INSERT INTO public.desktop_evaluation_origins SELECT '$org',id,NULL,gen_random_uuid() FROM e;"
+        expected='Export the accepted evaluation history before rollback' ;;
+      20261207050000)
+        seed="WITH p AS (INSERT INTO public.publication_baselines(organization_id,baseline_version,document_version,snapshot_id,label,channel,published_at,published_by,export_columns,export_rows,row_count,digest)
+          VALUES('$org',1,1,'test','Schedule','Office','2027-01-01T12:00:00','Committee',jsonb_build_array('Team'),jsonb_build_array(jsonb_build_object('Team','North')),1,'0123456789abcdef') RETURNING id)
+          INSERT INTO public.desktop_publication_origins SELECT '$org',id,'{}' FROM p;"
+        expected='Export and review the transferred publications before reverting' ;;
+      20261207060000)
+        seed="WITH r AS (INSERT INTO public.scheduler_runs(organization_id,status,run_type) VALUES('$org','completed','practice') RETURNING id)
+          INSERT INTO public.desktop_hosted_run_origins SELECT '$org',id,NULL FROM r;"
+        expected='Export the accepted scheduling reports before rollback' ;;
+    esac
     {
       echo "BEGIN; INSERT INTO public.organizations(id,name,slug) VALUES('$org','History check','history-check');"
       echo "$seed"

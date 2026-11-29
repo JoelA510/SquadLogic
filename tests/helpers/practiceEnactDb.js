@@ -84,6 +84,12 @@ export function fakeClientOf(db, log, hooks = {}) {
   };
   const rpc = (name, params) => {
     log.push(`rpc:${name}`);
+    if (name === 'get_season_availability_exclusions') {
+      return Promise.resolve({
+        data: { gameSlots: [], practiceSlots: [], blackouts: [] },
+        error: null,
+      });
+    }
     const out = handlePracticeEnactRpc(db, name, structuredClone(params), {
       currentUserId: USER,
       isOrgAdmin: (orgId) =>

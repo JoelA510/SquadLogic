@@ -26,7 +26,8 @@
 --
 -- The seed runs with no signed-in user (lesson 56).
 
-BEGIN;
+-- Compare all public rows at one snapshot while retaining this transaction's own writes.
+BEGIN ISOLATION LEVEL REPEATABLE READ;
 
 \set squadlogic_fixture_include 1
 \ir _fixtures.sql
@@ -457,7 +458,7 @@ RESET ROLE;
 SELECT is(pg_temp.n(r, 'assignments_deleted') || ' ' || pg_temp.n(r, 'assignments_already_gone') || ' ' || pg_temp.n(r, 'deleted,practice_slots'),
     '235 1 705', 'before a change the rollback deletes the practices and the slots it made; the one removed since is counted') FROM t_res WHERE k = 'rb';
 SELECT is(pg_temp.before_rows(), :'before_rows', 'every row that existed before is byte-equal after the rollback');
-SELECT is(pg_temp.val($$SELECT count(*) FROM public.practice_assignments$$), '1', 'only the practice saved before the import is left');
+SELECT is(pg_temp.val($$SELECT count(*) FROM public.practice_assignments WHERE organization_id='a1111111-1111-1111-1111-111111111111'$$), '1', 'only the practice saved before the import is left in its organization');
 SELECT is(pg_temp.val($$SELECT count(*) FROM public.audit_log WHERE action = 'import.rolled_back' AND resource_id = (SELECT id FROM t_job WHERE k = 'J1')
                          AND metadata ->> 'import_type' = 'practice_schedule'$$), '1', 'audited import.rolled_back');
 SELECT is(pg_temp.err($$SELECT public.rollback_practice_import_job((SELECT id FROM t_job WHERE k = 'J1'))$$), '22023:nothing_to_roll_back', 'a second rollback has nothing to do');

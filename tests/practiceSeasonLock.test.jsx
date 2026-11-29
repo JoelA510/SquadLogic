@@ -16,6 +16,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { unscopedSchedulingRpc } from './helpers/seasonAccess.js';
 import { createChainMock } from './helpers/index.js';
 import { ROLE_PERMISSIONS, ROLES } from '../frontend/src/constants/permissions.js';
 import {
@@ -113,7 +114,7 @@ vi.mock('../frontend/src/lib/supabaseClient.js', () => ({
       table === 'practice_assignments'
         ? seasonTable()
         : createChainMock({ data: table === 'practice_slots' ? [state.slotRow] : [], error: null }),
-    rpc: async () => ({ data: null, error: null }),
+    rpc: unscopedSchedulingRpc,
     auth: {
       getSession: async () => ({ data: { session: { access_token: 't' } }, error: null }),
     },

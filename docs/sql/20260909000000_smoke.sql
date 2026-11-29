@@ -186,17 +186,9 @@ END $$;
 -- 2. THE SUBUNIT CLOSURE -- why the sibling branch keeps a narrower check
 -- ---------------------------------------------------------------------------
 --
--- The `field_subunits` arm guards on `practice_slots` alone, and that is not
--- a narrower guard that happens to work: it is a COMPLETE cut of the closure
--- at its only edge. `practice_assignments` is reachable from a subunit ONLY
--- through `practice_slots`, so nothing downstream can be destroyed without a
--- practice slot on the subunit existing, and that is what the arm refuses on.
---
--- **That is an argument about the referential graph, so it is re-derived from
--- the graph rather than believed.** The day a `game_slots.field_subunit_id`
--- or a direct `practice_assignments.field_subunit_id` appears, the argument
--- stops being true and this fails, which is the whole point of writing it
--- down as a check instead of as a paragraph.
+-- Game slots and practice slots can both name a field section. The rollback
+-- enumerates the same bookings as retirement. Re-derive the graph each run
+-- to catch a third direct edge or a new dependent that needs its own guard.
 DO $$
 DECLARE
   v_closure text[];
@@ -221,26 +213,10 @@ BEGIN
   IF v_closure IS NULL OR array_length(v_closure, 1) IS NULL THEN
     RAISE EXCEPTION 'the cascade closure from field_subunits is empty; the walk is not reading pg_constraint';
   END IF;
-  -- 20260929000000 added practice_exceptions, reached through RESTRICT /
-  -- NO ACTION edges from practice_assignments and practice_slots only: a
-  -- subunit delete cannot destroy one (it would fail with 23503), and each
-  -- one points at a practice_slots or practice_assignments row, so the
-  -- single practice_slots check below still cuts the closure. The direct-edge
-  -- check after this still requires practice_slots to be the only way in.
-  -- 20261003000000 added practice_lighting_overrides, reached through its
-  -- one NO ACTION edge, practice_slot_id: a subunit delete or an import
-  -- rollback cannot destroy one (it would fail with 23503), and each points
-  -- at a practice_slots row, so the single practice_slots check still cuts it.
-  IF v_closure <> ARRAY['practice_assignments','practice_exceptions',
+  IF v_closure <> ARRAY['desktop_practice_locks','game_slots','practice_assignments','practice_exceptions',
                         'practice_lighting_overrides','practice_slots'] THEN
-    RAISE EXCEPTION
-      'the cascade closure from field_subunits changed: it now reaches %. rollback_field_import_job''s single practice_slots check is no longer a complete cut and the arm must adopt an enumerator.',
-      v_closure;
+    RAISE EXCEPTION 'review section bookings and dependent records in the changed closure: %',v_closure;
   END IF;
-
-  -- The closure being those two is not enough on its own: the argument needs
-  -- `practice_slots` to be the ONLY direct edge, otherwise a member could be
-  -- reached without one and the single EXISTS would miss it.
   SELECT array_agg(DISTINCT src.relname::text ORDER BY src.relname::text)
     INTO v_direct
     FROM pg_constraint con
@@ -248,13 +224,10 @@ BEGIN
     JOIN pg_class tgt ON tgt.oid = con.confrelid
     JOIN pg_namespace n ON n.oid = src.relnamespace AND n.nspname = 'public'
    WHERE con.contype = 'f' AND tgt.relname = 'field_subunits';
-  IF v_direct <> ARRAY['practice_slots'] THEN
-    RAISE EXCEPTION
-      'field_subunits is referenced directly by %, not by practice_slots alone; the subunit arm''s single check is no longer complete',
-      v_direct;
+  IF v_direct <> ARRAY['game_slots','practice_slots'] THEN
+    RAISE EXCEPTION 'review section bookings for direct references from %',v_direct;
   END IF;
-
-  RAISE NOTICE 'subunit closure: % reached, all of it through practice_slots', v_closure;
+  RAISE NOTICE 'subunit closure: % reached through %',v_closure,v_direct;
 END $$;
 
 -- 2b. THE LOCATION ARM, by the same argument and the same derivation

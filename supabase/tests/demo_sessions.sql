@@ -38,7 +38,7 @@ BEGIN;
 \set squadlogic_fixture_include 1
 \ir _fixtures.sql
 
-SELECT plan(123);
+SELECT plan(124);
 
 -- ── 0. Setup (as the test's own superuser role) ─────────────────────────────
 -- Anonymous visitors V1-V6 and a real user, Dave. The password-length trigger asks every new auth user
@@ -522,6 +522,11 @@ SELECT throws_ok(
     'an anonymous visitor cannot create an organization'
 );
 SELECT throws_ok(
+    $$SELECT public.desktop_create_transfer_destination(gen_random_uuid(), 'Desktop league', 'demo-desktop-league', 'UTC')$$,
+    '42501', 'A demo visitor cannot create or join an organization',
+    'desktop onboarding applies the same organization membership rule'
+);
+SELECT throws_ok(
     $$SELECT public.create_org_invite((SELECT id FROM t_ids WHERE name = 'demoA'), 'staff', interval '7 days')$$,
     '42501', 'A demo visitor cannot invite anyone',
     'nor mint an invite, not even for their own demo'
@@ -649,7 +654,14 @@ SELECT is(
         -- League history and restore check the current organization administrator.
         -- Labels use the caller's table policies; the wall-clock helper only converts a time.
         'list_league_record_versions', 'preview_league_record_restore', 'apply_league_record_restore',
-        'league_version_labels', 'league_slot_wall_instant'
+        'league_version_labels', 'league_slot_wall_instant',
+        -- Destination creation uses the membership fence exercised above. Snapshot and change
+        -- reviews require the current administrator. Availability requires membership. The
+        -- capability reader exposes the supported protocol before sign-in.
+        'desktop_create_transfer_destination', 'desktop_begin_organization_snapshot',
+        'desktop_read_organization_snapshot', 'desktop_preview_organization_changes',
+        'desktop_apply_organization_changes', 'desktop_cancel_organization_changes',
+        'get_season_availability_exclusions', 'desktop_sync_capabilities'
       ])),
     NULL,
     'every function a signed-in caller may execute is on the anonymous list: refused, required, or allowed'
@@ -705,7 +717,12 @@ SELECT is(
         'apply_practice_import_job', 'map_practice_import_job', 'rollback_practice_import_job',
         -- 20261124010000: the settings cascade's two setters, admin RPCs gated by is_org_admin, so allowed; the resolver
         -- (scoped_setting_value) is internal (no client role may execute it) and is not on this list.
-        'admin_set_division_practice_settings', 'admin_set_scoped_setting'
+        'admin_set_division_practice_settings', 'admin_set_scoped_setting',
+        'list_league_record_versions', 'preview_league_record_restore', 'apply_league_record_restore',
+        'league_version_labels', 'league_slot_wall_instant', 'desktop_create_transfer_destination',
+        'desktop_begin_organization_snapshot', 'desktop_read_organization_snapshot',
+        'desktop_preview_organization_changes', 'desktop_apply_organization_changes',
+        'desktop_cancel_organization_changes', 'get_season_availability_exclusions', 'desktop_sync_capabilities'
       ]) n WHERE n NOT IN (SELECT name FROM t_client_fns)),
     NULL,
     'control: every name on the list is still a function a signed-in caller may execute'

@@ -8,6 +8,8 @@
  */
 import { logger } from './logger.js';
 import { MOCK_CAPABLE_BUILD } from '../env.js';
+import { captureMockLeagueVersions } from './mockLeagueVersions.js';
+import { handleMockLeagueHistory } from './mockLeagueRestore.js';
 import { HEADER_ALIASES, RESERVED_KEYS } from '../utils/telemetryUtils.js';
 import { canonicalizeForUpload } from '../utils/gotsportCanonicalizer.js';
 import {
@@ -1330,9 +1332,15 @@ const mockPruneEmptyScenarios = (db, orgId, scenarioIds, destroy) => {
   return doomed.length;
 };
 
-const saveDB = (db) => {
+const saveDB = (db, historyRecorded = false) => {
   liftMockTombstonesForPresentRows(db);
   if (typeof window !== 'undefined') {
+    if (MOCK_CAPABLE_BUILD && !historyRecorded) {
+      const prior = sessionStorage.getItem('__MOCK_DB__');
+      const actor =
+        JSON.parse(sessionStorage.getItem('__MOCK_SESSION__') || 'null')?.user?.id ?? null;
+      captureMockLeagueVersions(prior ? JSON.parse(prior) : initialMockData, db, actor);
+    }
     window.__MOCK_DB__ = db;
     sessionStorage.setItem('__MOCK_DB__', JSON.stringify(db));
   }
@@ -2515,6 +2523,80 @@ export const mockSupabase = {
       return ADMIN_ROLES.includes(String(member?.role || ''));
     };
 
+    if (name === 'get_season_availability_exclusions') {
+      const org = params.p_organization_id;
+      const season = params.p_season_settings_id;
+      if (
+        !mockSessionUserId() ||
+        !(db.organization_members ?? []).some(
+          (m) => m.organization_id === org && m.profile_id === currentUserId
+        )
+      ) {
+        return {
+          data: null,
+          error: { code: '42501', message: 'Organization membership required' },
+        };
+      }
+      if (!(db.season_settings ?? []).some((s) => s.id === season && s.organization_id === org)) {
+        return {
+          data: null,
+          error: { code: '22023', message: 'Choose a season in this organization' },
+        };
+      }
+      const calendars = new Map(
+        (db.season_settings ?? []).filter((s) => s.organization_id === org).map((s) => [s.id, s])
+      );
+      const scopes = new Map(
+        (db.availability_scopes ?? [])
+          .filter((s) => s.organization_id === org)
+          .map((s) => [s.id, s])
+      );
+      const target = calendars.get(season);
+      const mayUse = (r) => {
+        if (!r.availability_scope_id) return true;
+        const scope = scopes.get(r.availability_scope_id);
+        if (!scope) return false;
+        if (scope.origin_season_id === season) return true;
+        const origin = calendars.get(scope.origin_season_id);
+        const first = r.slot_date ?? r.valid_from ?? r.blackout_from;
+        const last = r.slot_date ?? r.valid_until ?? r.blackout_until;
+        const civil = !r.blackout_from || r.start_minutes != null;
+        if (
+          r.division_id ||
+          !origin?.season_start ||
+          !origin.season_end ||
+          !origin.timezone ||
+          !target.season_start ||
+          !target.season_end ||
+          !target.timezone ||
+          (civil && origin.timezone !== target.timezone) ||
+          (first && first > target.season_end) ||
+          (last && last < target.season_start)
+        )
+          return false;
+        return (
+          scope.mode === 'organization' ||
+          (scope.mode === 'selected' &&
+            (db.availability_scope_seasons ?? []).some(
+              (m) => m.scope_id === scope.id && m.organization_id === org && m.season_id === season
+            ))
+        );
+      };
+      const ids = (rows) =>
+        (rows ?? [])
+          .filter((r) => r.organization_id === org && !mayUse(r))
+          .map((r) => r.id)
+          .sort();
+      return {
+        data: {
+          gameSlots: ids(db.game_slots),
+          practiceSlots: ids(db.practice_slots),
+          blackouts: ids(db.field_blackouts),
+        },
+        error: null,
+      };
+    }
+
     // The four RPCs that used to fall through to the silent catch-all below.
     // Outside the DEV/mock guard on purpose: the catch-all now refuses, and it
     // runs in every mock session -- including a production build that fell
@@ -2532,6 +2614,16 @@ export const mockSupabase = {
     }
 
     if (MOCK_CAPABLE_BUILD) {
+      const history = handleMockLeagueHistory(db, name, params || {}, {
+        currentUserId: storedSession ? currentUserId : null,
+        isOrgAdmin,
+        checkSeason: (table, rows) => scheduleWriteRefusal(db, table, rows),
+        markDeleted: markMockDeleted,
+      });
+      if (history) {
+        if (!history.error && name === 'apply_league_record_restore') saveDB(db, true);
+        return history;
+      }
       // Programs (migration 20261101020000): the four writers, refusals included.
       const programs = handleProgramRpc(db, name, params, {
         currentUserId,

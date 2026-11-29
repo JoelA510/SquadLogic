@@ -430,6 +430,7 @@ exits 0 and prints `HARNESS OK`. About three minutes.
 - **PostgreSQL 16** server binaries at `/usr/lib/postgresql/16/bin` (Debian and
   Ubuntu's `postgresql-16` package; the server need not be running), and
   `python3`;
+- **pg_jsonschema for PostgreSQL 16**, used to validate portable league records. The CI workflow pins the upstream Debian package and checks its SHA-256 checksum before installing it. Use that same package in a disposable Linux environment when running the harness locally.
 - **an OS user to own the cluster**, `HARNESS_PGUSER`, default `pgrunner`. That
   user exists nowhere by default: create it (`useradd --create-home pgrunner`,
   as CI does), or point the variable at one that exists. The sandbox the

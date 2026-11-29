@@ -6,6 +6,7 @@ import { Calendar, MapPin, Clock, RefreshCw, Shield, Target, UserRoundCheck } fr
 import LoadingScreen from '../components/LoadingScreen.jsx';
 import ScheduleExports from '../components/ScheduleExports.jsx';
 import Button from '../components/ui/Button.jsx';
+import LeagueVersionHistory from '../components/scheduling/LeagueVersionHistory.jsx';
 import Modal from '../components/ui/Modal.jsx';
 import Tabs from '../components/ui/Tabs.jsx';
 import Badge from '../components/ui/Badge.jsx';
@@ -59,8 +60,16 @@ function movedFromLine(movedFrom) {
  */
 export default function TeamRecordPage() {
   const { teamId } = useParams();
-  const { loading, error, team, roster, rosterUnavailable, events, practiceChangesUnread } =
-    useTeamPortal(teamId);
+  const {
+    loading,
+    error,
+    team,
+    roster,
+    rosterUnavailable,
+    events,
+    practiceChangesUnread,
+    refresh,
+  } = useTeamPortal(teamId);
   const { can, PERMISSIONS } = usePermission();
   const { isEnabled, genderModel } = useFeatures();
   const skillTierOn = isEnabled(FEATURE_FLAGS.SKILL_TIER);
@@ -298,6 +307,18 @@ export default function TeamRecordPage() {
                             <MapPin size={14} />
                             {event.location ?? 'Location TBD'}
                           </div>
+                          {isAdminish &&
+                            team.organization_id &&
+                            event.type === 'practice' &&
+                            event.id && (
+                              <LeagueVersionHistory
+                                key={team.organization_id + event.id}
+                                organizationId={team.organization_id}
+                                subject="practice"
+                                recordId={event.id}
+                                label="practice versions"
+                              />
+                            )}
                           {event.timingNotes?.map((note) => (
                             // The feed's placed-event note: an ambiguous fall-back hour.
                             <p key={note} className="md:col-span-2 text-text-secondary">
@@ -322,6 +343,16 @@ export default function TeamRecordPage() {
 
         {tab === 'roster' && (
           <div className="glass-panel p-6">
+            {isAdminish && team.organization_id && (
+              <LeagueVersionHistory
+                key={team.organization_id + team.id}
+                organizationId={team.organization_id}
+                subject="team"
+                recordId={team.id}
+                label="roster history"
+                onRestored={() => void refresh({ background: true })}
+              />
+            )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {roster.map((player) => {
                 const playerName = `${player.first_name} ${player.last_name}`;

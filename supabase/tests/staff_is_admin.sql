@@ -67,15 +67,19 @@ SELECT is(
 -- other list already says 'staff' cannot hide one that does not; and no body
 -- tests `= 'admin'` alone. Two functions name 'admin' for another reason and
 -- are left out: initialize_new_tenant makes the creator an admin, and
--- reconcile_prod_rls_drift matches policy text.
+-- reconcile_prod_rls_drift matches policy text. Desktop destination creation also assigns the
+-- creator their initial role. Inspect the rest of its body, including its role checks.
 SELECT is(
     (SELECT array_agg(DISTINCT p.proname::text ORDER BY p.proname::text)
        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       CROSS JOIN LATERAL (SELECT CASE WHEN p.oid = 'public.desktop_create_transfer_destination(uuid,text,text,text)'::regprocedure
+         THEN replace(p.prosrc, 'INSERT INTO public.organization_members(organization_id,profile_id,role) VALUES(dest,actor,''admin'');', '')
+         ELSE p.prosrc END AS checked_body) body
       WHERE n.nspname = 'public'
         AND p.proname NOT IN ('initialize_new_tenant', 'reconcile_prod_rls_drift')
-        AND (EXISTS (SELECT 1 FROM regexp_matches(p.prosrc, '\(([^()]*''admin''[^()]*)\)', 'g') m
+        AND (EXISTS (SELECT 1 FROM regexp_matches(body.checked_body, '\(([^()]*''admin''[^()]*)\)', 'g') m
                       WHERE m[1] NOT LIKE '%''staff''%')
-             OR p.prosrc ~ '=\s*''admin''')),
+             OR body.checked_body ~ '=\s*''admin''')),
     NULL,
     'every role list in a function body that names ''admin'' names ''staff'' too'
 );

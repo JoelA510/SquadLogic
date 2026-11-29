@@ -133,6 +133,7 @@ export function seedWorld({ games = savedGames(), members = true, scoredIds = []
   sessionStorage.clear();
   delete window.__MOCK_DB__;
   seedMockDb({
+    season_settings: [{ id: SEASON, organization_id: ORG, timezone: TZ }],
     organizations: [{ id: ORG, name: 'Synthetic FC', is_onboarded: true }],
     organization_members: members
       ? [{ organization_id: ORG, profile_id: ADMIN_ID, role: 'admin' }]

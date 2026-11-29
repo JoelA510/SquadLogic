@@ -3,6 +3,7 @@ import { randomInt } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { expect } from '@playwright/test';
 import writeXlsxFile from 'write-excel-file/node';
+import { checkLeagueArchive } from './installed-league-archive.mjs';
 
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 const fixture = Array.from({ length: 24 }, (_, i) => {
@@ -119,7 +120,7 @@ async function checkSeasonGame(page, initial) {
   await expect(game.locator('..')).toContainText(homeFirst ? 'Score 0–2' : 'Score 2–0');
 }
 
-export async function checkLocalWorkspace(page, phase, marker, evidence) {
+export async function checkLocalWorkspace(page, phase, marker, evidence, appPid) {
   const profile = 'Local pilot ' + marker;
   const leagueA = 'Amber ' + marker;
   const leagueB = 'Green ' + marker;
@@ -251,7 +252,7 @@ export async function checkLocalWorkspace(page, phase, marker, evidence) {
     await dialog.getByLabel('Confirm new PIN', { exact: true }).fill(pin);
     await dialog.getByRole('button', { name: 'Save profile lock', exact: true }).click();
     await expect(page.getByText('Profile lock updated.', { exact: true })).toBeVisible();
-    await writeFile(evidence, JSON.stringify({ first, second, teams, pin }), { flag: 'wx' });
+    saved = { first, second, teams, pin, name: leagueA };
   } else {
     const second = page.getByRole('button', { name: leagueB, exact: true });
     await expect(second).toHaveAttribute('data-league-id', saved.second);
@@ -282,5 +283,17 @@ export async function checkLocalWorkspace(page, phase, marker, evidence) {
   // Close the selected output, so the next process must reopen this league from the picker.
   await list.click();
   await expect(listHeading).toBeVisible();
+  const archive = await checkLeagueArchive(page, {
+    phase,
+    marker,
+    evidence,
+    appPid,
+    source: saved,
+    readRoster,
+    checkGame: checkSeasonGame,
+  });
+  if (phase === 'initial') {
+    await writeFile(evidence, JSON.stringify({ ...saved, archive }), { flag: 'wx' });
+  }
   return observed;
 }

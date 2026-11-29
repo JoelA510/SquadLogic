@@ -12,6 +12,7 @@ import EvaluationPanel from '../components/EvaluationPanel.jsx';
 import GameConflictBanner from '../components/scheduling/GameConflictBanner.jsx';
 import { findBlackoutConflicts } from '@squadlogic/core/fieldAdmin/index.js';
 import { useFieldClosures } from '../hooks/useFieldClosures.js';
+import { eligibleSeasonRows, loadSeasonAvailability } from '../lib/seasonAvailability.js';
 import { toBlackoutWarnings, toClosureInputs, toFieldBookings } from '../utils/fieldBookings.js';
 import { requireZonedInstant, seasonCalendarDate } from '@squadlogic/core/timing/index.js';
 import { buildPracticeRunResults } from '@squadlogic/core/utils/practiceRunResults.js';
@@ -45,6 +46,8 @@ import {
 import { isUnknownPersistenceOutcome } from '../lib/persistenceRequest.js';
 import { loadSeasonPracticeAssignments } from '@squadlogic/core/practiceSupabase.js';
 import GridOverrideDialog from '../components/scheduling/GridOverrideDialog.jsx';
+import LeagueVersionHistory from '../components/scheduling/LeagueVersionHistory.jsx';
+import Modal from '../components/ui/Modal.jsx';
 import {
   gridOverrideCloses,
   gridOverrideCutWindows,
@@ -572,7 +575,7 @@ export default function PracticeSchedulingPage() {
   const [assignments, setAssignments] = useState(practice?.scheduleAssignments ?? []);
   const [reviewAssignments, setReviewAssignments] = useState(null);
   const [practiceSlotRows, setPracticeSlotRows] = useState([]);
-  const { closures: fieldClosures } = useFieldClosures();
+  const { closures: fieldClosures } = useFieldClosures(currentSeasonSetting?.id);
   const [practiceSlotsLoading, setPracticeSlotsLoading] = useState(false);
   const [practiceSlotsError, setPracticeSlotsError] = useState(null);
   const [isEditMode, setIsEditMode] = useState(false);
@@ -620,6 +623,9 @@ export default function PracticeSchedulingPage() {
     seasonSettingsId: currentSeasonSetting?.id,
   });
   const seasonRows = seasonPractice.rows;
+  const savedPracticeIds = useMemo(() => new Set(seasonRows.map((row) => row.id)), [seasonRows]);
+  const [historySelection, setHistorySelection] = useState(null);
+  const canViewHistory = permissions.includes(PERMISSIONS.MANAGE_ORGANIZATION);
   // The capacity panel reads the same saved practices for itself; every re-read of them here also
   // tells it to read again, so its "Held" and "Room left" are never those of before a save.
   const [capacityRefreshKey, setCapacityRefreshKey] = useState(0);
@@ -665,10 +671,11 @@ export default function PracticeSchedulingPage() {
       setPracticeSlotsError(null);
 
       try {
-        const { data, error } = await supabase
-          .from('practice_slots')
-          .select(
-            `
+        const [{ data, error }, seasonAvailability] = await Promise.all([
+          supabase
+            .from('practice_slots')
+            .select(
+              `
             id,
             day_of_week,
             start_time,
@@ -684,14 +691,16 @@ export default function PracticeSchedulingPage() {
               location_id
             )
           `
-          )
-          .eq('organization_id', currentOrganization.id)
-          .order('day_of_week', { ascending: true })
-          .order('start_time', { ascending: true });
+            )
+            .eq('organization_id', currentOrganization.id)
+            .order('day_of_week', { ascending: true })
+            .order('start_time', { ascending: true }),
+          loadSeasonAvailability(supabase, currentOrganization.id, currentSeasonSetting?.id),
+        ]);
 
         if (cancelled) return;
         if (error) throw error;
-        setPracticeSlotRows(data ?? []);
+        setPracticeSlotRows(eligibleSeasonRows(data ?? [], seasonAvailability, 'practiceSlots'));
       } catch (err) {
         if (cancelled) return;
         setPracticeSlotsError(err.message || 'Practice slots could not be loaded.');
@@ -706,7 +715,7 @@ export default function PracticeSchedulingPage() {
     return () => {
       cancelled = true;
     };
-  }, [currentOrganization?.id]);
+  }, [currentOrganization?.id, currentSeasonSetting?.id]);
 
   const schedulerTeams = useMemo(
     () => (team?.teams ?? []).map(normalizeTeam).filter(Boolean),
@@ -2078,6 +2087,18 @@ export default function PracticeSchedulingPage() {
             <PracticeAssignmentList
               assignments={localAssignments}
               currentTeamNames={currentTeamNames}
+              savedIds={savedPracticeIds}
+              onViewHistory={
+                canViewHistory
+                  ? (id, name) =>
+                      setHistorySelection({
+                        id,
+                        name,
+                        org: currentOrganization.id,
+                        season: currentSeasonSetting.id,
+                      })
+                  : undefined
+              }
               onToggleLock={canEditSchedule ? handleToggleLock : undefined}
               onCancelAssignment={canCancelAssignments ? handleCancelPracticeAssignment : undefined}
               loading={dashboardLoading?.practice}
@@ -2101,6 +2122,24 @@ export default function PracticeSchedulingPage() {
           />
         </div>
       </div>
+      {canViewHistory &&
+        historySelection &&
+        historySelection.org === currentOrganization?.id &&
+        historySelection.season === currentSeasonSetting?.id && (
+          <Modal
+            open
+            title={`Practice history for ${historySelection.name}`}
+            onClose={() => setHistorySelection(null)}
+          >
+            <LeagueVersionHistory
+              initiallyOpen
+              organizationId={historySelection.org}
+              recordId={historySelection.id}
+              subject="practice"
+              label="practice versions"
+            />
+          </Modal>
+        )}
       {overridePrompt && overrideView && (
         <GridOverrideDialog
           key={overridePrompt.key}

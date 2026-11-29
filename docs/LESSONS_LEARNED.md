@@ -64,6 +64,8 @@ evolves. If you are about to make a decision one of these covers, read it first.
     latest full revision and edit that. Every migration ships with a revert
     and a smoke script under `docs/sql/`.
 
+**Test a portable league in both directions.** Give each administrator a turn editing the same record and have one deliberately restore an earlier value. Check fixture deletions, recipient-only practices and later roster saves through the same import path. A clean copy proves that records can travel once. Returning the file exercises shared identities, revision order and decisions about another administrator's changes.
+
 ## Frontend patterns
 
 12. **Side effects never live inside React state updaters.** StrictMode
@@ -334,3 +336,5 @@ evolves. If you are about to make a decision one of these covers, read it first.
 122. **Choose the saved team name while holding the team row lock.** A roster review can display a name that another administrator changes before the save commits. An ordinary roster save preserves the database name on an existing UUID. Exercise overlapping saves in both orders and check a roster field as well as the name to prove both writers committed.
 
 123. **Reopen an applied import by its saved identity.** A completion flag can restore a heading while losing the job that produced it. Field, coach and field-availability history reads the authenticated uploader, organization, season and finalizer receipt. Verify the filename and job ID, cancel once, and compare the receiving records after an explicit rollback and another reload.
+
+124. **Reopen both ends of a populated sync.** A populated organization upgrade needs evidence from the original desktop profiles. Compare record counts and content fingerprints before and after the schema upgrade, then reopen both the sender and recipient to compare the shared records and the pending queues. A fresh test account can pass while both existing installations lose their link. Exercise the next ordinary web edit as well. PostgreSQL fires an `UPDATE OF` trigger when the writer names a column. A team-only edit must therefore omit an unanswered registration field from its update target list.

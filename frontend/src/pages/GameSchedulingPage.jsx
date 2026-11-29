@@ -2778,6 +2778,10 @@ export default function GameSchedulingPage() {
           key={String(historyGame.id)}
           open
           game={historyGame}
+          onRestored={() => {
+            markSavedStale();
+            refetchSaved?.();
+          }}
           organizationId={currentOrganization.id}
           timezone={timezone}
           onClose={() => setHistoryGame(null)}

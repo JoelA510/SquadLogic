@@ -1,11 +1,14 @@
 import React from 'react';
-import { Lock, Trash2, Unlock } from 'lucide-react';
+import { History, Lock, Trash2, Unlock } from 'lucide-react';
+import Button from './ui/Button.jsx';
 
 export default function PracticeAssignmentList({
   assignments = [],
   currentTeamNames = undefined,
   onToggleLock = undefined,
   onCancelAssignment = undefined,
+  onViewHistory = undefined,
+  savedIds = undefined,
   loading = false,
 }) {
   if (loading) {
@@ -46,7 +49,7 @@ export default function PracticeAssignmentList({
                 Range
               </th>
               <th className="p-4 text-xs font-semibold text-text-muted uppercase tracking-wider text-right">
-                {onCancelAssignment ? 'Actions' : 'Manual Choice'}
+                {onCancelAssignment || onViewHistory ? 'Actions' : 'Manual Choice'}
               </th>
             </tr>
           </thead>
@@ -93,6 +96,16 @@ export default function PracticeAssignmentList({
                   </td>
                   <td className="p-4 text-right">
                     <div className="inline-flex items-center gap-2 justify-end">
+                      {onViewHistory && savedIds?.has(assignment.id) && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`View practice history for ${teamName} at ${field.name || 'unrecorded field'} ${slot.dayOfWeek || ''} ${slot.startTime?.slice(0, 5) || ''}`.trim()}
+                          onClick={() => onViewHistory(assignment.id, teamName)}
+                        >
+                          <History size={16} aria-hidden="true" /> History
+                        </Button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onToggleLock?.(assignment.id, isLocked ? 'auto' : 'manual')}

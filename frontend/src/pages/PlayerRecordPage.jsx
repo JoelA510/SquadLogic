@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Calendar, ChevronRight, Clock, Flag, Shield, Star } from 'lucide-react';
 import Page from '../components/chrome/Page.jsx';
 import Tabs from '../components/ui/Tabs.jsx';
 import Badge from '../components/ui/Badge.jsx';
 import Button from '../components/ui/Button.jsx';
+import LeagueVersionHistory from '../components/scheduling/LeagueVersionHistory.jsx';
 import Avatar from '../components/ui/Avatar.jsx';
 import InlineField from '../components/ui/InlineField.jsx';
 import { useToast } from '../components/ui/ToastHost.jsx';
@@ -60,6 +61,9 @@ export default function PlayerRecordPage() {
   const [games, setGames] = useState([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState('overview');
+  const [readVersion, setReadVersion] = useState(0);
+  const loadedRecord = useRef(null);
+  const [loadError, setLoadError] = useState('');
 
   const orgId = currentOrganization?.id;
   // A bookmark can open a player whose season differs from the header selection.
@@ -76,7 +80,9 @@ export default function PlayerRecordPage() {
     let cancelled = false;
     (async () => {
       if (!orgId || !playerId) return;
-      setLoading(true);
+      const identity = `${orgId}/${playerId}`;
+      if (loadedRecord.current !== identity) setLoading(true);
+      setLoadError('');
       // Per load: a failure flag or rows from the previous player must not
       // carry over to one with no team.
       setPracticesFailed(false);
@@ -90,7 +96,11 @@ export default function PlayerRecordPage() {
           supabase.from('teams').select('*').eq('organization_id', orgId),
         ]);
         if (cancelled) return;
+        if (playerRes.error || divisionsRes.error || teamsRes.error) {
+          throw playerRes.error || divisionsRes.error || teamsRes.error;
+        }
         const found = (playerRes.data || [])[0] || null;
+        loadedRecord.current = identity;
         setPlayer(found);
         setDivisions(divisionsRes.data || []);
         setTeams(teamsRes.data || []);
@@ -131,7 +141,9 @@ export default function PlayerRecordPage() {
           }
         }
       } catch (err) {
+        if (cancelled) return;
         logger.error('[PlayerRecord] load failed:', err);
+        setLoadError('Could not read the current player record.');
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -139,7 +151,7 @@ export default function PlayerRecordPage() {
     return () => {
       cancelled = true;
     };
-  }, [orgId, playerId]);
+  }, [orgId, playerId, readVersion]);
 
   const save = useCallback(
     async (patch) => {
@@ -162,6 +174,16 @@ export default function PlayerRecordPage() {
   );
 
   if (loading) return <LoadingScreen />;
+  if (loadError) {
+    return (
+      <Page>
+        <p role="alert">{loadError}</p>
+        <button type="button" className="btn" onClick={() => setReadVersion((n) => n + 1)}>
+          Retry player record
+        </button>
+      </Page>
+    );
+  }
   if (!player) {
     return (
       <Page>
@@ -406,6 +428,14 @@ export default function PlayerRecordPage() {
 
         {tab === 'schedule' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <LeagueVersionHistory
+              key={orgId + playerId}
+              organizationId={orgId}
+              subject="player"
+              recordId={playerId}
+              label="player team history"
+              onRestored={() => setReadVersion((n) => n + 1)}
+            />
             {team ? (
               <div className="card">
                 <div

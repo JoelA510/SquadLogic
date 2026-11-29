@@ -45,6 +45,8 @@ import {
 import { isUnknownPersistenceOutcome } from '../lib/persistenceRequest.js';
 import { loadSeasonPracticeAssignments } from '@squadlogic/core/practiceSupabase.js';
 import GridOverrideDialog from '../components/scheduling/GridOverrideDialog.jsx';
+import LeagueVersionHistory from '../components/scheduling/LeagueVersionHistory.jsx';
+import Modal from '../components/ui/Modal.jsx';
 import {
   gridOverrideCloses,
   gridOverrideCutWindows,
@@ -620,6 +622,9 @@ export default function PracticeSchedulingPage() {
     seasonSettingsId: currentSeasonSetting?.id,
   });
   const seasonRows = seasonPractice.rows;
+  const savedPracticeIds = useMemo(() => new Set(seasonRows.map((row) => row.id)), [seasonRows]);
+  const [historySelection, setHistorySelection] = useState(null);
+  const canViewHistory = permissions.includes(PERMISSIONS.MANAGE_ORGANIZATION);
   // The capacity panel reads the same saved practices for itself; every re-read of them here also
   // tells it to read again, so its "Held" and "Room left" are never those of before a save.
   const [capacityRefreshKey, setCapacityRefreshKey] = useState(0);
@@ -2078,6 +2083,18 @@ export default function PracticeSchedulingPage() {
             <PracticeAssignmentList
               assignments={localAssignments}
               currentTeamNames={currentTeamNames}
+              savedIds={savedPracticeIds}
+              onViewHistory={
+                canViewHistory
+                  ? (id, name) =>
+                      setHistorySelection({
+                        id,
+                        name,
+                        org: currentOrganization.id,
+                        season: currentSeasonSetting.id,
+                      })
+                  : undefined
+              }
               onToggleLock={canEditSchedule ? handleToggleLock : undefined}
               onCancelAssignment={canCancelAssignments ? handleCancelPracticeAssignment : undefined}
               loading={dashboardLoading?.practice}
@@ -2101,6 +2118,24 @@ export default function PracticeSchedulingPage() {
           />
         </div>
       </div>
+      {canViewHistory &&
+        historySelection &&
+        historySelection.org === currentOrganization?.id &&
+        historySelection.season === currentSeasonSetting?.id && (
+          <Modal
+            open
+            title={`Practice history for ${historySelection.name}`}
+            onClose={() => setHistorySelection(null)}
+          >
+            <LeagueVersionHistory
+              initiallyOpen
+              organizationId={historySelection.org}
+              recordId={historySelection.id}
+              subject="practice"
+              label="practice versions"
+            />
+          </Modal>
+        )}
       {overridePrompt && overrideView && (
         <GridOverrideDialog
           key={overridePrompt.key}

@@ -3,12 +3,19 @@ BEGIN;
 \ir _fixtures.sql
 \set squadlogic_registration_portfolio_include 1
 \ir _desktop_registration_portfolio.sql
-SELECT plan(16);
+SELECT plan(19);
 \set admin '11111111-1111-1111-1111-111111111111'
 \set family '4b111111-0000-4000-9000-000000000001'
 SELECT set_config('request.jwt.claim.sub',:'admin',true);
 UPDATE registration_rows SET content=jsonb_set(content,'{changes,records,1,email}','"coach@example.test"')
  WHERE content->>'action'='applyPeople';
+-- The assistant first joined in a later staffing edit than the lead's roster review.
+UPDATE registration_rows SET content=jsonb_set(content,'{changes,after,0,assistantCoachIds}','[]')
+ WHERE content->>'action'='saveRoster';
+UPDATE registration_rows SET content=jsonb_set(content,'{snapshot,0,assistantCoachIds}','[]')
+ WHERE content->>'kind'='rosterRun';
+UPDATE registration_rows SET content=jsonb_set(content,'{occurred}','"2026-11-11T10:00:00Z"')
+ WHERE content->>'action'='setTeamCoaches';
 WITH source AS (SELECT content p FROM registration_rows WHERE content->>'action'='applyPeople'),
  receipts AS (SELECT p,job,CASE WHEN job='registrations' THEN '{"kind":"unavailable","reason":"noJobUndo"}'::jsonb
  ELSE jsonb_build_object('kind','coaches','records',jsonb_build_array(((p#>'{changes,records,1}')-'id')||
@@ -63,5 +70,21 @@ SELECT ok(NOT has_table_privilege('authenticated','public.desktop_imported_opera
  'operation receipts are visible only through the organization-scoped RPC');
 SELECT ok((SELECT relrowsecurity FROM pg_class WHERE oid='public.desktop_imported_operations'::regclass),
  'operation receipts use row-level security');
+SELECT ok((SELECT count(*)=2 AND bool_and(started_via='desktop_first_transfer' AND effective_from=CASE role WHEN 'lead' THEN DATE '2026-11-07' ELSE DATE '2026-11-11' END)
+ FROM public.team_coach_assignments WHERE organization_id=:'dest'),
+ 'both roles keep the first day they appear on the original saved roster');
+\set coaching_org 'a1111111-1111-1111-1111-111111111111'
+\set coaching_season 'a1111111-1111-1111-1111-111111111aaa'
+\set coaching_team 'aaaaaaaa-0000-0000-0000-000000000001'
+INSERT INTO public.coaches(organization_id,season_settings_id,full_name,email) VALUES(:'coaching_org',:'coaching_season','Test Coach','period@example.test') RETURNING id AS past_coach \gset
+SELECT public.set_team_coaches(:'coaching_team',:'past_coach','{}',current_date-7,'admin_assignment');
+SELECT public.set_team_coaches(:'coaching_team',NULL,'{}',current_date,'admin_assignment');
+SET LOCAL ROLE authenticated;
+SELECT throws_like(format('SELECT public.desktop_begin_organization_snapshot(%L)',:'coaching_org'),'%dated coaching assignments%',
+ 'a replaced coach is never omitted from a successful full download');
+RESET ROLE;
+SELECT ok((SELECT count(*)=1 AND bool_and(effective_from=current_date-7 AND effective_to=current_date-1)
+ FROM public.team_coach_assignments WHERE organization_id=:'coaching_org' AND coach_id=:'past_coach'),
+ 'declining the download preserves the closed coaching window');
 SELECT * FROM finish();
 ROLLBACK;

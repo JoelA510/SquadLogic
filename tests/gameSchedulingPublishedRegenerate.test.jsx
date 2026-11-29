@@ -27,6 +27,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { publishedOmissions } from './helpers/publishedOmissions.js';
 import { buildDivisionRoundRobins } from '../packages/core/src/gameScheduling.js';
 import { mockSupabase } from '../frontend/src/lib/mockSupabaseClient.js';
+import { seedSchedulingAccess } from './helpers/seasonAccess.js';
 import { seedMockDb } from './helpers/seedMockDb.js';
 
 const ORG = '00000000-0000-4000-8000-0000000000e3';
@@ -175,6 +176,7 @@ const FLAGGED = savedGames(true);
 const PUBLISHED_ROWS = FLAGGED.filter((row) => row.published);
 
 function seed(publishedColumn) {
+  seedSchedulingAccess(ORG, SEASON);
   seedMockDb({
     fields: [
       { id: FIELD, name: 'Field 1', organization_id: ORG, location_id: 'loc-pr1', active: true },

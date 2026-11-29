@@ -15,6 +15,7 @@ END $guard$;
 DROP FUNCTION public.desktop_begin_organization_snapshot(uuid);
 DROP FUNCTION public.desktop_read_organization_snapshot(uuid,uuid,uuid,integer);
 DROP FUNCTION public.desktop_core_projection(uuid,uuid);
+DROP FUNCTION public.desktop_roster_coach_date(jsonb,uuid,uuid,text);
 DROP FUNCTION public.desktop_schedule_review_rows(uuid);
 DROP FUNCTION public.desktop_tbd_supported(uuid);
 DROP FUNCTION public.desktop_availability_projection(uuid,text,uuid,jsonb);

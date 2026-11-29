@@ -1,7 +1,7 @@
 BEGIN;
 \set squadlogic_fixture_include 1
 \ir _fixtures.sql
-SELECT plan(33);
+SELECT plan(37);
 \set org '4b111111-aaaa-4000-9000-000000001234'
 \set actor '11111111-1111-1111-1111-111111111111'
 INSERT INTO public.organizations(id,name,slug) VALUES(:'org','Synthetic transfer','desktop-registration-first-test');
@@ -80,11 +80,37 @@ SELECT public.desktop_begin_organization_snapshot(:'org') AS snap \gset
 SELECT is((SELECT count(*) FROM public.desktop_league_snapshot_records s JOIN registration_rows f ON f.lineage=s.lineage AND f.content=s.content
     WHERE s.snapshot_id=(:'snap'::jsonb->>'snapshotId')::uuid AND public.desktop_registration_kind(f.content)),15::bigint,
   'fresh normal snapshot contains every exact typed row including roster diagnostics, original author/time, sparse nulls and child order');
-UPDATE public.players SET rating=5 WHERE organization_id=:'org' AND external_registration_id='qa-local-44';
+SELECT id AS player FROM public.players WHERE organization_id=:'org' AND external_registration_id='qa-local-44' \gset
+SELECT id AS assigned_team FROM public.teams WHERE organization_id=:'org' \gset
+SELECT public.admin_update_player(:'player',jsonb_build_object('team_id',:'assigned_team'));
+SELECT public.desktop_begin_organization_snapshot(:'org')->>'snapshotId' AS moved_snapshot \gset
+SELECT ok((SELECT team_id=:'assigned_team' FROM public.players WHERE id=:'player')
+  AND (SELECT content#>'{attributes,play_up_requested}'='null'::jsonb AND content->>'modifiedBy'='4b111111-0000-4000-9000-000000000011'
+       FROM public.desktop_league_snapshot_records WHERE snapshot_id=:'moved_snapshot' AND lineage='4b111111-0000-4000-9000-000000000004'),
+  'a normal team-only move preserves an unanswered play-up question and the source registration attribution');
+SELECT public.admin_update_player(:'player','{"rating":5}');
+SELECT ok((SELECT rating=5 FROM public.players WHERE id=:'player'),'the ordinary player editor saves its separate rating edit');
 SELECT public.desktop_begin_organization_snapshot(:'org') AS edited \gset
 SELECT ok((SELECT content->>'modifiedBy'=:'actor' AND content->>'rating'='5' AND content#>'{attributes,play_up_requested}'='null'::jsonb
   FROM public.desktop_league_snapshot_records WHERE snapshot_id=(:'edited'::jsonb->>'snapshotId')::uuid AND lineage='4b111111-0000-4000-9000-000000000004'),'a subsequent hosted rating edit has its real editor and preserves unknown play-up');
-UPDATE public.players SET play_up_requested=false WHERE organization_id=:'org' AND external_registration_id='qa-local-44';
+SAVEPOINT before_import;
+INSERT INTO public.import_jobs(organization_id,season_settings_id,job_type,storage_path,status,created_by)
+ SELECT organization_id,season_settings_id,'registration','synthetic/play-up.csv','importing',:'actor'
+ FROM public.players WHERE id=:'player' RETURNING id AS mixed_job \gset
+INSERT INTO public.staging_players(organization_id,import_job_id,source_row_number,raw_payload,normalized_payload) VALUES
+ (:'org',:'mixed_job',1,'{}','{"first_name":"Synthetic","last_name":"Forward","external_registration_id":"qa-local-44"}'),
+ (:'org',:'mixed_job',2,'{}','{"first_name":"Other","last_name":"Player","external_registration_id":"qa-import-answer","play_up":"yes"}');
+SET LOCAL ROLE authenticated;
+SELECT public.finalize_import_job(:'mixed_job') AS import_result \gset
+RESET ROLE;
+SELECT unknown_play_up AS still_unknown FROM public.desktop_registration_origins
+ WHERE organization_id=:'org' AND relation_name='players' AND local_id=:'player' \gset
+SELECT play_up_requested AS other_answer FROM public.players WHERE organization_id=:'org' AND external_registration_id='qa-import-answer' \gset
+ROLLBACK TO before_import;
+SELECT ok((:'import_result'::jsonb->>'updated_players')::int=1 AND :'still_unknown'::boolean,
+  'a real mixed registration import preserves a matched player whose row omitted the play-up answer');
+SELECT ok(:'other_answer'::boolean,'the same import applies the other registration row''s explicit answer');
+SELECT public.admin_update_player(:'player','{"play_up_requested":false}');
 SELECT public.desktop_begin_organization_snapshot(:'org') AS answered \gset
 SELECT is((SELECT content#>'{attributes,play_up_requested}' FROM public.desktop_league_snapshot_records
   WHERE snapshot_id=(:'answered'::jsonb->>'snapshotId')::uuid AND lineage='4b111111-0000-4000-9000-000000000004'),'false'::jsonb,'explicitly answering no supersedes the original unknown');

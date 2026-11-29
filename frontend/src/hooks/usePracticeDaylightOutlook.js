@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabaseClient.js';
 import { fetchAllPages } from '../lib/pagedFetch.js';
+import { eligibleSeasonRows, loadSeasonAvailability } from '../lib/seasonAvailability.js';
 import { loadSeasonPracticeAssignments } from '@squadlogic/core/practiceSupabase.js';
 
 /**
@@ -17,7 +18,7 @@ import { loadSeasonPracticeAssignments } from '@squadlogic/core/practiceSupabase
  * read `{ ok: false }` naming the table, and the page then says it could not
  * read the season: never "survives", never an empty-looking success.
  *
- * Read-only by construction: `select` only, no RPC. The season row comes from
+ * The member-scoped availability reader limits the slots to this season. The season row comes from
  * the organization context (it is already read there); a season with no time
  * zone is answered with a message and no read, since no sunset can be placed on
  * a clock the season does not have.
@@ -88,6 +89,12 @@ export async function loadPracticeDaylightRows(client, { organizationId, seasonS
       table: 'practice_assignments',
       message: 'message' in season ? season.message : 'practice_assignments: unreadable',
     };
+  }
+  try {
+    const scope = await loadSeasonAvailability(client, organizationId, seasonSettingsId);
+    rows.practiceSlots = eligibleSeasonRows(rows.practiceSlots, scope, 'practiceSlots');
+  } catch (error) {
+    return { ok: false, table: 'season availability', message: error.message };
   }
   // Back to the table's own column names: the adapter reads database rows.
   rows.practiceAssignments = season.rows.map((row) => ({

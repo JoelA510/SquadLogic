@@ -12,6 +12,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { unscopedSchedulingRpc } from './helpers/seasonAccess.js';
 import { createChainMock } from './helpers/index.js';
 // Hoisted with the `vi.hoisted` blocks below, which read the ids before any
 // static import has run.
@@ -136,7 +137,7 @@ vi.mock('../frontend/src/hooks/useFeatures.js', () => ({
 vi.mock('../frontend/src/lib/supabaseClient.js', () => ({
   supabase: {
     from: (table) => createChainMock({ data: TABLES[table] ?? [], error: null }),
-    rpc: async () => ({ data: null, error: null }),
+    rpc: unscopedSchedulingRpc,
     auth: { getSession: async () => ({ data: { session: null }, error: null }) },
   },
 }));

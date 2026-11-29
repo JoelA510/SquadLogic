@@ -17,6 +17,7 @@ import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { seedSchedulingAccess } from './helpers/seasonAccess.js';
 import { seedMockDb } from './helpers/seedMockDb.js';
 
 const ORG = '00000000-0000-4000-8000-0000000000e1';
@@ -115,6 +116,7 @@ const SLOT = {
 };
 
 function seed() {
+  seedSchedulingAccess(ORG, SEASON);
   seedMockDb({
     fields: [{ id: 'field-gt1', name: 'Field 1', organization_id: ORG, location_id: 'loc-gt1' }],
     locations: [{ id: 'loc-gt1', organization_id: ORG }],

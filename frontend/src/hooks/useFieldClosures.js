@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { eligibleSeasonRows, loadSeasonAvailability } from '../lib/seasonAvailability.js';
 import { z } from 'zod';
 import {
   BLACKOUT_DB_REASON,
@@ -123,13 +124,17 @@ function toClosure(row) {
   };
 }
 
-export function useFieldClosures() {
+export function useFieldClosures(seasonId = null) {
   const [closures, setClosures] = useState(/** @type {any[]} */ ([]));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(/** @type {string|null} */ (null));
   const { currentOrganization } = useOrganization();
+  const generation = useRef(0);
+  const key = [currentOrganization?.id, seasonId].join('/');
+  const [loadedKey, setLoadedKey] = useState('');
 
   const refresh = useCallback(async () => {
+    const request = ++generation.current;
     if (!currentOrganization?.id) {
       setClosures([]);
       setLoading(false);
@@ -138,24 +143,33 @@ export function useFieldClosures() {
     try {
       setLoading(true);
       setError(null);
-      const { data, error: readError } = await supabase
-        .from('field_closures')
-        .select('*')
-        .eq('organization_id', currentOrganization.id)
-        .order('blackout_from');
+      const [{ data, error: readError }, scope] = await Promise.all([
+        supabase
+          .from('field_closures')
+          .select('*')
+          .eq('organization_id', currentOrganization.id)
+          .order('blackout_from'),
+        loadSeasonAvailability(supabase, currentOrganization.id, seasonId),
+      ]);
       if (readError) throw readError;
-      setClosures((data || []).map(toClosure));
+      if (generation.current !== request) return;
+      setClosures(eligibleSeasonRows(data || [], scope, 'blackouts').map(toClosure));
+      setLoadedKey(key);
     } catch (err) {
+      if (generation.current !== request) return;
       logger.error('Error fetching field closures:', err);
       setError(err.message || 'Blackout windows could not be loaded.');
       setClosures([]);
     } finally {
-      setLoading(false);
+      if (generation.current === request) setLoading(false);
     }
-  }, [currentOrganization?.id]);
+  }, [currentOrganization?.id, key, seasonId]);
 
   useEffect(() => {
     refresh();
+    return () => {
+      generation.current += 1;
+    };
   }, [refresh]);
 
   /**
@@ -277,5 +291,13 @@ export function useFieldClosures() {
     [currentOrganization?.id, refresh]
   );
 
-  return { closures, loading, error, refresh, createBlackout, updateBlackout, removeBlackout };
+  return {
+    closures: loadedKey === key ? closures : [],
+    loading,
+    error,
+    refresh,
+    createBlackout,
+    updateBlackout,
+    removeBlackout,
+  };
 }

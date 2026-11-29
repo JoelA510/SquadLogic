@@ -388,6 +388,29 @@ RETURNS TABLE(relation_name text,host_id uuid,content jsonb,edited_at timestampt
 LANGUAGE sql STABLE SET search_path='' AS $fn$ SELECT NULL::text,NULL::uuid,NULL::jsonb,NULL::timestamptz WHERE false $fn$;
 REVOKE ALL ON FUNCTION public.desktop_schedule_review_rows(uuid) FROM PUBLIC,anon,authenticated,service_role;
 
+-- A local roster without a separate appointment date first proves that the coach
+-- held the role on the day of the saved review. Derive it from the portable evidence
+-- so the date survives a second deployment. Never infer it from the transfer clock.
+CREATE FUNCTION public.desktop_roster_coach_date(p_history jsonb,p_team uuid,p_coach uuid,p_role text)
+RETURNS date LANGUAGE sql STABLE STRICT SET search_path='' AS $fn$
+  WITH frames AS (
+    SELECT (h->>'revision')::bigint revision, ((h->>'occurred')::timestamptz AT TIME ZONE 'UTC')::date observed,
+      CASE p_role WHEN 'lead' THEN coalesce(t->>'leadCoachId'=p_coach::text,false)
+        WHEN 'assistant' THEN coalesce(t->'assistantCoachIds','[]'::jsonb) ? p_coach::text ELSE false END held
+    FROM jsonb_array_elements(p_history) h
+    CROSS JOIN LATERAL (
+      SELECT v FROM jsonb_array_elements(CASE WHEN h->>'action'='saveRoster' THEN h#>'{changes,after}' ELSE '[]'::jsonb END) v
+        WHERE v->>'id'=p_team::text
+      UNION ALL SELECT h#>'{changes,after}' WHERE h->>'action'='setTeamCoaches' AND h#>>'{changes,entityId}'=p_team::text
+    ) frame(t)
+    WHERE h->>'kind'='history'
+  )
+  SELECT (array_agg(observed ORDER BY revision) FILTER(WHERE held))[1]
+    FROM frames HAVING bool_or(held) AND NOT EXISTS (
+      SELECT FROM frames f WHERE NOT f.held AND f.revision>(SELECT min(revision) FROM frames WHERE held))
+$fn$;
+REVOKE ALL ON FUNCTION public.desktop_roster_coach_date(jsonb,uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE FUNCTION public.desktop_core_projection(p_org uuid,p_family uuid)
 RETURNS TABLE(relation_name text,host_id uuid,content jsonb,edited_at timestamptz)
 LANGUAGE sql STABLE SET search_path='' AS $fn$
@@ -598,6 +621,16 @@ BEGIN
     END LOOP;
     IF EXISTS(SELECT FROM public.scheduler_runs r WHERE r.organization_id=p_organization_id AND coalesce(public.desktop_registration_roster_record(r),public.desktop_run_receipt(r)) IS NULL) THEN
       unhandled=array_append(unhandled,'in-progress or unsupported scheduler evidence'); END IF;
+    -- The current desktop contract can reproduce an open appointment evidenced by its
+    -- original local roster. Other dated or superseded appointments require the history format.
+    IF EXISTS(WITH evidence AS MATERIALIZED (
+        SELECT coalesce(jsonb_agg(content),'[]') AS items FROM public.desktop_imported_history
+        WHERE organization_id=p_organization_id AND content->>'action' IN ('saveRoster','setTeamCoaches'))
+      SELECT FROM public.team_coach_assignments a CROSS JOIN evidence h WHERE a.organization_id=p_organization_id
+      AND (a.started_via<>'desktop_first_transfer' OR a.effective_to IS NOT NULL OR a.effective_from IS DISTINCT FROM
+        public.desktop_roster_coach_date(h.items,public.desktop_record_lineage(p_organization_id,'teams',a.team_id),
+          public.desktop_record_lineage(p_organization_id,'coaches',a.coach_id),a.role))) THEN
+      unhandled=array_append(unhandled,'dated coaching assignments'); END IF;
     IF EXISTS(SELECT FROM public.teams t WHERE t.organization_id=p_organization_id AND t.division_id IS NULL) THEN unhandled=array_append(unhandled,'teams with no season division'); END IF;
     IF EXISTS(SELECT FROM public.game_assignments g LEFT JOIN public.scheduler_runs r ON r.id=g.run_id AND r.organization_id=g.organization_id
       WHERE g.organization_id=p_organization_id AND (r.id IS NULL OR r.run_type<>'game' OR

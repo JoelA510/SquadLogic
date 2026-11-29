@@ -127,6 +127,7 @@
     "desktop_registration_run_hash(r scheduler_runs) returns bytea",
     "desktop_registration_team_frame(records jsonb, frame jsonb, season text, division text) returns boolean",
     "desktop_registration_valid_batch(p jsonb) returns boolean",
+    "desktop_roster_coach_date(p_history jsonb, p_team uuid, p_coach uuid, p_role text) returns date",
     "desktop_run_receipt(r scheduler_runs) returns jsonb",
     "desktop_schedule_related_key(fixture uuid, purpose text) returns uuid",
     "desktop_schedule_review_kind(p jsonb) returns boolean",

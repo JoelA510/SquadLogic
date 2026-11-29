@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabaseClient.js';
 import { fetchAllPages } from '../lib/pagedFetch.js';
+import { eligibleSeasonRows, loadSeasonAvailability } from '../lib/seasonAvailability.js';
 import { loadSeasonPracticeAssignments } from '@squadlogic/core/practiceSupabase.js';
 import { seasonCalendarDate } from '@squadlogic/core/timing/index.js';
 
 /**
  * The rows the "Before you run: slots against what each division needs" panel reads (schedule
  * expansion, PR 13, `docs/changes/2026-11-03-schedule-expansion.md`, 5.9), as the user through RLS,
- * with the existing client. Read-only by construction: `select` only, no RPC.
+ * with the existing client. The member-scoped availability reader limits the counted slots to this season.
  *
  * **All or nothing** (lessons 90 and 93). A figure over a partial read says a division has room
  * because the slot that fills it was never read, or has no team because the team was. Every table
@@ -120,6 +121,12 @@ export async function loadPracticeCapacityRows(client, { organizationId, seasonS
       table: 'practice_assignments',
       message: 'message' in assignments ? assignments.message : 'practice_assignments: unreadable',
     };
+  }
+  try {
+    const scope = await loadSeasonAvailability(client, organizationId, seasonSettingsId);
+    rows.practiceSlots = eligibleSeasonRows(rows.practiceSlots, scope, 'practiceSlots');
+  } catch (error) {
+    return { ok: false, table: 'season availability', message: error.message };
   }
   return {
     ok: true,

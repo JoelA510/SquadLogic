@@ -12,6 +12,7 @@ import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { seedSchedulingAccess } from './helpers/seasonAccess.js';
 import { seedMockDb } from './helpers/seedMockDb.js';
 
 const ORG = '00000000-0000-4000-8000-0000000000e2';
@@ -96,6 +97,7 @@ const SLOT = {
 
 /** A saved run whose only game has team-2 at home. */
 function seed(savedHome, savedAway) {
+  seedSchedulingAccess(ORG, SEASON);
   seedMockDb({
     fields: [{ id: 'field-ks1', name: 'Field 1', organization_id: ORG, location_id: 'loc-ks1' }],
     locations: [{ id: 'loc-ks1', organization_id: ORG }],

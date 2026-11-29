@@ -115,6 +115,7 @@ import {
   AutoSchedulerVerifySchema,
 } from '../_shared/schemas/auto-scheduler.ts';
 import { prepareTeam } from '../_shared/engines/practice-coaches.ts';
+import { checkPracticeSeasonSlots } from '../_shared/engines/season-availability.ts';
 import {
   loadCoachPreferenceContext,
   seasonCalendarDate,
@@ -268,6 +269,26 @@ const handler = withFailureLogging('auto-scheduler', async (req, logCtx) => {
       );
     }
     const seasonSettingsId = input.seasonSettingsId;
+    const scope = await createUserClient(req, supabaseUrl, anonKey).rpc(
+      'get_season_availability_exclusions',
+      {
+        p_organization_id: input.organizationId,
+        p_season_settings_id: seasonSettingsId,
+      }
+    );
+    const availability = checkPracticeSeasonSlots(scope, input.slots);
+    if (availability) {
+      await recordAuditNow(auditClient, logCtx, {
+        organizationId: input.organizationId,
+        action: 'scheduler.auto_refused',
+        resourceType: 'practice_schedule',
+        metadata: { reason: availability.code, seasonSettingsId },
+      });
+      return jsonResponse(
+        { error: availability.error, code: availability.code },
+        availability.status
+      );
+    }
 
     // 5b. Place every slot on the SEASON's clock, before anything calls
     //     `new Date()` on it (LIVE-7).

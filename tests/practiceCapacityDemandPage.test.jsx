@@ -15,6 +15,7 @@ import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { seedSchedulingAccess } from './helpers/seasonAccess.js';
 import { seedMockDb } from './helpers/seedMockDb.js';
 
 const ORG = 'org-pcap';
@@ -137,6 +138,7 @@ const row = (id, team, slot) => ({
 });
 
 function seed() {
+  seedSchedulingAccess(ORG, SEASON);
   seedMockDb({
     scheduler_runs: [
       {

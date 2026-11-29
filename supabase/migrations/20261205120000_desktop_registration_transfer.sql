@@ -63,6 +63,48 @@ $fn$;
 CREATE TRIGGER desktop_registration_play_up_answered AFTER UPDATE OF play_up_requested ON public.players
     FOR EACH ROW EXECUTE FUNCTION public.desktop_registration_play_up_answered();
 
+-- PostgreSQL fires UPDATE OF for every column named by the writer. Keep unanswered
+-- registration fields out of that target list, including rows in a mixed reimport.
+DO $write_intent$
+DECLARE target regprocedure='public.apply_player_patch(uuid,jsonb)'::regprocedure; definition text;
+BEGIN
+    IF (SELECT md5(replace(prosrc,chr(13),'')) FROM pg_proc WHERE oid=target) IS DISTINCT FROM '05d6a2dc61a8c1919292e28d8f3b7eb9' THEN RAISE EXCEPTION 'Unexpected apply_player_patch body'; END IF;
+    definition=replace(pg_get_functiondef(target),chr(13),'');
+    definition=replace(definition,$part$        play_up_requested = COALESCE(CASE WHEN p_sanitized ? 'play_up_requested' THEN (p_sanitized->>'play_up_requested')::boolean END, p.play_up_requested),
+$part$,$part$        -- Only an explicit play-up answer updates its import provenance below.
+$part$);
+    definition=replace(definition,$part$    -- team_players is the relational source of truth$part$,$part$    IF p_sanitized->>'play_up_requested' IS NOT NULL THEN
+        UPDATE public.players SET play_up_requested=(p_sanitized->>'play_up_requested')::boolean WHERE id=p_player_id;
+    END IF;
+
+    -- team_players is the relational source of truth$part$);
+    EXECUTE definition;
+    IF (SELECT md5(replace(prosrc,chr(13),'')) FROM pg_proc WHERE oid=target) IS DISTINCT FROM '1d8aaf794fce37bbd30970ae55a898c3' THEN RAISE EXCEPTION 'Unexpected apply_player_patch body'; END IF;
+END $write_intent$;
+DO $write_intent$
+DECLARE target regprocedure='public.finalize_import_job(uuid,jsonb)'::regprocedure; definition text;
+BEGIN
+    IF (SELECT md5(replace(prosrc,chr(13),'')) FROM pg_proc WHERE oid=target) IS DISTINCT FROM '4cd431c8d42791bed185b6a60e22e111' THEN RAISE EXCEPTION 'Unexpected finalize_import_job body'; END IF;
+    definition=replace(pg_get_functiondef(target),chr(13),'');
+    definition=replace(definition,$part$    v_created_divisions integer := 0;$part$,$part$    v_created_divisions integer := 0;
+    v_play_up_answers jsonb;$part$);
+    definition=replace(definition,$part$            play_up_requested = COALESCE(de.play_up_requested, p.play_up_requested),
+$part$,$part$            -- Apply the available play-up answers to the matched players below.
+$part$);
+    definition=replace(definition,$part$    )
+    INTO v_result;$part$,$part$    ), (SELECT jsonb_object_agg(m.player_id::text, de.play_up_requested)
+        FROM existing_matches m JOIN deduped_external de ON de.staging_id=m.staging_id
+        WHERE de.play_up_requested IS NOT NULL)
+    INTO v_result, v_play_up_answers;
+
+    IF v_play_up_answers IS NOT NULL THEN
+        UPDATE public.players p SET play_up_requested=a.value::boolean
+        FROM jsonb_each_text(v_play_up_answers) a WHERE p.id=a.key::uuid AND p.organization_id=v_job.organization_id;
+    END IF;$part$);
+    EXECUTE definition;
+    IF (SELECT md5(replace(prosrc,chr(13),'')) FROM pg_proc WHERE oid=target) IS DISTINCT FROM '88663c9364a5340d2fa7b5bb11077819' THEN RAISE EXCEPTION 'Unexpected finalize_import_job body'; END IF;
+END $write_intent$;
+
 -- An edit to a child link is an edit to the coach even on the ordinary web
 -- form that changes only the separate registration-requests table.
 CREATE FUNCTION public.desktop_registration_child_edited() RETURNS trigger
@@ -875,7 +917,7 @@ $fn$;
 CREATE FUNCTION public.desktop_transfer_registrations(p_org uuid,p_family uuid,p_records jsonb,p_write boolean)
 RETURNS integer LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path='' AS $fn$
 DECLARE actor uuid=auth.uid(); records jsonb; ids jsonb; entry record; p jsonb; attrs jsonb; sz jsonb; band jsonb;
-  rule jsonb; staff jsonb; n integer=0; dest uuid; div_id uuid; season_id uuid; run_time timestamptz;
+  rule jsonb; staff jsonb; history jsonb; appointment record; n integer=0; dest uuid; div_id uuid; season_id uuid; run_time timestamptz;
 BEGIN
     IF actor IS NULL OR NOT public.is_org_admin(p_org) THEN RAISE EXCEPTION 'Organization administration access required' USING ERRCODE='42501'; END IF;
     IF p_family IS NULL OR p_write IS NULL OR jsonb_typeof(p_records) IS DISTINCT FROM 'array' OR jsonb_array_length(p_records)>100000 THEN
@@ -889,6 +931,14 @@ BEGIN
     SELECT jsonb_object_agg(r->>'lineage',r->'content') INTO records FROM jsonb_array_elements(p_records) r;
     IF records->p_family::text->>'kind' IS DISTINCT FROM 'league' THEN RAISE EXCEPTION 'This batch has no reviewed league identity.' USING ERRCODE='22023'; END IF;
     PERFORM public.desktop_check_registration_graph(p_family,records);
+    SELECT coalesce(jsonb_agg(value),'[]') INTO history FROM jsonb_each(records)
+      WHERE value->>'kind'='history' AND value->>'action' IN ('saveRoster','setTeamCoaches');
+    IF EXISTS(SELECT FROM jsonb_each(records) t
+      CROSS JOIN LATERAL (SELECT t.value#>>'{staff,leadCoachId}' AS coach,'lead' AS role
+        UNION ALL SELECT v,'assistant' FROM jsonb_array_elements_text(coalesce(t.value#>'{staff,assistantCoachIds}','[]')) v) a
+      CROSS JOIN LATERAL (SELECT public.desktop_roster_coach_date(history,t.key::uuid,a.coach::uuid,a.role) AS since) w
+      WHERE t.value->>'kind'='team' AND a.coach IS NOT NULL AND (w.since IS NULL OR w.since>(now() AT TIME ZONE 'UTC')::date)) THEN
+      RAISE EXCEPTION 'This roster needs a dated coaching history before it can be transferred.' USING ERRCODE='0A000'; END IF;
     SELECT count(*) INTO n FROM jsonb_each(records) x WHERE public.desktop_registration_kind(x.value);
     IF NOT p_write OR n=0 THEN RETURN n; END IF;
     PERFORM id FROM public.organizations WHERE id=p_org FOR UPDATE;
@@ -947,9 +997,20 @@ BEGIN
               SELECT dest,(ids->>id)::uuid,p_org,'player',NULL,statement_timestamp()+ord*interval '1 microsecond' FROM jsonb_array_elements_text(p->'players') WITH ORDINALITY x(id,ord);
             IF p?'staff' THEN
                 staff=p->'staff';
-                PERFORM public.set_team_coaches(dest,(ids->>(staff->>'leadCoachId'))::uuid,
-                   ARRAY(SELECT (ids->>id)::uuid FROM jsonb_array_elements_text(staff->'assistantCoachIds') WITH ORDINALITY x(id,ord) ORDER BY ord),
-                   current_date,'desktop_first_transfer');
+                -- Replay each observed start with the ordinary audited writer. A later
+                -- assistant must not move the effective date of an existing lead.
+                FOR appointment IN WITH roles AS MATERIALIZED (
+                  SELECT (ids->>a.coach)::uuid AS coach,a.role,a.ord,
+                    public.desktop_roster_coach_date(history,entry.key::uuid,a.coach::uuid,a.role) AS since
+                  FROM (SELECT staff->>'leadCoachId' AS coach,'lead' AS role,0 AS ord
+                    UNION ALL SELECT id,'assistant',ord FROM jsonb_array_elements_text(staff->'assistantCoachIds') WITH ORDINALITY x(id,ord)) a
+                  WHERE a.coach IS NOT NULL)
+                  SELECT d.since,(array_agg(r.coach) FILTER(WHERE r.role='lead'))[1] AS lead,
+                    coalesce(array_agg(r.coach ORDER BY r.ord) FILTER(WHERE r.role='assistant'),'{}') AS assistants
+                  FROM (SELECT DISTINCT since FROM roles) d JOIN roles r ON r.since<=d.since GROUP BY d.since ORDER BY d.since
+                LOOP
+                  PERFORM public.set_team_coaches(dest,appointment.lead,appointment.assistants,appointment.since,'desktop_first_transfer');
+                END LOOP;
             END IF;
           WHEN 'rosterRun' THEN
             -- A local run's revision identifies the original saveRoster audit.

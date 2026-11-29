@@ -13,6 +13,46 @@ BEGIN
        RAISE EXCEPTION 'The deployment holds original desktop registration evidence. Preserve and review it before rolling back.'; END IF;
 END;
 $guard$;
+DO $write_intent$
+DECLARE target regprocedure='public.finalize_import_job(uuid,jsonb)'::regprocedure; definition text;
+BEGIN
+    IF (SELECT md5(replace(prosrc,chr(13),'')) FROM pg_proc WHERE oid=target) IS DISTINCT FROM '88663c9364a5340d2fa7b5bb11077819' THEN RAISE EXCEPTION 'Unexpected finalize_import_job body'; END IF;
+    definition=replace(pg_get_functiondef(target),chr(13),'');
+    definition=replace(definition,$part$    ), (SELECT jsonb_object_agg(m.player_id::text, de.play_up_requested)
+        FROM existing_matches m JOIN deduped_external de ON de.staging_id=m.staging_id
+        WHERE de.play_up_requested IS NOT NULL)
+    INTO v_result, v_play_up_answers;
+
+    IF v_play_up_answers IS NOT NULL THEN
+        UPDATE public.players p SET play_up_requested=a.value::boolean
+        FROM jsonb_each_text(v_play_up_answers) a WHERE p.id=a.key::uuid AND p.organization_id=v_job.organization_id;
+    END IF;$part$,$part$    )
+    INTO v_result;$part$);
+    definition=replace(definition,$part$            -- Apply the available play-up answers to the matched players below.
+$part$,$part$            play_up_requested = COALESCE(de.play_up_requested, p.play_up_requested),
+$part$);
+    definition=replace(definition,$part$    v_created_divisions integer := 0;
+    v_play_up_answers jsonb;$part$,$part$    v_created_divisions integer := 0;$part$);
+    EXECUTE definition;
+    IF (SELECT md5(replace(prosrc,chr(13),'')) FROM pg_proc WHERE oid=target) IS DISTINCT FROM '4cd431c8d42791bed185b6a60e22e111' THEN RAISE EXCEPTION 'Unexpected finalize_import_job body'; END IF;
+END $write_intent$;
+DO $write_intent$
+DECLARE target regprocedure='public.apply_player_patch(uuid,jsonb)'::regprocedure; definition text;
+BEGIN
+    IF (SELECT md5(replace(prosrc,chr(13),'')) FROM pg_proc WHERE oid=target) IS DISTINCT FROM '1d8aaf794fce37bbd30970ae55a898c3' THEN RAISE EXCEPTION 'Unexpected apply_player_patch body'; END IF;
+    definition=replace(pg_get_functiondef(target),chr(13),'');
+    definition=replace(definition,$part$    IF p_sanitized->>'play_up_requested' IS NOT NULL THEN
+        UPDATE public.players SET play_up_requested=(p_sanitized->>'play_up_requested')::boolean WHERE id=p_player_id;
+    END IF;
+
+    -- team_players is the relational source of truth$part$,$part$    -- team_players is the relational source of truth$part$);
+    definition=replace(definition,$part$        -- Only an explicit play-up answer updates its import provenance below.
+$part$,$part$        play_up_requested = COALESCE(CASE WHEN p_sanitized ? 'play_up_requested' THEN (p_sanitized->>'play_up_requested')::boolean END, p.play_up_requested),
+$part$);
+    EXECUTE definition;
+    IF (SELECT md5(replace(prosrc,chr(13),'')) FROM pg_proc WHERE oid=target) IS DISTINCT FROM '05d6a2dc61a8c1919292e28d8f3b7eb9' THEN RAISE EXCEPTION 'Unexpected apply_player_patch body'; END IF;
+END $write_intent$;
+
 CREATE OR REPLACE FUNCTION public.desktop_registration_roster_record(r public.scheduler_runs) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path='' AS $fn$ SELECT NULL::jsonb $fn$;
 CREATE OR REPLACE FUNCTION public.desktop_registration_projection(p_org uuid,p_relation text,p_id uuid,p_current jsonb) RETURNS jsonb

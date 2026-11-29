@@ -65,6 +65,8 @@ Apply the same conflict review to a league archive, an ordinary registration or 
 
 ## Organization sync on the server
 
+A transferred field slot or closure keeps its season restrictions in hosted Games, Practices and practice repairs. After a registration transfer, moving a player or editing a rating preserves an unanswered play-up question. An explicit answer in the player editor or a registration import updates that answer. For a coach on a transferred local roster, the host uses the first recorded date for each continuing role. A download that cannot represent a dated coaching appointment identifies the missing history before confirming a transfer.
+
 A signed-in organization administrator can start a consistent download, page through its saved records, and compare a related league before sending changes. Confirmation checks the reviewed organization revision again. A retry with the same request returns its original receipt. The season, team, player, facility and fixture records use portable identifiers so another device can retain its own database keys. A missing original scheduling run or an unavailable record format produces a named refusal before the transfer alters the organization.
 
 The first shared transfer covers registration portfolios, rosters, venues, field sections, season availability, dated practices, games, scores and the supported scheduling reviews. On an existing league, the administrator can review competing edits to the supported records. Fully switching a season created by the hosted workflows also requires transfer of their original import, evaluation and scheduler evidence. Qualify each additional record type against a real saved season and an independently reopened copy.

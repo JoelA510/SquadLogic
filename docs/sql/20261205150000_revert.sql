@@ -2,6 +2,8 @@ BEGIN;
 LOCK TABLE public.availability_scopes,public.desktop_imported_history IN SHARE MODE;
 DO $check$
 BEGIN
+  IF (SELECT md5(replace(prosrc,chr(13),'')) FROM pg_proc WHERE oid=to_regprocedure('public.desktop_availability_projection(uuid,text,uuid,jsonb)'))
+    IS DISTINCT FROM '582e091688698ec4e62d5485168b8a65' THEN RAISE EXCEPTION 'Unexpected availability projection before rollback'; END IF;
   IF EXISTS(SELECT FROM public.availability_scopes) OR EXISTS (
     SELECT FROM public.desktop_imported_history WHERE public.desktop_availability_kind(content)
   ) THEN

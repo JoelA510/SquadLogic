@@ -1,3 +1,7 @@
+import {
+  makePublicationSnapshot,
+  serialisePublicationSnapshot,
+} from '@squadlogic/core/publication/index.js';
 import { randomUUID } from 'node:crypto';
 import { expect } from '@playwright/test';
 
@@ -82,6 +86,29 @@ export async function verifyReviewTransfer(
   if (!firstPractice) {
     expect(sourceRuns.some((run) => run.parameters.source === 'manual_roster_review')).toBe(true);
   }
+  type Named = { id: string; name: string };
+  const [sourceTeams, sourceFields] = await Promise.all(
+    ['teams', 'fields'].map((table) => rows<Named>(source, organization, table, 'id,name'))
+  );
+  const team = sourceTeams[0],
+    field = sourceFields[0];
+  expect(team).toBeDefined();
+  expect(field).toBeDefined();
+  const comparisonKey = randomUUID();
+  const { snapshot: publication } = makePublicationSnapshot({
+    snapshotId: comparisonKey,
+    label: 'Field and team comparison',
+    channel: 'Club office',
+    publishedAt: '2026-04-10T18:00:00',
+    publishedBy: 'Committee',
+    columns: ['Team ID', 'Field'],
+    rows: [{ 'Team ID': team.id, Field: field.id }],
+  });
+  const document = serialisePublicationSnapshot(publication);
+  await rpc(source, 'admin_publish_schedule_baseline', {
+    p_organization_id: organization,
+    p_document: document,
+  });
   const original = await snapshot(source, organization);
   const password = randomUUID();
   const signup = await fetch(`${url}/auth/v1/signup`, {
@@ -140,6 +167,30 @@ export async function verifyReviewTransfer(
     original.records.map(({ lineage, content }) => ({ lineage, content }))
   );
 
+  const published = (
+    await rows<{ id: string; snapshot_id: string; digest: string }>(
+      receiver,
+      destination,
+      'publication_baselines',
+      'id,snapshot_id,digest'
+    )
+  ).find((row) => row.snapshot_id === comparisonKey);
+  expect(published?.digest).toBe(document.digest);
+  const aliases = await rpc<{ teamIds: Record<string, string>; fieldIds: Record<string, string> }>(
+    receiver,
+    'desktop_publication_comparison_ids',
+    { p_organization_id: destination, p_baseline_id: published?.id }
+  );
+  for (const [table, originalRow, local] of [
+    ['teams', team, aliases.teamIds[team.id]],
+    ['fields', field, aliases.fieldIds[field.id]],
+  ] as const) {
+    expect(local).not.toBe(originalRow.id);
+    expect(await rows<Named>(receiver, destination, table, 'id,name')).toContainEqual({
+      id: local,
+      name: originalRow.name,
+    });
+  }
   const received = await teamReports(receiver, destination);
   expect(received.map((run) => run.parameters.source).sort()).toEqual(
     sourceRuns.map((run) => run.parameters.source).sort()

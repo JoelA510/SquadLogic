@@ -122,6 +122,7 @@
     "desktop_prior_tbd_supported(p_org uuid) returns boolean",
     "desktop_prior_transfer_tbd(p_org uuid, host_season uuid, d jsonb, mapped jsonb, p_write boolean) returns void",
     "desktop_prior_valid_schedule_review_batch(p jsonb) returns boolean",
+    "desktop_publication_comparison_ids(p_organization_id uuid, p_baseline_id uuid) returns jsonb",
     "desktop_publication_digest(doc jsonb) returns text",
     "desktop_publication_projection(org uuid, id uuid, p jsonb) returns jsonb",
     "desktop_read_organization_snapshot(p_organization_id uuid, p_snapshot_id uuid, p_after uuid, p_limit integer) returns jsonb",

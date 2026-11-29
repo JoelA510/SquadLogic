@@ -16,6 +16,29 @@ LANGUAGE sql STABLE STRICT SET search_path='' AS $fn$
 $fn$;
 REVOKE ALL ON FUNCTION public.desktop_publication_projection(uuid,uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
+-- The archived document and digest remain the source's. Ordinary league readers
+-- translate its published identifiers only when comparing it with their local schedule.
+CREATE FUNCTION public.desktop_publication_comparison_ids(p_organization_id uuid,p_baseline_id uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $fn$
+DECLARE metadata jsonb; teams jsonb; fields jsonb;
+BEGIN
+  IF auth.uid() IS NULL OR NOT public.is_org_member(p_organization_id) THEN
+    RAISE EXCEPTION 'Organization membership required' USING ERRCODE='42501';
+  END IF;
+  SELECT o.metadata->'baseline' INTO STRICT metadata FROM public.publication_baselines b
+    LEFT JOIN public.desktop_publication_origins o ON o.organization_id=b.organization_id AND o.baseline_id=b.id
+    WHERE b.organization_id=p_organization_id AND b.id=p_baseline_id;
+  SELECT coalesce(jsonb_object_agg(a.key,coalesce(m.local_id,a.value::uuid)::text),'{}') INTO teams
+    FROM jsonb_each_text(metadata->'teamIds') a LEFT JOIN public.desktop_record_lineages m
+    ON m.organization_id=p_organization_id AND m.relation_name='teams' AND m.lineage=a.value::uuid;
+  SELECT coalesce(jsonb_object_agg(a.key,coalesce(m.local_id,a.value::uuid)::text),'{}') INTO fields
+    FROM jsonb_each_text(metadata->'fieldIds') a LEFT JOIN public.desktop_record_lineages m
+    ON m.organization_id=p_organization_id AND m.relation_name='fields' AND m.lineage=a.value::uuid;
+  RETURN jsonb_build_object('teamIds',teams,'fieldIds',fields);
+END $fn$;
+REVOKE ALL ON FUNCTION public.desktop_publication_comparison_ids(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.desktop_publication_comparison_ids(uuid,uuid) TO authenticated;
+
 -- publicationDigest hashes a compact array of ordered cell strings over UTF-16 code units.
 CREATE FUNCTION public.desktop_publication_digest(doc jsonb) RETURNS text
 LANGUAGE plpgsql IMMUTABLE STRICT SET search_path='' AS $fn$

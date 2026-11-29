@@ -152,7 +152,6 @@ impl Provider {
         access: &str,
         method: reqwest::Method,
         org: Uuid,
-        sha: &str,
     ) -> reqwest::blocking::RequestBuilder {
         self.client
             .request(
@@ -162,9 +161,55 @@ impl Provider {
                     project.deployment.api_origin
                 ),
             )
-            .query(&[("organizationId", org.to_string()), ("sha256", sha.into())])
+            .query(&[("organizationId", org.to_string())])
             .header("apikey", &project.deployment.public_key)
             .bearer_auth(access)
+    }
+
+    /// Asks the deployment to verify the organization's current facility
+    /// documents so a snapshot can include their digests. The endpoint
+    /// verifies at most four documents per call and reports whether any
+    /// remain, so the caller repeats this with its own bounds.
+    pub(super) fn prepare_permits(
+        &self,
+        project: &Project,
+        access: &str,
+        org: Uuid,
+    ) -> Result<Prepared, String> {
+        let response = self
+            .permit_request(project, access, reqwest::Method::POST, org)
+            .header(reqwest::header::CONTENT_LENGTH, "0")
+            .send()
+            .map_err(|_| UNAVAILABLE)?;
+        match response.status() {
+            StatusCode::UNAUTHORIZED => return Err(SIGN_IN.into()),
+            StatusCode::FORBIDDEN => return Err(PERMIT_PERMISSION.into()),
+            // The deployment is still reading a document, another
+            // administrator is replacing one, or its storage did not answer.
+            StatusCode::CONFLICT
+            | StatusCode::TOO_MANY_REQUESTS
+            | StatusCode::BAD_GATEWAY
+            | StatusCode::SERVICE_UNAVAILABLE
+            | StatusCode::GATEWAY_TIMEOUT => return Ok(Prepared::Contended),
+            StatusCode::NOT_FOUND
+            | StatusCode::METHOD_NOT_ALLOWED
+            | StatusCode::NOT_IMPLEMENTED => return Err(PERMITS_UNSUPPORTED.into()),
+            status if status.is_success() => (),
+            _ => return Err(PERMITS_BLOCKED.into()),
+        }
+        let receipt = read_json(response)?;
+        let count = receipt["verified"]
+            .as_u64()
+            .filter(|n| *n <= 4)
+            .ok_or(PERMITS_BLOCKED)?;
+        let complete = receipt["complete"].as_bool().ok_or(PERMITS_BLOCKED)?;
+        if receipt["organizationId"] != org.to_string() {
+            return Err(PERMITS_BLOCKED.into());
+        }
+        Ok(Prepared::Verified {
+            count: count as usize,
+            complete,
+        })
     }
 
     pub(super) fn read_permit(
@@ -177,7 +222,8 @@ impl Provider {
     ) -> Result<Vec<u8>, String> {
         file.validate()?;
         let response = self
-            .permit_request(project, access, reqwest::Method::GET, org, &file.sha256)
+            .permit_request(project, access, reqwest::Method::GET, org)
+            .query(&[("sha256", &file.sha256)])
             .query(&[("snapshotId", snapshot)])
             .send()
             .map_err(|_| UNAVAILABLE)?;
@@ -210,7 +256,8 @@ impl Provider {
     ) -> Result<(), String> {
         file.verify(&bytes)?;
         let response = self
-            .permit_request(project, access, reqwest::Method::PUT, org, &file.sha256)
+            .permit_request(project, access, reqwest::Method::PUT, org)
+            .query(&[("sha256", &file.sha256)])
             .query(&[("operationId", operation)])
             .header("Content-Type", &file.mime)
             .body(bytes)
@@ -528,6 +575,7 @@ impl Provider {
                     Some("42501")=>"SYNC_PERMISSION: The selected organization requires an administrator membership.",
                     Some("PGRST202")=>"SYNC_SETUP: Install the compatible desktop sync migrations on this deployment.",
                     Some("P0002")=>"SYNC_REVIEW: The selected operation is unavailable in this account and organization. Open its current review.",
+                    Some("SLP01")=>PERMITS_PENDING,
                     Some("0A000") if detail["message"].as_str().is_some_and(|s|s.contains("season settings"))=>"SYNC_SCHEMA: This deployment cannot transfer the season settings. Check the season start and end dates in Settings, then retry with a compatible deployment.",
                     Some("0A000")=>"SYNC_SCHEMA: This deployment cannot transfer one or more reviewed record types. Update the deployment or transfer an encrypted league file.",
                     _=>"SYNC_UNCONFIRMED: The deployment did not confirm this operation. Check its saved status before trying again.",
@@ -544,13 +592,31 @@ impl Provider {
 }
 
 const PERMIT_BYTES:&str="SYNC_ATTACHMENT: The deployment did not verify the complete facility attachment for this operation. The league transfer has not been confirmed.";
+const PERMIT_PERMISSION: &str =
+    "SYNC_PERMISSION: Administrator access is required for these facility documents.";
+/// The deployment refused the snapshot until it has verified this
+/// organization's current facility documents. Recognized by the caller, which
+/// prepares them and starts the same snapshot again.
+pub(super) const PERMITS_PENDING:&str="SYNC_ATTACHMENTS_PENDING: The deployment is still preparing this organization's current facility documents.";
+pub(super) const PERMITS_BLOCKED:&str="SYNC_ATTACHMENTS: The deployment could not prepare this organization's current facility documents. Another administrator may be replacing one, or a saved attachment is missing. Open Fields and availability, check each facility document, then start the download again.";
+const PERMITS_UNSUPPORTED:&str="SYNC_SETUP: This deployment cannot prepare its facility documents for desktop download. Update its desktop sync migrations and Edge Functions, or transfer an encrypted league file.";
+
+/// One reply from the facility-document preparation endpoint. It carries no
+/// document identity or session, so a test may print it.
+#[derive(Debug)]
+pub(super) enum Prepared {
+    /// The deployment verified `count` documents (at most four) and said
+    /// whether every current document is now verified.
+    Verified { count: usize, complete: bool },
+    /// The deployment is busy or a document changed under it. Retryable
+    /// within the caller's bounds.
+    Contended,
+}
+
 fn permit_response(response: Response) -> Result<Response, String> {
     match response.status() {
         StatusCode::UNAUTHORIZED => Err(SIGN_IN.into()),
-        StatusCode::FORBIDDEN => Err(
-            "SYNC_PERMISSION: Administrator access is required for these facility documents."
-                .into(),
-        ),
+        StatusCode::FORBIDDEN => Err(PERMIT_PERMISSION.into()),
         s if s.is_success() => Ok(response),
         _ => Err(PERMIT_BYTES.into()),
     }

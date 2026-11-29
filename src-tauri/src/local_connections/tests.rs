@@ -375,6 +375,118 @@ fn facility_transfer_validates_received_bytes_and_the_selected_upload_operation(
 }
 
 #[test]
+fn preparing_current_documents_validates_its_receipt_and_separates_a_busy_deployment() {
+    use super::protocol::{Prepared, Project};
+    use std::io::BufRead;
+    let org = Uuid::new_v4();
+    // (status, body) for one call each, in the order asserted below.
+    let replies = vec![
+        (
+            "200 OK",
+            json!({"organizationId":org,"verified":4,"complete":false}),
+        ),
+        (
+            "200 OK",
+            json!({"organizationId":org,"verified":0,"complete":true}),
+        ),
+        ("409 Conflict", json!({"error":"changed"})),
+        ("503 Service Unavailable", json!({"error":"busy"})),
+        (
+            "200 OK",
+            json!({"organizationId":Uuid::new_v4(),"verified":1,"complete":true}),
+        ),
+        (
+            "200 OK",
+            json!({"organizationId":org,"verified":5,"complete":true}),
+        ),
+        (
+            "200 OK",
+            json!({"organizationId":org,"verified":1,"complete":"yes"}),
+        ),
+        ("200 OK", json!({"organizationId":org,"complete":true})),
+        ("405 Method Not Allowed", json!({"error":"unsupported"})),
+        ("401 Unauthorized", json!({"error":"sign in"})),
+        ("403 Forbidden", json!({"error":"admin"})),
+        ("500 Internal Server Error", json!({"error":"unexpected"})),
+    ];
+    let calls = replies.len();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let server = thread::spawn(move || {
+        for (status, body) in replies {
+            let (mut peer, _) = listener.accept().unwrap();
+            peer.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            let mut reader = std::io::BufReader::new(peer.try_clone().unwrap());
+            let mut request = String::new();
+            reader.read_line(&mut request).unwrap();
+            let mut headers = String::new();
+            loop {
+                let mut line = String::new();
+                assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+                if line == "\r\n" {
+                    break;
+                }
+                headers.push_str(&line.to_ascii_lowercase());
+            }
+            // The preparation names only the organization, and carries the
+            // administrator's own session.
+            assert_eq!(
+                request,
+                format!(
+                    "POST /functions/v1/desktop-permit-transfer?organizationId={org} HTTP/1.1\r\n"
+                )
+            );
+            assert!(headers.contains("authorization: bearer synthetic-admin\r\n"));
+            assert!(headers.contains("apikey: sb_publishable_fixture\r\n"));
+            assert!(headers.contains("content-length: 0\r\n"));
+            let body = body.to_string();
+            write!(peer,"HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
+        }
+    });
+    let project = Project {
+        deployment: Deployment {
+            api_origin: origin.clone(),
+            auth_origin: origin,
+            public_key: "sb_publishable_fixture".into(),
+        },
+        client_id: Uuid::new_v4(),
+    };
+    let provider = protocol::Provider::for_test().unwrap();
+    let prepare = || provider.prepare_permits(&project, "synthetic-admin", org);
+    assert!(matches!(
+        prepare().unwrap(),
+        Prepared::Verified {
+            count: 4,
+            complete: false
+        }
+    ));
+    assert!(matches!(
+        prepare().unwrap(),
+        Prepared::Verified {
+            count: 0,
+            complete: true
+        }
+    ));
+    // A changed document and an unavailable service are both retryable.
+    assert!(matches!(prepare().unwrap(), Prepared::Contended));
+    assert!(matches!(prepare().unwrap(), Prepared::Contended));
+    // A receipt for another organization, an impossible count, and a missing
+    // or mistyped field are all refused rather than counted as progress.
+    for _ in 0..4 {
+        assert!(
+            prepare().unwrap_err().starts_with("SYNC_ATTACHMENTS:"),
+            "an invalid receipt must not report progress"
+        );
+    }
+    assert!(prepare().unwrap_err().starts_with("SYNC_SETUP"));
+    assert!(prepare().unwrap_err().starts_with("CONNECTION_SIGN_IN"));
+    assert!(prepare().unwrap_err().starts_with("SYNC_PERMISSION"));
+    assert!(prepare().unwrap_err().starts_with("SYNC_ATTACHMENTS:"));
+    assert_eq!(calls, 12);
+    server.join().unwrap();
+}
+
+#[test]
 fn discovery_names_the_document_to_repair_on_a_misconfigured_site() {
     for (status, media, body) in [
         ("200 OK", "text/html", "<html>league homepage</html>"),

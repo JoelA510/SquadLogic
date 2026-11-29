@@ -26,8 +26,89 @@ pub(crate) fn same_content(left: &Value, right: &Value) -> bool {
     left == right
         || matches!(
             (serde_json::from_value::<Content>(left.clone()), serde_json::from_value::<Content>(right.clone())),
-            (Ok(a), Ok(b)) if a == b
+            (Ok(a), Ok(b)) if a.equivalent(&b)
         )
+}
+
+/// The digest of the document each permit has attached now. Only these are
+/// ever sent to a shared organization.
+pub(crate) fn attached_digests(rows: &[Value]) -> Result<BTreeSet<String>> {
+    let typed = rows
+        .iter()
+        .cloned()
+        .map(serde_json::from_value)
+        .collect::<std::result::Result<Vec<Record>, _>>()
+        .map_err(|_| INVALID)?;
+    Ok(super::permits::attached_digests(&typed))
+}
+
+/// A league's records as a shared organization receives them, and the earlier
+/// documents that stay behind.
+pub(crate) struct Shared {
+    pub rows: Vec<Value>,
+    /// One entry per document the organization will not hold, as
+    /// `{permitLineage, issuer, permitNumber, sha256, name, mime,
+    /// byteLength}`, ordered by permit and then digest. The permit identity
+    /// is the one the history recorded, so a deleted permit's documents are
+    /// still named.
+    pub documents: Vec<Value>,
+}
+
+/// Prepares records for an upload to a shared organization: only the document
+/// a permit has attached now is sent, so each history record names the digests
+/// whose bytes stay in this PC's encrypted league (owner's decision,
+/// 2026-11-29). The records, their names and their history are unchanged here
+/// and in every encrypted export.
+pub(crate) fn shared_view(rows: &[Value]) -> Result<Shared> {
+    let mut typed = rows
+        .iter()
+        .cloned()
+        .map(serde_json::from_value)
+        .collect::<std::result::Result<Vec<Record>, _>>()
+        .map_err(|_| INVALID)?;
+    let attached = super::permits::attached_digests(&typed);
+    let mut documents = BTreeMap::new();
+    // Which documents each record names that the organization will not hold.
+    let withheld = typed
+        .iter()
+        .map(|row| {
+            let mut named = BTreeSet::new();
+            for document in super::permits::history_documents(&row.content)? {
+                let file = document.file;
+                if attached.contains(&file.sha256) {
+                    continue;
+                }
+                // Keyed by the permit the history recorded and the digest:
+                // two permits may hold the same bytes, and each is named.
+                documents.entry((document.permit.clone(), file.sha256.clone())).or_insert_with(|| {
+                    json!({"permitLineage":document.permit,"issuer":document.issuer,"permitNumber":document.number,
+                        "sha256":file.sha256,"name":file.name,"mime":file.mime,"byteLength":file.byte_length})
+                });
+                named.insert(file.sha256);
+            }
+            Ok(named)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    for (row, named) in typed.iter_mut().zip(withheld) {
+        if named.is_empty() {
+            continue;
+        }
+        let Content::History { changes, .. } = &mut row.content else {
+            return Err(INVALID.into());
+        };
+        changes
+            .as_object_mut()
+            .ok_or(INVALID)?
+            .insert("offlineDocuments".into(), json!(named));
+    }
+    Ok(Shared {
+        rows: typed
+            .into_iter()
+            .map(serde_json::to_value)
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|_| INVALID)?,
+        documents: documents.into_values().collect(),
+    })
 }
 pub(crate) fn attachment_references(
     rows: &[Value],

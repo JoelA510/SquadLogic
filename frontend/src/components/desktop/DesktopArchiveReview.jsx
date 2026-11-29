@@ -29,6 +29,13 @@ export default function DesktopArchiveReview({
   copyName,
   changeCopyName,
   connectionLabel = '',
+  // Earlier facility documents this transfer leaves in the local league. The
+  // administrator confirms them before an upload runs.
+  documents = [],
+  acknowledged = false,
+  // The no-op takes the value so this prop keeps the setter's own shape: a caller with no
+  // withheld documents never renders the checkbox, but the types must still agree.
+  setAcknowledged = (_confirmed) => {},
 }) {
   const [page, setPage] = useState(0);
   const [conflictsOnly, setConflictsOnly] = useState(preview.conflicts.length > 0);
@@ -36,6 +43,12 @@ export default function DesktopArchiveReview({
   const changeChoice = (id) =>
     setChosen(chosen.includes(id) ? chosen.filter((value) => value !== id) : [...chosen, id]);
   const actor = (value) => (value === profile.id ? profile.name : value || 'Unrecorded');
+  // One permit can leave several documents behind, and several permits can
+  // leave documents of the same name.
+  const permitsAffected = new Set(documents.map((file) => file.permitLineage)).size;
+  const sharedNames = new Set(
+    documents.map((file) => file.name).filter((name, index, all) => all.indexOf(name) !== index)
+  );
   const overwrite =
     mode === 'update' &&
     preview.changes.some(
@@ -102,11 +115,46 @@ export default function DesktopArchiveReview({
                 ))}
             </ul>
           )}
+          {documents.length > 0 && (
+            <section>
+              <h4>Earlier facility documents stay on this PC</h4>
+              <p>
+                {destination} receives only the document each permit has attached now. These{' '}
+                {documents.length} earlier {documents.length === 1 ? 'document' : 'documents'} from{' '}
+                {permitsAffected} {permitsAffected === 1 ? 'permit' : 'permits'} remain in this
+                profile&apos;s encrypted league and in its league files, and are not sent:
+              </p>
+              <ul>
+                {documents.map((file) => (
+                  <li key={file.permitLineage + file.sha256}>
+                    {file.name} · {Math.ceil(file.byteLength / 1024)} KB · {file.issuer}
+                    {file.permitNumber ? ' #' + file.permitNumber : ''}
+                    {/* Two documents can share a name; the digest tells them apart. */}
+                    {sharedNames.has(file.name) ? ' · ' + file.sha256.slice(0, 8) : ''}
+                  </li>
+                ))}
+              </ul>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={acknowledged}
+                  disabled={busy}
+                  onChange={(event) => setAcknowledged(event.target.checked)}
+                />{' '}
+                I have reviewed the {documents.length === 1 ? 'document' : 'documents'} that stay on
+                this PC
+              </label>
+            </section>
+          )}
           <div className="local-actions">
             <Button disabled={busy} variant="secondary" onClick={() => setStep('review')}>
               Back to changes
             </Button>
-            <Button disabled={busy} variant={overwrite ? 'danger' : 'primary'} onClick={onApply}>
+            <Button
+              disabled={busy || (documents.length > 0 && !acknowledged)}
+              variant={overwrite ? 'danger' : 'primary'}
+              onClick={onApply}
+            >
               {overwrite
                 ? 'Confirm reviewed overwrites'
                 : connectionLabel

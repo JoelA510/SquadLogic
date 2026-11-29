@@ -1,7 +1,7 @@
 use super::{
     checkpoint::{self, Intent, Scope},
-    credential,
-    protocol::{Grant, Provider},
+    credential, protocol,
+    protocol::{Grant, Prepared, Provider},
     store::{self, Saved},
     sync::{self, Record, Rpc, Snapshot},
     Operations, Reply,
@@ -25,6 +25,9 @@ const CLOSED: &str =
 const PERMISSION: &str =
     "SYNC_PERMISSION: This account must be an administrator of the selected organization.";
 const APPLIED:&str="SYNC_APPLIED: The deployment applied this transfer. Resume the operation to save its confirmed receipt.";
+const PERMITS_UNFINISHED:&str="SYNC_ATTACHMENTS: This organization's current facility documents are not ready to download yet. Another administrator may be replacing one. Start the download again in a few minutes.";
+const DOCUMENTS:&str="SYNC_DOCUMENTS: Review the earlier facility documents that will stay only in this PC's encrypted league, and confirm them by name. If the review's list has changed, open it again.";
+const SUPERSEDED:&str="SYNC_DOCUMENTS: This confirmation names a facility document that is no longer the permit's current attachment. Cancel it and review the current documents again.";
 const STALE:&str="SYNC_STALE: The local league has changed since this review. Cancel it and review the current changes.";
 type ContentMap = BTreeMap<Uuid, Option<Value>>;
 
@@ -50,6 +53,11 @@ pub(crate) enum Action {
         league_id: Uuid,
         operation_id: Uuid,
         overrides: Vec<Uuid>,
+        /// The digests of the earlier documents the review said would stay in
+        /// this PC's encrypted league. The confirmation is refused unless
+        /// these are exactly the documents it showed.
+        #[serde(default)]
+        acknowledged_documents: Vec<String>,
     },
     CancelPush {
         connection_id: Uuid,
@@ -152,10 +160,82 @@ impl<'a> Transport<'a> {
             .sync_call(&self.row.project, &self.grant.access, rpc, body)
     }
     fn snapshot(&self) -> Result<Snapshot, String> {
-        sync::collect(self.row.org.organization_id, |rpc, args| {
-            self.call(rpc, args)
-        })
+        with_prepared_attachments(
+            || {
+                sync::collect(self.row.org.organization_id, |rpc, args| {
+                    self.call(rpc, args)
+                })
+            },
+            || {
+                // Re-checks the saved connection first, so a revoked
+                // membership or a reopened profile stops the preparation.
+                self.check()?;
+                self.provider.prepare_permits(
+                    &self.row.project,
+                    &self.grant.access,
+                    self.row.org.organization_id,
+                )
+            },
+        )
     }
+}
+
+/// How many times a refused snapshot is prepared for and started again. A
+/// document replaced between the preparation and the next snapshot refuses it
+/// once more, so this is larger than one and still bounded.
+const SNAPSHOT_PREPARATIONS: usize = 3;
+/// How many preparation calls one of those rounds makes. The deployment
+/// verifies at most four documents per call.
+const PREPARE_CALLS: usize = 64;
+/// Consecutive preparation calls that may report no verified document before
+/// the round is abandoned.
+const PREPARE_IDLE: usize = 3;
+
+/// Takes a snapshot, preparing this organization's current facility documents
+/// whenever the deployment refuses one until it has verified them.
+///
+/// A deployment that does not ask for the preparation never reaches
+/// `prepare`, so an ordinary snapshot is unchanged. Every other refusal,
+/// including a lost membership, a missing or changed document and an expired
+/// snapshot, is returned as it was, with its own message.
+fn with_prepared_attachments<T>(
+    mut snapshot: impl FnMut() -> Result<T, String>,
+    mut prepare: impl FnMut() -> Result<Prepared, String>,
+) -> Result<T, String> {
+    for round in 0..SNAPSHOT_PREPARATIONS {
+        match snapshot() {
+            Err(refusal) if refusal == protocol::PERMITS_PENDING => {
+                if round + 1 == SNAPSHOT_PREPARATIONS {
+                    return Err(PERMITS_UNFINISHED.into());
+                }
+            }
+            outcome => return outcome,
+        }
+        let mut idle = 0;
+        let mut prepared = false;
+        for _ in 0..PREPARE_CALLS {
+            match prepare()? {
+                Prepared::Verified { complete: true, .. } => {
+                    prepared = true;
+                    break;
+                }
+                // The deployment filled a batch, so more documents remain.
+                Prepared::Verified { count, .. } if count > 0 => idle = 0,
+                // It verified nothing, or reported a document another
+                // administrator holds: progress has stopped.
+                _ => {
+                    idle += 1;
+                    if idle == PREPARE_IDLE {
+                        return Err(protocol::PERMITS_BLOCKED.into());
+                    }
+                }
+            }
+        }
+        if !prepared {
+            return Err(PERMITS_UNFINISHED.into());
+        }
+    }
+    Err(PERMITS_UNFINISHED.into())
 }
 
 pub(crate) fn run(vault: &LocalVault, ops: &Operations, session: &str, request: Action) -> Reply {
@@ -182,7 +262,7 @@ pub(crate) fn run(vault: &LocalVault, ops: &Operations, session: &str, request: 
         },
         Action::ConfirmPull{connection_id,league_id,preview_id,operation_id,overrides,copy_name}=>confirm_pull(&Transport::new(vault,session,connection_id)?,preview_id,operation_id,&overrides,copy_name.as_deref(),league_id),
         Action::PreviewPush{connection_id,league_id,operation_id}=>preview_push(&Transport::new(vault,session,connection_id)?,league_id,operation_id),
-        Action::ConfirmPush{connection_id,league_id,operation_id,overrides}=>confirm_push(&Transport::new(vault,session,connection_id)?,league_id,operation_id,overrides),
+        Action::ConfirmPush{connection_id,league_id,operation_id,overrides,acknowledged_documents}=>confirm_push(&Transport::new(vault,session,connection_id)?,league_id,operation_id,overrides,&acknowledged_documents),
         Action::CancelPush{connection_id,league_id,operation_id}=>cancel_push(&Transport::new(vault,session,connection_id)?,league_id,operation_id),
     })
 }
@@ -200,6 +280,34 @@ fn records(v: Vec<Value>) -> Result<Vec<Record>, String> {
 fn scope_rows(rows: &[Record]) -> Result<Vec<Value>, String> {
     rows.iter()
         .map(|r| serde_json::to_value(r).map_err(|_| BAD.into()))
+        .collect()
+}
+/// The earlier documents this upload leaves behind: the ones named by a
+/// record it actually sends, so a review that touches no permit history asks
+/// the administrator about nothing.
+fn withheld_in(changes: &[Value], documents: Vec<Value>) -> Vec<Value> {
+    let sent: BTreeSet<&str> = changes
+        .iter()
+        .flat_map(|c| {
+            c["incoming"]["changes"]["offlineDocuments"]
+                .as_array()
+                .into_iter()
+                .flatten()
+        })
+        .filter_map(Value::as_str)
+        .collect();
+    documents
+        .into_iter()
+        .filter(|d| d["sha256"].as_str().is_some_and(|s| sent.contains(s)))
+        .collect()
+}
+/// The digests of the documents a review said would stay behind.
+fn withheld_digests(request: &Value) -> BTreeSet<String> {
+    request["offlineDocuments"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|d| d["sha256"].as_str().map(str::to_owned))
         .collect()
 }
 fn id_set(ids: &[Uuid]) -> Result<BTreeSet<Uuid>, String> {
@@ -294,9 +402,15 @@ fn preview_push(t: &Transport, league: Uuid, op: Uuid) -> Reply {
             let local=connected::local(db,profile,league)?; let b=checkpoint::baseline(db,&scope)?;
             if b.family.is_some_and(|f|f!=local.family)||snap.family_id!=local.family&&(!snap.can_adopt_family||b.family.is_some()){return Err("SYNC_FAMILY: These league families differ. Open the organization as an independent local copy.".into())}
             let mut rows=records(local.records)?;checkpoint::ignore_own_audits(db,&scope,&mut rows)?;
+            // The organization receives only the document each permit has
+            // attached now, so the records it is sent name the earlier
+            // documents that stay in this league (owner's decision, 2026-11-29).
+            let shared=connected::shared_view(&scope_rows(&rows)?)?;
+            let rows=records(shared.rows)?;
             let changes=checkpoint::changes(&b,&rows)?;
             if changes.is_empty(){return Ok(None)}
-            let req=json!({"localRevision":local.revision,"rpc":{"p_organization_id":scope.org,"p_operation_id":op,"p_family_id":local.family,"p_base_revision":sync::revision(&snap.revision)?,"p_changes":changes}});
+            let documents=withheld_in(&changes,shared.documents);
+            let req=json!({"localRevision":local.revision,"offlineDocuments":documents,"rpc":{"p_organization_id":scope.org,"p_operation_id":op,"p_family_id":local.family,"p_base_revision":sync::revision(&snap.revision)?,"p_changes":changes}});
             checkpoint::put(db,&scope,op,&req)?;Ok(Some(req))
         })?;
         if request.is_none() {
@@ -313,8 +427,11 @@ fn preview_push(t: &Transport, league: Uuid, op: Uuid) -> Reply {
     if i.stage != "prepared" {
         return Err(CLOSED.into());
     }
-    let result = t.call(Rpc::Preview, i.request["rpc"].clone())?;
+    let mut result = t.call(Rpc::Preview, i.request["rpc"].clone())?;
     valid_review(&result, &i, &scope)?;
+    // The administrator confirms these by name before the upload runs, and a
+    // resumed review shows the same list.
+    result["offlineDocuments"] = i.request["offlineDocuments"].clone();
     t.vault
         .with_league_sync(t.session, Some(league), |db, _, _| {
             checkpoint::advance(
@@ -568,7 +685,13 @@ fn selected_changed_rows(i: &Intent, ids: &BTreeSet<Uuid>) -> Result<Vec<Value>,
     }
     Ok(result)
 }
-fn confirm_push(t: &Transport, league: Uuid, op: Uuid, requested: Vec<Uuid>) -> Reply {
+fn confirm_push(
+    t: &Transport,
+    league: Uuid,
+    op: Uuid,
+    requested: Vec<Uuid>,
+    acknowledged: &[String],
+) -> Reply {
     let s = Scope::new(&t.row, league, &t.profile);
     let mut i = read_intent(t, &s, op)?;
     let overrides: Vec<_> = id_set(&requested)?.into_iter().collect();
@@ -587,11 +710,23 @@ fn confirm_push(t: &Transport, league: Uuid, op: Uuid, requested: Vec<Uuid>) -> 
         if !matches!(i.stage.as_str(), "review" | "confirming") {
             return Err(CLOSED.into());
         }
+        // The upload leaves these earlier documents in this PC's encrypted
+        // league. It runs only once the administrator has confirmed exactly
+        // the documents the review showed.
+        if withheld_digests(&i.request) != acknowledged.iter().cloned().collect() {
+            return Err(DOCUMENTS.into());
+        }
         let files = connected::attachment_references(&selected_changed_rows(&i, &selected)?)?;
         let mut blobs = t
             .vault
             .with_league_sync(t.session, Some(league), |db, profile, _| {
                 let l = connected::local(db, profile, league)?;
+                // An operation prepared before this rule, or one whose permit
+                // changed since, must not send a superseded document's bytes.
+                let attached = connected::attached_digests(&l.records)?;
+                if files.keys().any(|sha| !attached.contains(sha)) {
+                    return Err(SUPERSEDED.into());
+                }
                 if i.stage == "review" {
                     if Some(l.revision) != i.request["localRevision"].as_i64() {
                         return Err(STALE.into());

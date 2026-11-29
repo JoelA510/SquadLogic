@@ -22,6 +22,8 @@ The database records versions for games, scores, practices, dated practice excep
 
 The restore functions compare the selected before or after version of a game placement, score, team rename or roster membership with the current record. Confirming creates a new revision. A change made after preview requires a fresh review. Published or scored games keep their placement, and a saved score of zero remains a score. A reviewed manual move can return to a slot imported with a local kickoff time. The season timezone resolves the kickoff. Another game occupying that slot requires a new selection. A deleted team or player keeps its name in the departing roster entry. Independent administrators can save ordinary changes concurrently. A history event has a stable ID. The count of committed changes in the organization tells a restore whether its preview is still current, even if two events committed in a different order from their IDs. The following milestone adds the history screens and dated practice restoration.
 
+Open **History** on a saved game or practice, or open the team or player record to review roster changes. Select a version to see its editor and the values that changed. For a supported restore, compare the proposed values with the current record and explicitly confirm. A stale review can be refreshed from the same dialog.
+
 ## What an administrator can do
 
 ### Season scheduling in the local workspace

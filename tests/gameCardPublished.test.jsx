@@ -209,9 +209,12 @@ describe('who sees which controls', () => {
     expect(document.getElementById('published-reason')).toHaveTextContent('The reason, said once');
   });
 
-  it('History is offered once a game has been Published, and not before', () => {
-    const { unmount } = renderCard(NOT_PUBLISHED);
-    expect(screen.queryByRole('button', { name: /^History/ })).not.toBeInTheDocument();
+  it('opens record history for both a never-published game and a game released for changes', () => {
+    const { unmount, ctx: draft } = renderCard(NOT_PUBLISHED);
+    fireEvent.click(screen.getByRole('button', { name: /^History/ }));
+    expect(draft.showHistory).toHaveBeenCalledWith(
+      expect.objectContaining({ id: NOT_PUBLISHED.id })
+    );
     unmount();
     const { ctx } = renderCard(CHANGES_ALLOWED);
     fireEvent.click(screen.getByRole('button', { name: 'History: team-1 versus team-2' }));

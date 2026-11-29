@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { createLocalLeagueClient } from '../../lib/localLeagueClient.js';
 import { createLocalFacilityClient } from '../../lib/localFacilityClient.js';
 import { createLocalScheduleClient } from '../../lib/localScheduleClient.js';
+import { createLocalArchiveClient } from '../../lib/localArchiveClient.js';
 import Button from '../ui/Button.jsx';
 import DesktopLeaguePicker from './DesktopLeaguePicker.jsx';
 import DesktopLeagueSeason from './DesktopLeagueSeason.jsx';
@@ -11,6 +12,7 @@ export default function DesktopLocalWorkspace({ profile, session, lock, changeLo
   const client = useMemo(() => createLocalLeagueClient(session), [session]);
   const facilityClient = useMemo(() => createLocalFacilityClient(session), [session]);
   const scheduleClient = useMemo(() => createLocalScheduleClient(session), [session]);
+  const archive = useMemo(() => createLocalArchiveClient(session), [session]);
   const [leagueId, setLeagueId] = useState(null);
   const [settings, setSettings] = useState(false);
   const [notice, setNotice] = useState('');
@@ -54,12 +56,18 @@ export default function DesktopLocalWorkspace({ profile, session, lock, changeLo
           client={client}
           facilityClient={facilityClient}
           scheduleClient={scheduleClient}
+          archive={archive}
           profile={profile}
           leagueId={leagueId}
           onClose={() => setLeagueId(null)}
         />
       ) : (
-        <DesktopLeaguePicker client={client} onOpen={setLeagueId} />
+        <DesktopLeaguePicker
+          client={client}
+          archive={archive}
+          profile={profile}
+          onOpen={setLeagueId}
+        />
       )}
     </>
   );

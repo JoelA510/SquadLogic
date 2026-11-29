@@ -14,6 +14,8 @@ The Windows installer includes the browser runtime and opens a local profile pic
 
 **Fully validated on a private Windows qualification build.** From an empty local profile, import 24 synthetic players, save two teams, exit the process, open the same league and compare both team IDs and every membership. A second empty league stays distinct. The same records survive an in-place upgrade and ordinary reinstallation. Explicit local-data removal returns to an empty profile picker. The workstation check used a separate application identity and local cryptographic build inputs. The shipping installer and independent Windows runner have their own qualification.
 
+**Updating a league from a file.** The import preview lists fixtures removed since an earlier exchange. Removing one requires an explicit choice. A Published or scored game and a locked practice keep their protections. If an administrator deliberately restores an earlier team name, the next exchange shows the name change for review. A league copy retains its roster history and the revision needed for the next local save.
+
 ## Shared fixture and roster history
 
 The database records versions for games, scores, practices, dated practice exceptions, teams and player memberships. Organization administrators can retrieve them by fixture, team or player. Changes recorded after the history migration show the time, actor and the field or team names used at the time. An ordinary schedule save may write a fixture several times in one transaction. Its history records the previous placement and the final placement together.
@@ -79,6 +81,10 @@ Each milestone has a failing control before its implementation. Test names below
 The installed connection tests must cover unexpected network loss before an administrator presses **Work offline**, restart into the last verified copy, and reconnection with pending edits. Test Remember on and off across process exits. Switch between two local users under one Windows account, return to the first, and verify each retains only their own eligible sessions. Exercise Forget, expired or revoked sessions and switching deployments. Run the conflict test through file import into existing local and shared leagues, and through a routine schedule or registration re-import after another administrator's manual change. Confirm that Cancel, deliberate overwrite and restoring that version each produce the expected data and history.
 
 For history, reschedule a game and a practice, move a player between two named teams, then make an unrelated later change. After relaunch, open the game, practice, both rosters and the player's team history. Verify their actor and before/after values, restore one chosen change and confirm the unrelated edit remains in place.
+
+## Portable league files
+
+An administrator can export the open league to an encrypted `.squadlogic` file with a separate passphrase. On another offline profile, use **Open league file as a copy** to preview the selected file's digest, season and contents before importing it. The copy receives independent local IDs and retains the relationships between players, teams, fields and fixtures. **Update from league file** compares a related file with the open league and asks the administrator to review overlapping edits. The app rechecks the destination revision at confirmation. A canceled or unsuccessful preview leaves the open league available.
 
 ## Risks, rollback and decision
 

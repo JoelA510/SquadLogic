@@ -5,11 +5,13 @@ import DesktopRosterEditor from './DesktopRosterEditor.jsx';
 import DesktopFacilities from './DesktopFacilities.jsx';
 import DesktopSeasonSettings from './DesktopSeasonSettings.jsx';
 import DesktopSchedule from './DesktopSchedule.jsx';
+import DesktopLeagueFiles from './DesktopLeagueFiles.jsx';
 
 export default function DesktopLeagueSeason({
   client,
   facilityClient,
   scheduleClient = undefined,
+  archive = undefined,
   leagueId,
   profile,
   onClose,
@@ -88,6 +90,14 @@ export default function DesktopLeagueSeason({
               </Button>
             ))}
           </nav>
+          {archive && (
+            <DesktopLeagueFiles
+              archive={archive}
+              league={snapshot.league}
+              profile={profile}
+              onImported={(_id, note) => reload(note)}
+            />
+          )}
           {page === 'Registration and teams' && (
             <div className="local-grid">
               <DesktopRegistrationImport

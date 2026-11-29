@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, expect } from '@playwright/test';
 import { checkLocalWorkspace } from './installed-local-workspace.mjs';
 
-const [port, version, revision, phase, marker, configuration, localReference] =
+const [port, version, revision, phase, marker, configuration, localReference, appPid] =
   process.argv.slice(2);
 assert.match(port ?? '', /^\d{1,5}$/);
 assert.ok(Number(port) > 0 && Number(port) < 65536);
@@ -79,7 +79,7 @@ try {
   const storage = {};
   if (offline) {
     assert.ok(localReference, 'Missing local workspace reference file.');
-    storage.league = await checkLocalWorkspace(page, phase, marker, localReference);
+    storage.league = await checkLocalWorkspace(page, phase, marker, localReference, appPid);
     assert.equal(new URL(page.url()).origin, webOrigin);
   } else {
     if (configuration === 'hosted') {

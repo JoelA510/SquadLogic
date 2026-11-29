@@ -220,9 +220,10 @@ fn slot(
     start: &str,
     end: &str,
     capacity: u16,
+    restoring: bool,
 ) -> Result<()> {
     let f = scoped_record(db, "local_fields", league, season, field)?;
-    if f["active"] != true {
+    if !restoring && f["active"] != true {
         return Err(invalid(
             "Choose an active field to add or change availability.",
         ));
@@ -242,7 +243,7 @@ fn slot(
         }
     }
     if let Some(u) = unit {
-        if !db.query_row("SELECT EXISTS(SELECT 1 FROM local_field_subunits WHERE id=? AND field_id=? AND active=1)",params![id(u)?,field],|r|r.get::<_,bool>(0))?{return Err(invalid("Choose an active subfield of this field."))}
+        if !db.query_row("SELECT EXISTS(SELECT 1 FROM local_field_subunits WHERE id=? AND field_id=? AND (active=1 OR ?))",params![id(u)?,field,restoring],|r|r.get::<_,bool>(0))?{return Err(invalid("Choose an active subfield of this field."))}
     }
     Ok(())
 }
@@ -269,8 +270,50 @@ pub(super) fn save(
     record: Record,
     revision: i64,
 ) -> Result<(Value, Value)> {
+    persist_record(db, league, season, record, revision, false)
+}
+
+pub(crate) fn validate_portable_facility(value: &Value) -> std::result::Result<(), String> {
+    let record: Record = serde_json::from_value(value.clone())
+        .map_err(|_| "ARCHIVE_INVALID: The facility contains unsupported fields.")?;
+    let (_, key) = table_and_id(&record);
+    id(key.unwrap_or_default()).map_err(|error| error.0)?;
+    if let Record::Blackout {
+        note: Some(note), ..
+    } = record
+    {
+        blackout_note::validate(&note).map_err(|error| error.0)?;
+    }
+    Ok(())
+}
+
+/// The archive receiver has already mapped the row identity to this destination. Exact subunit
+/// rows are restored separately, including inactive historical subunits referenced by old slots.
+pub(crate) fn restore_portable_facility(
+    db: &Connection,
+    league: &str,
+    season: &str,
+    value: Value,
+) -> std::result::Result<(), String> {
+    validate_portable_facility(&value)?;
+    let record: Record =
+        serde_json::from_value(value).map_err(|_| "ARCHIVE_INVALID: The facility is invalid.")?;
+    persist_record(db, league, season, record, 0, true)
+        .map(|_| ())
+        .map_err(|error| error.0)
+}
+
+fn persist_record(
+    db: &Connection,
+    league: &str,
+    season: &str,
+    record: Record,
+    revision: i64,
+    restoring: bool,
+) -> Result<(Value, Value)> {
     let (table, old) = table_and_id(&record);
     let before = old
+        .filter(|_| !restoring)
         .map(|key| scoped_record(db, table, league, season, key))
         .transpose()?;
     let key = old
@@ -332,7 +375,9 @@ pub(super) fn save(
                 return Err(invalid("Field priority must be a positive number."));
             }
             db.execute("INSERT INTO local_fields(id,league_id,location_id,name,data) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET location_id=excluded.location_id,name=excluded.name,data=excluded.data",params![key,league,location_id,data["name"].as_str(),persist(&data)])?;
-            field_units(db, &key, *supports_halves)?;
+            if !restoring {
+                field_units(db, &key, *supports_halves)?;
+            }
         }
         Record::PracticeSlot {
             field_id,
@@ -363,6 +408,7 @@ pub(super) fn save(
                 start_time,
                 end_time,
                 *capacity,
+                restoring,
             )?;
             write_slot(
                 db,
@@ -404,6 +450,7 @@ pub(super) fn save(
                 start_time,
                 end_time,
                 *capacity,
+                restoring,
             )?;
             write_slot(
                 db,

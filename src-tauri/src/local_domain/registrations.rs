@@ -87,6 +87,12 @@ impl Player {
     }
 }
 
+pub(crate) fn validate_portable_player(value: &Value) -> std::result::Result<(), String> {
+    let player: Player = serde_json::from_value(value.clone())
+        .map_err(|_| "ARCHIVE_INVALID: A registration contains unsupported fields.")?;
+    player.validate().map_err(|error| error.0)
+}
+
 pub(super) fn read(db: &Connection, season: &str) -> Result<Vec<Value>> {
     let mut query = db.prepare(
         "SELECT id,division_id,attributes FROM local_players WHERE season_id=? ORDER BY id",

@@ -19,6 +19,7 @@ chrono = { version = "=0.4.45", default-features = false, features = ["std"] }
 chrono-tz = "=0.10.4"
 dirs = "=7.0.0"
 getrandom = "=0.4.3"
+openssl = "=0.10.82"
 regex = "=1.13.1"
 rusqlite = { version = "=0.43.0", features = ["bundled-sqlcipher-vendored-openssl"] }
 serde = { version = "=1.0.229", features = ["derive"] }
@@ -26,5 +27,5 @@ serde_json = "=1.0.151"
 sha2 = "=0.10.9"
 tauri = { version = "=2.12.2", features = [] }
 uuid = { version = "=1.24.0", features = ["v4"] }
-windows-sys = { version = "=0.61.2", features = ["Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_UI_Controls_Dialogs", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 zeroize = "=1.9.2"

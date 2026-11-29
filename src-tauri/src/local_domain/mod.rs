@@ -7,6 +7,14 @@ mod registrations;
 mod roster;
 mod scheduling;
 mod seasons;
+pub(crate) use division_rules::validate_portable_band;
+pub(crate) use division_rules::validate_portable_limits;
+pub(crate) use facilities::{restore_portable_facility, validate_portable_facility};
+pub(crate) use registrations::validate_portable_player;
+pub(crate) use scheduling::{
+    validate_portable_fixture, validate_portable_schedule_review, validate_restored_schedule,
+};
+pub(crate) use seasons::validate_portable_season;
 #[cfg(test)]
 mod tests;
 

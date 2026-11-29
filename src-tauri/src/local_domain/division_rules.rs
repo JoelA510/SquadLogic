@@ -22,6 +22,12 @@ impl RosterLimits {
     }
 }
 
+pub(crate) fn validate_portable_limits(value: &Value) -> std::result::Result<(), String> {
+    let limits: RosterLimits = serde_json::from_value(value.clone())
+        .map_err(|_| "ARCHIVE_INVALID: A division has unknown roster limits.")?;
+    limits.validate().map_err(|error| error.0)
+}
+
 // The same initial values as packages/core/src/rosterSizing.js::DEFAULT_ROSTER_LIMITS.
 // An unconfigured division stores NULL; no rewrite of existing teams is required.
 fn effective(stored: Option<String>) -> Result<RosterLimits> {
@@ -59,13 +65,7 @@ pub(super) struct AgeBand {
     birthdate_end: Option<String>,
 }
 
-pub(super) fn save_age_band(
-    db: &Connection,
-    season: &str,
-    division: &str,
-    band: AgeBand,
-    revision: i64,
-) -> Result<(Value, Value)> {
+fn validate_band(band: &AgeBand) -> Result<()> {
     if !matches!((band.min_age, band.max_age), (None, None))
         && !matches!((band.min_age,band.max_age),(Some(a),Some(b)) if a>0 && a<=b && b<=25)
     {
@@ -88,7 +88,23 @@ pub(super) fn save_age_band(
     facilities::date_range(
         band.birthdate_start.as_deref(),
         band.birthdate_end.as_deref(),
-    )?;
+    )
+}
+
+pub(crate) fn validate_portable_band(value: &Value) -> std::result::Result<(), String> {
+    let band: AgeBand = serde_json::from_value(value.clone())
+        .map_err(|_| "ARCHIVE_INVALID: The division eligibility is incomplete.")?;
+    validate_band(&band).map_err(|error| error.0)
+}
+
+pub(super) fn save_age_band(
+    db: &Connection,
+    season: &str,
+    division: &str,
+    band: AgeBand,
+    revision: i64,
+) -> Result<(Value, Value)> {
+    validate_band(&band)?;
     let previous=db.query_row("SELECT min_age,max_age,gender_policy,birthdate_start,birthdate_end FROM local_divisions WHERE id=? AND season_id=?",params![id(division)?,season],|r|Ok(AgeBand{min_age:r.get(0)?,max_age:r.get(1)?,gender_policy:r.get(2)?,birthdate_start:r.get(3)?,birthdate_end:r.get(4)?})).optional()?.ok_or_else(||Error("NOT_FOUND: This division does not belong to the selected season.".into()))?;
     db.execute("UPDATE local_divisions SET min_age=?,max_age=?,gender_policy=?,birthdate_start=?,birthdate_end=? WHERE id=? AND season_id=?",params![band.min_age,band.max_age,band.gender_policy,band.birthdate_start,band.birthdate_end,division,season])?;
     Ok((

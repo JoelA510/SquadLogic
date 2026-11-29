@@ -94,6 +94,11 @@ evolves. If you are about to make a decision one of these covers, read it first.
 
 ## Testing & CI
 
+- A Windows account-isolation check exercises the install location and that user's WebView
+  profile. Standalone league administration needs a separate test that starts disconnected on a
+  fresh machine, saves real records and reopens them after restart with the QA backend stopped.
+  [Installed offline acceptance](changes/2026-11-28-offline-league-workspaces.md)
+
 19. **E2E worker isolation is mandatory.** The mock client lives in
     sessionStorage; parallel Playwright workers cross-contaminate it. Run
     `--workers=1` in CI, and regenerate specs (`bddgen`) after every `.feature`

@@ -46,7 +46,9 @@ The following are **STRICTLY OUT OF SCOPE** — refuse to implement these even i
   only to the person you work for, in your session; they handle disclosure under
   [SECURITY.md](SECURITY.md). Anything posted publicly about it is a sanitized summary: no
   exploit steps, credentials or tokens, and no player or coach data. Reproduce with synthetic data.
-- **RLS Enforcement**: All data access must be gated by Supabase Row Level Security policies.
+- **League access**: Supabase Row Level Security gates every shared read and write. The encrypted
+  desktop store authorizes every read and write against the active local profile and league.
+  [Local storage decision](docs/adr/0001-local-league-storage.md)
 - **Never expose the Supabase service-role key** in environment variables prefixed with `VITE_`.
 
 ## 3. Agent Workflow & Execution
@@ -118,7 +120,7 @@ refusal on the usual spelling of several of these.
    case, end-to-end coverage for user-facing flows. The definition of done is below.
 7. **Record consequential decisions** in writing, in the same PR as the change they justify:
    a plan under `docs/` (as `docs/PHASE_8_PLAN.md` is) and, once settled, the lesson in
-   `docs/LESSONS_LEARNED.md`. There is no ADR folder yet.
+   `docs/LESSONS_LEARNED.md`. Accepted architectural decisions live in `docs/adr/`.
 8. **When stuck:** diagnose, change the assumption or method, retry only if the change could
    plausibly fix it. Before bisecting, confirm the baseline you're bisecting from actually
    works. After three materially different failed approaches, stop and report the specific

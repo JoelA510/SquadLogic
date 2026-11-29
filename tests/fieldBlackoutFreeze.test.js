@@ -359,6 +359,8 @@ describe('blackout freeze :: who may write each table is a checked list', () => 
       'supabase/migrations/20260906000100_field_blackouts.sql',
       'supabase/migrations/20260910000000_admin_update_field_blackout.sql',
       'supabase/migrations/20261205150000_desktop_availability_transfer.sql',
+      // Attach the reviewed sharing rules to a newly created desktop closure.
+      'supabase/migrations/20261207090000_sync_closure_edits.sql',
       'supabase/tests/admin_update_field_blackout.sql',
       'supabase/tests/desktop_snapshots.sql',
       'supabase/tests/enact_blackout.sql',

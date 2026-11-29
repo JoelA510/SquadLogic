@@ -93,6 +93,9 @@ jobs:
             prove --exec cat "$RUNNER_TEMP/$suite.tap"
           done
 
+      - name: Verify concurrent roster and history writes
+        run: python3 scripts/dbharness/league_history_concurrency.py
+
       - name: Stop local Supabase
         if: always()
         run: supabase stop

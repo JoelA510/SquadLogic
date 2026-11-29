@@ -645,7 +645,11 @@ SELECT is(
         'apply_practice_import_job', 'map_practice_import_job', 'rollback_practice_import_job',
         -- 20261124010000: the settings cascade's two setters, admin RPCs gated by is_org_admin, so allowed; the resolver
         -- (scoped_setting_value) is internal (no client role may execute it) and is not on this list.
-        'admin_set_division_practice_settings', 'admin_set_scoped_setting'
+        'admin_set_division_practice_settings', 'admin_set_scoped_setting',
+        -- League history and restore check the current organization administrator.
+        -- Labels use the caller's table policies; the wall-clock helper only converts a time.
+        'list_league_record_versions', 'preview_league_record_restore', 'apply_league_record_restore',
+        'league_version_labels', 'league_slot_wall_instant'
       ])),
     NULL,
     'every function a signed-in caller may execute is on the anonymous list: refused, required, or allowed'

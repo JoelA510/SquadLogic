@@ -1362,6 +1362,7 @@ REVERT_CHECKS+=(20261129010000)
 REVERT_CHECKS+=(20261130010000)
 REVERT_CHECKS+=(20261201010000)
 REVERT_CHECKS+=(20261202010000)
+REVERT_CHECKS+=(20261203010000 20261204010000)
 
 # Every migration that must carry a smoke must carry a revert too, and the
 # reverts named for execution must exist. The first is the coverage the old
@@ -1443,6 +1444,31 @@ fi
 for id in "${REVERT_CHECKS[@]}"; do
   if ! fresh_db; then echo "FAIL building a fresh database for ${id}"; STATUS=1; continue; fi
   if ! apply_all "$id"; then echo "FAIL building up to ${id}"; STATUS=1; continue; fi
+
+  if [[ "$id" = 20261203010000 || "$id" = 20261204010000 ]]; then
+    # An ordinary successful reversal would prove nothing about the promise to
+    # preserve a league's history. Seed the protected row in the same transaction
+    # as the exact revert. A refusal rolls the seed back when the session exits.
+    org='83000000-0000-4000-8000-000000000001'
+    if [ "$id" = 20261203010000 ]; then
+      seed="INSERT INTO public.league_record_versions(organization_id,transaction_id,kind,record_id,current_value) VALUES('$org',pg_current_xact_id(),'team',gen_random_uuid(),'{}');"
+      expected='Preserve the recorded league versions'
+    else
+      seed="INSERT INTO public.league_restore_receipts VALUES('$org',gen_random_uuid(),gen_random_uuid(),1,'before',1,'{}');"
+      expected='Preserve the confirmed restore receipts'
+    fi
+    {
+      echo "BEGIN; INSERT INTO public.organizations(id,name,slug) VALUES('$org','History check','history-check');"
+      echo "$seed"
+      cat "$REPO/docs/sql/${id}_revert.sql"
+    } >"$SCRATCH/history_guard.sql"
+    if psql_file "$SCRATCH/history_guard.sql" >"$SCRATCH/history_guard.log" 2>&1 ||
+       ! grep -Fq "ERROR:  $expected" "$SCRATCH/history_guard.log"; then
+      echo "FAIL revert ${id}: did not preserve the recorded history with its documented refusal"
+      dump 5 "$SCRATCH/history_guard.log"; STATUS=1; continue
+    fi
+    echo "  revert ${id}: refused the protected row; checking the empty reversal below"
+  fi
 
   # **Give the revert something to lose.** 20260906000000's revert now names
   # every future-dated retirement before it drops the column that records them,

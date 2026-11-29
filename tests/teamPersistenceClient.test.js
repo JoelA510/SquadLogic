@@ -11,6 +11,43 @@ const TEAM_PAYLOAD = {
   teamPlayerRows: [{ team_id: 'team-1', player_id: 'player-1' }],
 };
 
+test.each([
+  ['generator map', new Map([['generated-b', 'saved-b']])],
+  ['serialized mapping', { 'generated-b': 'saved-b' }],
+])(
+  'ordinary roster rows preserve names and an explicit rename targets the mapped UUID on the wire (%s)',
+  async (_label, teamIdMap) => {
+    let sent;
+    const rows = [
+      { id: 'saved-a', name: 'Generated A' },
+      { id: 'saved-b', name: 'Generated B' },
+    ];
+    const snapshot = {
+      payload: {
+        teamRows: rows,
+        teamPlayerRows: [],
+        teamIdMap,
+      },
+    };
+    const result = await triggerTeamPersistence({
+      snapshot,
+      overrides: [{ teamId: 'generated-b', field: 'name', status: 'applied', value: 'Named B' }],
+      endpoint: 'https://example.invalid/functions/v1',
+      fetchImpl: async (_url, options) => {
+        sent = JSON.parse(options.body).snapshot.payload.teamRows;
+        return { ok: true, json: async () => ({ status: 'success' }) };
+      },
+      accessToken: 'test-token',
+    });
+    assert.equal(result.status, 'success');
+    assert.deepEqual(sent, [
+      { id: 'saved-a', name: 'Generated A', preserve_existing_name: true },
+      { id: 'saved-b', name: 'Named B', preserve_existing_name: false },
+    ]);
+    assert.equal(rows[1].name, 'Generated B');
+  }
+);
+
 afterEach(() => {
   delete process.env.VITE_SUPABASE_PERSISTENCE_URL;
   delete process.env.VITE_SUPABASE_URL;
@@ -152,7 +189,10 @@ test('posts to a configured endpoint and returns payload data', async () => {
 
   assert.equal(capturedUrl, 'https://api.example.com/team-persistence');
   assert.deepEqual(/** @type {any} */ (capturedBody).snapshot, {
-    payload: TEAM_PAYLOAD,
+    payload: {
+      ...TEAM_PAYLOAD,
+      teamRows: [{ id: 'team-1', preserve_existing_name: true }],
+    },
     preparedTeamRows: 4,
     preparedPlayerRows: 50,
     lastRunId: 'run-live-1',
@@ -306,7 +346,7 @@ test('refuses a malformed payload client-side, before any request, naming each i
       payload: {
         // A numeric team id and a player row with no player: both are what
         // the Edge's `PersistencePayloadSchema` answers with a 400.
-        teamRows: [{ id: 7 }],
+        teamRows: [{ id: 7, preserve_existing_name: 'true' }],
         teamPlayerRows: [{ team_id: 'team-1' }],
       },
     },
@@ -321,7 +361,11 @@ test('refuses a malformed payload client-side, before any request, naming each i
   assert.equal(/** @type {any} */ (result).code, PERSISTENCE_INVALID_PAYLOAD);
   assert.deepEqual(
     /** @type {any} */ (result).issues.map((issue) => issue.path.join('.')),
-    ['snapshot.payload.teamRows.0.id', 'snapshot.payload.teamPlayerRows.0.player_id']
+    [
+      'snapshot.payload.teamRows.0.id',
+      'snapshot.payload.teamRows.0.preserve_existing_name',
+      'snapshot.payload.teamPlayerRows.0.player_id',
+    ]
   );
   assert.match(result.message, /^The team roster save was not sent: its data is malformed/);
   assert.match(result.message, /snapshot\.payload\.teamRows\.0\.id: [^;]*expected string/);

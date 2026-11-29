@@ -19,6 +19,8 @@ import { DEFAULT_ALLOWED_ROLES, PERSISTENCE_STATUS } from './constants.js';
  * @property {Array<Object>} [payload.gameRows]
  * @property {Array<Object>} [payload.teamRows]
  * @property {Array<Object>} [payload.teamPlayerRows]
+ * @property {Map<string, string> | Record<string, string>} [payload.teamIdMap]
+ * @property {Array<any>} [manualOverrides]
  * @property {string | null} [lastRunId]
  * @property {string | null} [runId]
  * @property {Object} [runMetadata]

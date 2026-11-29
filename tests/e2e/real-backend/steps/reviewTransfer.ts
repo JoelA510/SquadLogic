@@ -83,7 +83,7 @@ export async function verifyReviewTransfer(
     expect(sourceRuns.some((run) => run.parameters.source === 'manual_roster_review')).toBe(true);
   }
   const original = await snapshot(source, organization);
-  const password = `Aa1-${randomUUID()}`;
+  const password = randomUUID();
   const signup = await fetch(`${url}/auth/v1/signup`, {
     method: 'POST',
     headers: { apikey: source.anonKey, 'Content-Type': 'application/json' },

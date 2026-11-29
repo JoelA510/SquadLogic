@@ -14,6 +14,12 @@ The Windows installer includes the browser runtime and opens a local profile pic
 
 **Fully validated on a private Windows qualification build.** From an empty local profile, import 24 synthetic players, save two teams, exit the process, open the same league and compare both team IDs and every membership. A second empty league stays distinct. The same records survive an in-place upgrade and ordinary reinstallation. Explicit local-data removal returns to an empty profile picker. The workstation check used a separate application identity and local cryptographic build inputs. The shipping installer and independent Windows runner have their own qualification.
 
+## Shared fixture and roster history
+
+The database records versions for games, scores, practices, dated practice exceptions, teams and player memberships. Organization administrators can retrieve them by fixture, team or player. Changes recorded after the history migration show the time, actor and the field or team names used at the time. An ordinary schedule save may write a fixture several times in one transaction. Its history records the previous placement and the final placement together.
+
+The restore functions compare the selected before or after version of a game placement, score, team rename or roster membership with the current record. Confirming creates a new revision. A change made after preview requires a fresh review. Published or scored games keep their placement, and a saved score of zero remains a score. The following milestone adds the history screens and dated practice restoration.
+
 ## What an administrator can do
 
 - On a new, disconnected PC, install from the supplied files, create or select a local profile, create a league or open a league file, and begin the season. The default requires no PIN, password, email address, cloud account or infrastructure setup. Each profile can enable a password or convenience PIN and lock on switch.

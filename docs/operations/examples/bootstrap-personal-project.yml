@@ -1,0 +1,60 @@
+# Copy into .github/workflows/ in the owner's fork for initial provisioning.
+name: Bootstrap an empty personal SquadLogic project
+on:
+  workflow_dispatch:
+    inputs:
+      project_ref:
+        description: Exact reference of the new empty Supabase project
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: deploy-migrations-production
+  cancel-in-progress: false
+jobs:
+  bootstrap:
+    if: github.event.repository.fork && github.repository != 'JoelA510/SquadLogic' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      SUPABASE_PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
+      REQUESTED_PROJECT: ${{ inputs.project_ref }}
+    steps:
+      - name: Confirm the destination
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$REQUESTED_PROJECT" =~ ^[a-z0-9]{20}$ && "$REQUESTED_PROJECT" == "$SUPABASE_PROJECT_ID" ]]
+          [[ "$REQUESTED_PROJECT" != "mmwupqsjkikqzvmdvuzm" ]]
+          test -n "$SUPABASE_ACCESS_TOKEN" && test -n "$SUPABASE_DB_PASSWORD"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: 2.118.0 # Match the release's .github/workflows/ci.yml.
+      - name: Check the empty catalog and every pending release migration
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase link --project-ref "$SUPABASE_PROJECT_ID"
+          supabase db query --linked --file scripts/desktop/personal-project-inventory.sql --output-format json > inventory.json
+          supabase migration list --linked --output-format json > before.json
+          supabase db push --linked --dry-run --output-format json > planned.json
+          node scripts/desktop/bootstrap-personal-project.mjs inventory.json before.json planned.json
+      - name: Apply and verify the release, then deploy Edge Functions
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase db push --linked --yes
+          supabase migration list --linked --output-format json > after.json
+          node scripts/ci/migrationGuard.mjs --verify --list after.json
+          supabase functions deploy --project-ref "$SUPABASE_PROJECT_ID"

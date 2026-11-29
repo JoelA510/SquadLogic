@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { appendFile, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect } from '@playwright/test';
 import Papa from 'papaparse';
@@ -29,7 +29,8 @@ export async function checkRosterExport(page, appPid, directory, leagueName, tea
   const notice = page.getByRole('status').filter({ hasText: 'Saved ' + filename });
   await expect(notice).toBeVisible();
   const bytes = await readFile(file);
-  await expect(notice).toContainText(createHash('sha256').update(bytes).digest('hex'));
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  await expect(notice).toContainText(digest);
   const report = Papa.parse(bytes.toString('utf8'), { header: true, skipEmptyLines: true });
   assert.deepEqual(report.errors, []);
   assert.deepEqual(report.meta.fields, [
@@ -49,4 +50,5 @@ export async function checkRosterExport(page, appPid, directory, leagueName, tea
   const actual = report.data.map((row) => report.meta.fields.map((field) => row[field]));
   // Check membership and lock state against the registrations and the two saved teams.
   assert.deepEqual(actual.sort(), expected.sort());
+  await appendFile(path.join(directory, 'roster-exports.txt'), `${digest}\t${filename}\n`, 'utf8');
 }

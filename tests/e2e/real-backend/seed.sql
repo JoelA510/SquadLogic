@@ -273,6 +273,12 @@ VALUES
      'e2e0e000-0000-4000-8000-000000000002', 'Unused Pitch', 'grass', 'small')
 ON CONFLICT (id) DO NOTHING;
 
+-- A separate authenticated Edge integration saves a practice in the seeded permit league.
+INSERT INTO public.practice_slots (id, organization_id, field_id, day_of_week, start_time, end_time, capacity, valid_from, valid_until)
+VALUES ('e2e0d300-0000-4000-8000-000000000002','e2e0b000-0000-4000-8000-000000000002',
+        'e2e0f000-0000-4000-8000-000000000004','wed','17:00','18:00',1,current_date - 14,current_date + 84)
+ON CONFLICT (id) DO NOTHING;
+
 INSERT INTO public.game_slots (id, organization_id, field_id, slot_date, week_index)
 VALUES (
     'e2e0d300-0000-4000-8000-000000000001', 'e2e0b000-0000-4000-8000-000000000002',

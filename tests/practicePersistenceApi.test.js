@@ -69,6 +69,7 @@ test('processPracticePersistenceRequest persists snapshot after validation and a
       overrides: [],
       runMetadata: {
         seasonSettingsId: 55,
+        completedAt: '2024-08-10T10:29:00.000Z',
         createdBy: 'user-99',
       },
     },
@@ -84,6 +85,8 @@ test('processPracticePersistenceRequest persists snapshot after validation and a
   assert.ok(rpcCall, 'persist_practice_schedule RPC should be invoked');
   assert.strictEqual(rpcCall.args.run_data.season_settings_id, 55);
   assert.strictEqual(rpcCall.args.run_data.created_by, 'user-99');
+  assert.strictEqual(rpcCall.args.run_data.started_at, '2024-08-10T10:29:00.000Z');
+  assert.strictEqual(rpcCall.args.run_data.completed_at, rpcCall.args.run_data.started_at);
   assert.deepStrictEqual(rpcCall.args.assignments, SAMPLE_SNAPSHOT.payload.assignmentRows);
 });
 

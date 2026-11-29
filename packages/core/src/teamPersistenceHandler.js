@@ -136,7 +136,7 @@ function buildSchedulerRunRow({
     parameters: parameters ?? {},
     metrics: metrics ?? {},
     results: results ?? {},
-    started_at: startedAt ?? nowIso,
+    started_at: startedAt ?? completedAt ?? nowIso,
     completed_at: completedAt ?? nowIso,
     created_by: createdBy,
   };

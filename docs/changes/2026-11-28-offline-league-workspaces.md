@@ -1,6 +1,6 @@
 # Run a league offline and connect it when the administrator chooses
 
-Approved November 28, 2026. The owner approved phased implementation and the local persistence and authorization boundary. Milestone 1 is in progress. The earlier private Windows pilot qualifies the installer and the hosted workspace. [Prior desktop scope](2026-11-28-windows-desktop.md) · [Local storage decision](../adr/0001-local-league-storage.md)
+Approved November 28, 2026. The owner approved phased implementation and the local persistence and authorization boundary. Disconnected registration and teaming passed the Windows installer lifecycle in milestone 1. Milestone 2 adds local season administration. [Milestone 1 qualification](https://github.com/JoelA510/SquadLogic/actions/runs/46226024455) · [Prior desktop scope](2026-11-28-windows-desktop.md) · [Local storage decision](../adr/0001-local-league-storage.md)
 
 ## What works today
 
@@ -15,6 +15,21 @@ The Windows installer includes the browser runtime and opens a local profile pic
 **Fully validated on a private Windows qualification build.** From an empty local profile, import 24 synthetic players, save two teams, exit the process, open the same league and compare both team IDs and every membership. A second empty league stays distinct. The same records survive an in-place upgrade and ordinary reinstallation. Explicit local-data removal returns to an empty profile picker. The workstation check used a separate application identity and local cryptographic build inputs. The shipping installer and independent Windows runner have their own qualification.
 
 ## What an administrator can do
+
+### Season scheduling in the local workspace
+
+Open **Season settings** to choose the time zone and dates and set each division's
+practice targets. In **Fields and availability**, enter venues, fields, weekly practice
+slots, dated game slots and closures. A saved roster supplies the teams for **Practices**
+and **Games**. Generate a preview, review placements and Time TBD reasons, save the
+preview and confirm it against the same league revision. Open a fixture to record a
+score, move an eligible game to another slot or change the slot and dates of an unlocked
+practice. Whole-field and half-field game slots share the corresponding ground. A team can
+play once per round. Retiring a field preserves its saved practices and removes it from
+consideration for new placements. Published games and fixed practices keep their placements
+through regeneration.
+
+**Fully validated on a private Windows executable with an isolated application identity.** An administrator imported 24 synthetic registrations, saved two teams, set the season dates and time zone, and created a venue, field and dated game slot. They generated and confirmed the game, entered a 0–2 score, closed the league, exited the process and verified the same roster, field, kickoff and score after reopening the selected league. The Windows installer job exercises these steps across an upgrade as well.
 
 - On a new, disconnected PC, install from the supplied files, create or select a local profile, create a league or open a league file, and begin the season. The default requires no PIN, password, email address, cloud account or infrastructure setup. Each profile can enable a password or convenience PIN and lock on switch.
 - Import players, coaches and evaluations, generate and amend rosters, manage fields, permits and availability, schedule and revise practices and games, record scores, publish locally, produce reports and export schedules through season rollover. All core operations work through a full process exit, machine restart and extended disconnection. Local publishing marks the approved schedule. A live subscription, fresh forecast, email delivery or sharing with a remote organization requires connectivity. Show the last fetch and validity if an external result is cached. Locally calculated daylight and saved schedules remain available.

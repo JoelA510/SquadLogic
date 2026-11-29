@@ -349,15 +349,7 @@ impl LocalVault {
             unavailable: false,
         };
         let destination = root.join(&id);
-        let recover = || {
-            let envelope = get_envelope(root, &id)?;
-            if envelope.profile.name != profile.name
-                || envelope.profile.protected != profile.protected
-            {
-                return Err("LOCAL_CONFLICT: This request already created a profile with different details.".into());
-            }
-            self.open_envelope(envelope, credential)
-        };
+        let recover = || self.activate(&id, credential, Some(&profile));
         if entry_exists(&destination)? {
             return recover();
         }
@@ -391,33 +383,43 @@ impl LocalVault {
             }
             return Err(error);
         }
-        self.activate(profile, &key[..])
+        recover()
     }
 
     pub(crate) fn unlock(&self, id: String, secret: Option<String>) -> Result<Unlocked, String> {
         let secret = secret.map(Zeroizing::new);
-        let envelope = get_envelope(self.directory()?, &id)?;
         let credential = secret.as_ref().map(|s| s.as_str());
-        self.open_envelope(envelope, credential)
+        self.activate(&id, credential, None)
     }
 
-    fn open_envelope(
+    fn activate(
         &self,
-        envelope: Envelope,
+        id: &str,
         credential: Option<&str>,
+        expected: Option<&Profile>,
     ) -> Result<Unlocked, String> {
-        let key = envelope.key(credential)?;
-        self.activate(envelope.profile, &key)
-    }
-
-    fn activate(&self, profile: Profile, key: &[u8]) -> Result<Unlocked, String> {
+        profile_id(id)?;
+        let root = self.directory()?;
+        let directory = root.join(id);
+        safe_entry(&directory, true)?;
         let mut active = self.guard()?;
+        let authenticate = || {
+            let envelope = get_envelope(root, id)?;
+            if expected.is_some_and(|original| {
+                original.name != envelope.profile.name
+                    || original.protected != envelope.profile.protected
+            }) {
+                return Err("LOCAL_CONFLICT: This request already created a profile with different details.".into());
+            }
+            let key = envelope.key(credential)?;
+            Ok::<_, String>((envelope.profile, key))
+        };
         let session = Uuid::new_v4().to_string();
-        if let Some(current) = active.as_mut().filter(|item| item.profile_id == profile.id) {
+        if let Some(current) = active.as_mut().filter(|item| item.profile_id == id) {
+            let (profile, _key) = authenticate()?;
             current.session = Zeroizing::new(session.clone());
             return Ok(Unlocked { profile, session });
         }
-        let directory = self.root.join(&profile.id);
         let lock_path = directory.join("open.lock");
         if lock_path.exists() {
             safe_entry(&lock_path, false)?;
@@ -437,7 +439,8 @@ impl LocalVault {
                     UNAVAILABLE
                 }
             })?;
-        let db = open_database(&directory.join(DATABASE), key, &profile.id, false)?;
+        let (profile, key) = authenticate()?;
+        let db = open_database(&directory.join(DATABASE), &key, &profile.id, false)?;
         *active = Some(Active {
             profile_id: profile.id.clone(),
             session: Zeroizing::new(session.clone()),
@@ -879,6 +882,39 @@ mod tests {
             .any(|p| p.id == second.profile.id && !p.unavailable));
         assert!(vault.unlock(first.profile.id, None).is_err());
         assert!(vault.unlock(second.profile.id, None).is_ok());
+    }
+
+    #[test]
+    fn profile_ownership_precedes_unlock_and_failed_reauthentication_preserves_the_session() {
+        let fixture = Fixture::new();
+        let first = fixture.vault();
+        let second = fixture.vault();
+        let opened = first
+            .create("Practice".into(), Some("synthetic original".into()), None)
+            .unwrap();
+        let id = opened.profile.id.clone();
+        set_marker(&first, &opened.session, "Unchanged");
+        assert!(
+            matches!(second.unlock(id.clone(),None),Err(reason) if reason.starts_with("LOCAL_BUSY"))
+        );
+        first
+            .change_lock(
+                &opened.session,
+                Some("synthetic original".into()),
+                Some("synthetic current".into()),
+                None,
+            )
+            .unwrap();
+        assert!(first
+            .unlock(id.clone(), Some("synthetic original".into()))
+            .is_err());
+        assert_eq!(marker(&first, &opened.session).unwrap(), "Unchanged");
+        first.lock(&opened.session).unwrap();
+        assert!(second
+            .unlock(id.clone(), Some("synthetic original".into()))
+            .is_err());
+        let reopened = second.unlock(id, Some("synthetic current".into())).unwrap();
+        assert_eq!(marker(&second, &reopened.session).unwrap(), "Unchanged");
     }
 
     #[test]

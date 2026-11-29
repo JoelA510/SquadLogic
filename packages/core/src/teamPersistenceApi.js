@@ -41,10 +41,18 @@ export async function processTeamPersistenceRequest({
     return authResult;
   }
 
-  const { snapshot, overrides = [], runMetadata = {} } = requestBody || {};
+  const {
+    snapshot,
+    overrides = snapshot?.manualOverrides ?? [],
+    runMetadata = {},
+  } = requestBody || {};
 
   try {
-    const validationResult = handleTeamPersistence({ snapshot, overrides, now });
+    const validationResult = handleTeamPersistence({
+      snapshot,
+      overrides,
+      now,
+    });
     if (validationResult.status !== 'success') {
       return validationResult;
     }
@@ -57,6 +65,7 @@ export async function processTeamPersistenceRequest({
     const result = await persistTeamSnapshotTransactional({
       supabaseClient,
       snapshot,
+      overrides,
       runMetadata,
       now,
     });

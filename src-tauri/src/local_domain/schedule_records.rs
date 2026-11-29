@@ -212,7 +212,8 @@ pub(super) fn move_game(
     }
     matches.retain(|g| g.id != key);
     matches.push(edited.clone());
-    validation::game_placements(&current, &matches)?;
+    validation::game_people(db, season, &matches, &HashSet::from([key]))?;
+    validation::game_placements(&current, &matches, &HashSet::from([key]))?;
     let affected = db.execute("INSERT INTO local_games(id,season_id,division_id,home_team_id,away_team_id,slot_id,week,kickoff,end_time,published) VALUES(?,?,?,?,?,?,?,?,?,0) ON CONFLICT(id) DO UPDATE SET slot_id=excluded.slot_id,week=excluded.week,kickoff=excluded.kickoff,end_time=excluded.end_time WHERE local_games.season_id=excluded.season_id",
     params![key,season,edited.division_id,edited.home_team_id,edited.away_team_id,edited.slot_id,edited.week_index,edited.start,edited.end])?;
     if affected != 1 {
@@ -297,7 +298,26 @@ pub(super) fn move_practice(
         validation::require_active_practice_field(&facility, slot_id)?;
     }
     matches.push(edited.clone());
-    validation::practice_placements(&facility, &matches)?;
+    let booked = booked_practices(db, season, &facility, &matches)?;
+    validation::practice_people(db, season, &facility, &booked, &HashSet::from([key]))?;
+    if before["slotId"] != edited.slot_id
+        || before["firstDate"] != edited.first_date
+        || before["lastDate"] != edited.last_date
+    {
+        if db.query_row("SELECT EXISTS(SELECT 1 FROM local_practice_exceptions WHERE practice_id=? AND withdrawn_at IS NULL)",[key],|r|r.get::<_,bool>(0))? {
+            return Err(Error("CONFLICT: This practice has dated changes. Review and withdraw them before moving the series.".into()));
+        }
+        preference_checks::check(
+            db,
+            season,
+            &facility,
+            &saved_practices(db, season)?,
+            &matches,
+            &HashSet::from([key]),
+            Some(&edited.first_date),
+        )?;
+    }
+    validation::practice_placements(&facility, &booked, &HashSet::from([key]))?;
     let affected = db.execute("INSERT INTO local_practices(id,season_id,division_id,team_id,slot_id,first_date,last_date,locked) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET slot_id=excluded.slot_id,locked=excluded.locked,first_date=excluded.first_date,last_date=excluded.last_date WHERE local_practices.season_id=excluded.season_id",
     params![key,season,edited.division_id,edited.team_id,slot_id,edited.first_date,edited.last_date,locked])?;
     if affected != 1 {

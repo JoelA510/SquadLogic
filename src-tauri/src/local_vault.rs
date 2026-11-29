@@ -1,7 +1,9 @@
 //! The bundled workspace holds an opaque session. Keys and connections stay in this process.
+mod sharing;
 use argon2::{Algorithm, Argon2, Params, Version};
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
+pub(crate) use sharing::Destination;
 use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
@@ -91,6 +93,8 @@ struct Active {
     db: Connection,
     _lease: File,
     preview: Option<crate::local_archives::Staged>,
+    permit: Option<crate::local_permits::Staged>,
+    activity: Option<crate::local_archives::activity::Staged>,
 }
 
 pub(crate) struct LocalVault {
@@ -270,6 +274,7 @@ fn open_database(path: &Path, key: &[u8], id: &str, create: bool) -> Result<Conn
     }
     crate::local_domain::migrate(&mut db)?;
     crate::local_archives::migrate(&mut db)?;
+    crate::local_permits::migrate(&mut db)?;
     Ok(db)
 }
 
@@ -455,12 +460,15 @@ impl LocalVault {
             })?;
         let (profile, key) = authenticate()?;
         let db = open_database(&directory.join(DATABASE), &key, &profile.id, false)?;
+        sharing::enroll(root, &db, &profile.id)?;
         *active = Some(Active {
             profile_id: profile.id.clone(),
             session: Zeroizing::new(session.clone()),
             db,
             _lease: lease,
             preview: None,
+            permit: None,
+            activity: None,
         });
         Ok(Unlocked { profile, session })
     }
@@ -560,9 +568,82 @@ impl LocalVault {
         operation(&mut current.db, &current.profile_id)
     }
 
+    pub(crate) fn with_export_location<T>(
+        &self,
+        session: &str,
+        operation: impl FnOnce(&Path) -> Result<T, String>,
+    ) -> Result<T, String> {
+        self.with_connection(session, |_, _| {
+            operation(self.root.parent().ok_or(UNAVAILABLE)?)
+        })
+    }
+
+    pub(crate) fn with_activity<T>(
+        &self,
+        session: &str,
+        destination: Destination<'_>,
+        operation: impl FnOnce(
+            &mut Connection,
+            &Profile,
+            &mut Option<crate::local_archives::activity::Staged>,
+        ) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut active = self.guard()?;
+        let current = active
+            .as_mut()
+            .filter(|item| item.session.as_str() == session)
+            .ok_or(LOCKED)?;
+        let profile = get_envelope(&self.root, &current.profile_id)?.profile;
+        let league = destination.resolve(&current.db)?;
+        let out = sharing::scoped(
+            &self.root,
+            &mut current.db,
+            &profile.id,
+            league.as_deref(),
+            |db| operation(db, &profile, &mut current.activity),
+        )?;
+        if let Some(stage) = current.activity.as_ref() {
+            let (id, league) = stage.destination();
+            sharing::remember_preview(&current.db, id, league)?;
+        }
+        Ok(out)
+    }
+    pub(crate) fn with_permit<T>(
+        &self,
+        session: &str,
+        league: Option<&str>,
+        operation: impl FnOnce(
+            &mut Connection,
+            &str,
+            &Path,
+            &mut Option<crate::local_permits::Staged>,
+        ) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut active = self.guard()?;
+        let current = active
+            .as_mut()
+            .filter(|item| item.session.as_str() == session)
+            .ok_or(LOCKED)?;
+        sharing::scoped(
+            &self.root,
+            &mut current.db,
+            &current.profile_id,
+            league,
+            |db| {
+                operation(
+                    db,
+                    &current.profile_id,
+                    self.root.parent().ok_or(UNAVAILABLE)?,
+                    &mut current.permit,
+                )
+            },
+        )
+    }
+
     pub(crate) fn with_archive<T>(
         &self,
         session: &str,
+        destination: Destination<'_>,
         operation: impl FnOnce(
             &mut Connection,
             &Profile,
@@ -576,12 +657,25 @@ impl LocalVault {
             .filter(|item| item.session.as_str() == session)
             .ok_or(LOCKED)?;
         let profile = get_envelope(&self.root, &current.profile_id)?.profile;
-        operation(
+        let league = destination.resolve(&current.db)?;
+        let out = sharing::scoped(
+            &self.root,
             &mut current.db,
-            &profile,
-            self.root.parent().ok_or(UNAVAILABLE)?,
-            &mut current.preview,
-        )
+            &profile.id,
+            league.as_deref(),
+            |db| {
+                operation(
+                    db,
+                    &profile,
+                    self.root.parent().ok_or(UNAVAILABLE)?,
+                    &mut current.preview,
+                )
+            },
+        )?;
+        if let Some((id, league)) = current.preview.as_ref().and_then(|s| s.destination()) {
+            sharing::remember_preview(&current.db, id, league)?;
+        }
+        Ok(out)
     }
 }
 
@@ -622,6 +716,272 @@ mod tests {
             db.query_row("SELECT label FROM marker", [], |row| row.get(0))
                 .map_err(|_| UNAVAILABLE.into())
         })
+    }
+
+    #[test]
+    fn named_two_profile_workspaces_share_only_the_selected_league_and_revoke_on_relaunch() {
+        use serde_json::json;
+        let fixture = Fixture::new();
+        let owner_vault = fixture.vault();
+        let member_vault = fixture.vault();
+        let owner = owner_vault
+            .create("League owner".into(), Some("One-47-day".into()), None)
+            .unwrap();
+        let member = member_vault
+            .create("League deputy".into(), Some("Two-74-dog".into()), None)
+            .unwrap();
+        let fresh = |name: &str| json!({"type":"createLeague","operationId":Uuid::new_v4().to_string(),"name":name,"seasonName":"Autumn","seasonYear":2026});
+        let l = owner_vault
+            .league_action(&owner.session, fresh("Shared Park"))
+            .unwrap();
+        let other = owner_vault
+            .league_action(&owner.session, fresh("Separate Park"))
+            .unwrap();
+        let own = member_vault
+            .league_action(&member.session, fresh("Deputy private"))
+            .unwrap();
+        let read = |id: &serde_json::Value| json!({"type":"readLeague","leagueId":id});
+        assert!(member_vault
+            .league_action(&member.session, read(&l["id"]))
+            .is_err());
+        let preview = |change: &str, rev: i32| json!({"type":"previewLocalAccess","leagueId":l["id"],"expectedRevision":rev,"profileId":member.profile.id,"change":change});
+        let apply = |change: &str, rev: i32, token: &serde_json::Value| json!({"type":"applyLocalAccess","leagueId":l["id"],"expectedRevision":rev,"profileId":member.profile.id,"change":change,"previewToken":token,"operationId":Uuid::new_v4().to_string()});
+        let p = owner_vault
+            .league_action(&owner.session, preview("grant", 0))
+            .unwrap();
+        let a = apply("grant", 0, &p["previewToken"]);
+        // A future storage type must stop the initial transfer before an authorized file is published.
+        owner_vault
+            .with_connection(&owner.session, |db, _| {
+                db.execute_batch("CREATE TABLE synthetic_future_type(id TEXT);")
+                    .map_err(|e| e.to_string())
+            })
+            .unwrap();
+        assert!(owner_vault
+            .league_action(&owner.session, a.clone())
+            .unwrap_err()
+            .starts_with("SHARING_VERSION"));
+        assert!(member_vault
+            .league_action(&member.session, read(&l["id"]))
+            .is_err());
+        assert_eq!(
+            owner_vault
+                .league_action(&owner.session, read(&l["id"]))
+                .unwrap()["league"]["revision"],
+            0
+        );
+        owner_vault
+            .with_connection(&owner.session, |db, _| {
+                db.execute_batch("DROP TABLE synthetic_future_type;")
+                    .map_err(|e| e.to_string())
+            })
+            .unwrap();
+        let done = owner_vault
+            .league_action(&owner.session, a.clone())
+            .unwrap();
+        assert_eq!(owner_vault.league_action(&owner.session, a).unwrap(), done);
+        assert_eq!(
+            member_vault
+                .league_action(&member.session, read(&l["id"]))
+                .unwrap()["league"]["revision"],
+            1
+        );
+        let list = member_vault
+            .league_action(&member.session, json!({"type":"listLeagues"}))
+            .unwrap();
+        assert_eq!(list.as_array().unwrap().len(), 2);
+        assert!(list
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == own["id"]));
+        assert!(member_vault
+            .league_action(&member.session, read(&other["id"]))
+            .is_err());
+        let write = json!({"type":"createDivision","leagueId":l["id"],"seasonId":l["seasonId"],"name":"U8","expectedRevision":1,"operationId":Uuid::new_v4().to_string()});
+        member_vault.league_action(&member.session, write).unwrap();
+        assert_eq!(
+            owner_vault
+                .league_action(&owner.session, read(&l["id"]))
+                .unwrap()["divisions"][0]["name"],
+            "U8"
+        );
+        let authors = owner_vault
+            .with_league(&owner.session, l["id"].as_str().unwrap(), |db, _| {
+                db.query_row(
+                    "SELECT profile_id FROM local_league_changes WHERE revision=2",
+                    [],
+                    |r| r.get::<_, String>(0),
+                )
+                .map_err(|e| e.to_string())
+            })
+            .unwrap();
+        assert_eq!(authors, member.profile.id);
+        assert!(member_vault
+            .league_action(&member.session, preview("revoke", 2))
+            .unwrap_err()
+            .contains("owner"));
+        assert!(owner_vault
+            .league_action(&owner.session, preview("revoke", 1))
+            .unwrap_err()
+            .starts_with("STALE"));
+        let p = owner_vault
+            .league_action(&owner.session, preview("revoke", 2))
+            .unwrap();
+        owner_vault
+            .league_action(&owner.session, apply("revoke", 2, &p["previewToken"]))
+            .unwrap();
+        assert!(member_vault
+            .league_action(&member.session, read(&l["id"]))
+            .is_err());
+        drop(member_vault);
+        drop(owner_vault);
+        let reopened = fixture.vault();
+        let deputy = reopened
+            .unlock(member.profile.id, Some("Two-74-dog".into()))
+            .unwrap();
+        assert!(reopened
+            .league_action(&deputy.session, read(&l["id"]))
+            .is_err());
+        assert_eq!(
+            reopened
+                .league_action(&deputy.session, json!({"type":"listLeagues"}))
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        let active = reopened
+            .unlock(owner.profile.id, Some("One-47-day".into()))
+            .unwrap();
+        let opened = reopened
+            .league_action(&active.session, read(&l["id"]))
+            .unwrap();
+        assert_eq!(opened["league"]["revision"], 3);
+        assert_eq!(opened["divisions"][0]["name"], "U8");
+    }
+
+    #[test]
+    fn named_two_author_lighting_and_permit_use_the_same_granted_league() {
+        use serde_json::{json, Value};
+        let fixture = Fixture::new();
+        let office = fixture.vault();
+        let field = fixture.vault();
+        let owner = office
+            .create("Office".into(), Some("Office-47".into()), None)
+            .unwrap();
+        let deputy = field
+            .create("Grounds".into(), Some("Grounds-74".into()), None)
+            .unwrap();
+        let id = || Uuid::new_v4().to_string();
+        let league=office.league_action(&owner.session,json!({"type":"createLeague","operationId":id(),"name":"Two admin club","seasonName":"Autumn","seasonYear":2026})).unwrap();
+        let act = |v: &LocalVault, session: &str, rev: i64, mut req: Value| {
+            req["leagueId"] = league["id"].clone();
+            req["seasonId"] = league["seasonId"].clone();
+            req["expectedRevision"] = json!(rev);
+            if req["type"].as_str().unwrap().starts_with("preview") == false {
+                req["operationId"] = json!(id());
+            }
+            v.league_action(session, req)
+        };
+        act(&office,&owner.session,0,json!({"type":"saveSeasonSettings","settings":{"timeZone":"America/Los_Angeles","startDate":"2026-09-01","endDate":"2026-11-30"}})).unwrap();
+        let v=act(&office,&owner.session,1,json!({"type":"saveFacility","record":{"kind":"location","name":"North Park","lighting_available":false}})).unwrap();
+        let f=act(&office,&owner.session,2,json!({"type":"saveFacility","record":{"kind":"field","name":"East","location_id":v["id"],"active":true,"supports_halves":false,"priority_rating":1}})).unwrap();
+        let s=act(&office,&owner.session,3,json!({"type":"saveFacility","record":{"kind":"practiceSlot","field_id":f["id"],"day_of_week":"mon","start_time":"18:00","end_time":"19:00","capacity":1}})).unwrap();
+        let key = id();
+        let request = json!({"type":"requestLighting","id":key,"slotId":s["id"],"firstDate":"2026-09-07","lastDate":"2026-09-28"});
+        let p = act(
+            &office,
+            &owner.session,
+            4,
+            json!({"type":"previewPracticeOverride","change":request}),
+        )
+        .unwrap();
+        act(&office,&owner.session,4,json!({"type":"applyPracticeOverride","change":request,"previewToken":p["previewToken"]})).unwrap();
+        let decide = json!({"type":"decideLighting","id":key,"decision":"approve"});
+        assert!(act(
+            &office,
+            &owner.session,
+            5,
+            json!({"type":"previewPracticeOverride","change":decide})
+        )
+        .unwrap_err()
+        .contains("different authorized"));
+        let access = json!({"type":"previewLocalAccess","leagueId":league["id"],"profileId":deputy.profile.id,"expectedRevision":5,"change":"grant"});
+        let proof = office
+            .league_action(&owner.session, access.clone())
+            .unwrap();
+        let mut grant = access;
+        grant["type"] = json!("applyLocalAccess");
+        grant["previewToken"] = proof["previewToken"].clone();
+        grant["operationId"] = json!(id());
+        office.league_action(&owner.session, grant).unwrap();
+        let p = act(
+            &field,
+            &deputy.session,
+            6,
+            json!({"type":"previewPracticeOverride","change":decide}),
+        )
+        .unwrap();
+        act(&field,&deputy.session,6,json!({"type":"applyPracticeOverride","change":decide,"previewToken":p["previewToken"]})).unwrap();
+        let out=office.league_action(&owner.session,json!({"type":"readPracticeOverrides","leagueId":league["id"],"seasonId":league["seasonId"]})).unwrap();
+        assert_eq!(out["lightingOverrides"][0]["id"], key);
+        assert_eq!(out["lightingOverrides"][0]["requestedBy"], owner.profile.id);
+        assert_eq!(out["lightingOverrides"][0]["decidedBy"], deputy.profile.id);
+        let permit = |v: &LocalVault, session: &str, req: Value| {
+            crate::local_permits::run(v, session, serde_json::from_value(req).unwrap(), |_| {
+                panic!("No file picker expected")
+            })
+        };
+        let saved=permit(&field,&deputy.session,json!({"type":"save","leagueId":league["id"],"expectedRevision":7,"operationId":id(),"permit":{"issuer":"City","validFrom":"2026-09-01","validTo":"2026-11-30","locationIds":[v["id"]],"fieldIds":[f["id"]]}})).unwrap();
+        assert_eq!(
+            permit(
+                &office,
+                &owner.session,
+                json!({"type":"list","leagueId":league["id"]})
+            )
+            .unwrap()["permits"][0]["id"],
+            saved["id"]
+        );
+        let external = Fixture::new();
+        fs::create_dir(&external.0).unwrap();
+        let path = external.0.join("Validated shared league.squadlogic");
+        let archive = |req: Value| {
+            crate::local_archives::run(
+                &field,
+                &deputy.session,
+                serde_json::from_value(req).unwrap(),
+                |_| Ok(Some(path.clone())),
+            )
+        };
+        let secret = "Synthetic portable practice receipt";
+        archive(json!({"type":"export","leagueId":league["id"],"passphrase":secret})).unwrap();
+        let preview = archive(json!({"type":"preview","mode":"copy","passphrase":secret})).unwrap();
+        let copied=archive(json!({"type":"confirm","previewId":preview["previewId"],"operationId":id(),"overrides":[]})).unwrap();
+        assert_ne!(copied["leagueId"], league["id"]);
+        let access = field
+            .league_action(
+                &deputy.session,
+                json!({"type":"readLocalAccess","leagueId":copied["leagueId"]}),
+            )
+            .unwrap();
+        assert_eq!(access["ownerId"], deputy.profile.id);
+        assert_eq!(
+            access["profiles"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|p| p["granted"] == true)
+                .count(),
+            1
+        );
+        assert!(office
+            .league_action(
+                &owner.session,
+                json!({"type":"readLeague","leagueId":copied["leagueId"]})
+            )
+            .is_err());
     }
 
     #[test]

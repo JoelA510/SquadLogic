@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import Button from '../ui/Button.jsx';
 import DesktopDivisionScheduleRules from './DesktopDivisionScheduleRules.jsx';
+import DesktopSeasonLifecycle, { DesktopSeasonRules } from './DesktopSeasonLifecycle.jsx';
 import { useDesktopAction } from './useDesktopAction.js';
 
 function DivisionBand({ division, league, client, onSaved }) {
@@ -263,7 +264,8 @@ function SeasonPicker({ league, client, onSaved }) {
                 {list.seasons.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name} · {s.seasonYear}
-                    {s.id === league.seasonId ? ' (current)' : ''}
+                    {s.status ? ' · ' + s.status : ''}
+                    {s.id === league.seasonId ? ' (open)' : ''}
                   </option>
                 ))}
               </select>
@@ -329,10 +331,22 @@ export default function DesktopSeasonSettings({
   divisions,
   client,
   scheduleClient = undefined,
+  playerCount = 0,
   onSaved,
 }) {
   return (
     <div className="local-grid">
+      {client.previewRollover && (
+        <DesktopSeasonLifecycle league={league} client={client} onSaved={onSaved} />
+      )}
+      {client.saveSeasonCutoff && (
+        <DesktopSeasonRules
+          league={league}
+          client={client}
+          playerCount={playerCount}
+          onSaved={onSaved}
+        />
+      )}
       <SeasonCalendar
         key={'calendar' + league.seasonId}
         league={league}
@@ -358,7 +372,7 @@ export default function DesktopSeasonSettings({
             />
           ))
         ) : (
-          <p>Import registrations to create named divisions.</p>
+          <p>Add a division or import registrations with division names.</p>
         )}
       </section>
       {scheduleClient && divisions.length > 0 && (

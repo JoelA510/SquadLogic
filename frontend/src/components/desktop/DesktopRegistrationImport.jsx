@@ -45,10 +45,11 @@ export default function DesktopRegistrationImport({ client, snapshot, profile, o
       await preview(file.name, await prepareLocalRegistrations(file, snapshot));
     });
   }
-  async function preview(fileName, { rows, warnings }) {
+  async function preview(fileName, { rows, warnings }, sourceLabel = fileName) {
     const result = await client.previewRegistrations(league.id, league.revision, rows);
     setReview({
       fileName,
+      sourceLabel,
       rows,
       warnings,
       ...result,
@@ -66,7 +67,8 @@ export default function DesktopRegistrationImport({ client, snapshot, profile, o
         league.revision,
         review.rows,
         review.operationId,
-        review.previewToken
+        review.previewToken,
+        review.sourceLabel
       );
       onSaved(
         'Registrations saved. Added ' + result.created + ' and updated ' + result.updated + '.'
@@ -122,7 +124,8 @@ export default function DesktopRegistrationImport({ client, snapshot, profile, o
                   void action.run(() =>
                     preview(
                       book.fileName + ' · ' + sheet,
-                      prepareLocalRegistrationRows(book.workbook.select(sheet), snapshot)
+                      prepareLocalRegistrationRows(book.workbook.select(sheet), snapshot),
+                      book.fileName
                     )
                   )
                 }

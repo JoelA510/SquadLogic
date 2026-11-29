@@ -47,7 +47,10 @@ pub(super) fn recorded<'a>(
         let mut record = |id: Option<&str>| {
             if let Some(id) = id {
                 let existing = entries.get(id);
-                if existing.is_none_or(|v: &Attribution<'_>| v.at < occurred.as_str()) {
+                if existing.is_none_or(|v: &Attribution<'_>| {
+                    chrono::DateTime::parse_from_rfc3339(v.at).ok()
+                        < chrono::DateTime::parse_from_rfc3339(occurred).ok()
+                }) {
                     entries.insert(
                         id.to_owned(),
                         Attribution {
@@ -64,13 +67,22 @@ pub(super) fn recorded<'a>(
                 record(changes["after"]["id"].as_str());
                 record(changes["after"]["seasonId"].as_str());
             }
+            "recordPublicationBaseline" => record(changes["entityId"].as_str()),
+            "createDivision" => record(changes["entityId"].as_str()),
+            "createSeasonFrom" | "saveSeasonCutoff" => record(changes["seasonId"].as_str()),
+            "activateSeason" => {
+                record(changes["seasonId"].as_str());
+                record(changes["before"]["id"].as_str());
+            }
             "createSeason" => record(changes["after"]["id"].as_str()),
             "setActiveSeason" => record(Some(&archive.league_lineage)),
             "saveSeasonSettings" => record(changes["seasonId"].as_str()),
             "saveDivisionRosterLimits" | "saveDivisionAgeBand" => {
                 record(changes["divisionId"].as_str())
             }
-            "changeTeam" => record(changes["entityId"].as_str()),
+            "setTeamCoaches" | "saveFacilityPermit" | "setFacilityPermitFile" | "changeTeam" => {
+                record(changes["entityId"].as_str())
+            }
             "changeSchedule.stage" => record(changes["after"]["runId"].as_str()),
             "changeSchedule.apply" => {
                 record(changes["runId"].as_str());
@@ -88,12 +100,32 @@ pub(super) fn recorded<'a>(
                     .as_str()
                     .or_else(|| changes["before"]["id"].as_str()),
             ),
+            "applyPeople" => {
+                for row in changes["records"].as_array().into_iter().flatten() {
+                    record(row["id"].as_str());
+                }
+            }
+            "applyPracticeOverride" => record(changes["entityId"].as_str()),
+            "applyPracticePreferences" => {
+                for change in changes["rules"].as_array().into_iter().flatten() {
+                    record(change["id"].as_str());
+                }
+            }
+            "applyAvailabilitySharing" => record(changes["record"]["id"].as_str()),
+            "setPlayerStatus" => record(changes["playerId"].as_str()),
             "applyRegistrations" => {
                 for change in changes.as_array().into_iter().flatten() {
                     record(change["id"].as_str());
                 }
             }
             "saveRoster" => {
+                for player in changes["waitlistPromotions"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                {
+                    record(player["playerId"].as_str());
+                }
                 for team in changes["after"].as_array().into_iter().flatten() {
                     record(team["id"].as_str());
                     if let Some(division) = team["divisionId"].as_str() {
@@ -101,7 +133,13 @@ pub(super) fn recorded<'a>(
                     }
                 }
             }
-            "importLeagueArchive" => {
+            "applyScheduleFile" | "rollbackScheduleFile" => {
+                let id = changes["after"]["jobId"]
+                    .as_str()
+                    .or_else(|| changes["jobId"].as_str());
+                record(id);
+            }
+            "restoreLocalVersion" | "importLeagueArchive" => {
                 for version in changes["versions"].as_array().into_iter().flatten() {
                     if seen.is_none() || !version["before"].is_null() {
                         record(version["lineage"].as_str());
@@ -115,6 +153,12 @@ pub(super) fn recorded<'a>(
         return entries;
     }
     for Record { lineage, content } in &archive.records {
+        if let Content::PracticePreference { rule, .. } = content {
+            if let Some((actor, at)) = rule["modifiedBy"].as_str().zip(rule["modifiedAt"].as_str())
+            {
+                entries.insert(lineage.clone(), Attribution { actor, at });
+            }
+        }
         if let Content::Player {
             modified_by,
             modified_at,

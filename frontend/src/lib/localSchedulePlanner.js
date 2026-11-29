@@ -13,6 +13,8 @@ import {
 } from '@squadlogic/core/fieldAdmin/index.js';
 import { requireZonedInstant, seasonCalendarDate } from '@squadlogic/core/timing/seasonClock.js';
 import { z } from 'zod';
+import { localPracticePreferenceGate } from './localPracticePreferenceGate.js';
+import { localApprovedLighting, localPracticeBookings } from './localPracticeOccurrenceClient.js';
 
 const days = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
@@ -68,7 +70,9 @@ function teamsFor(snapshot) {
       name: team.name,
       division: division.id,
       divisionId: division.id,
-      coachIds: team.coachIds ?? [],
+      coachId: team.leadCoachId ?? null,
+      assistantCoachIds: team.assistantCoachIds ?? [],
+      coachIds: [team.leadCoachId, ...(team.assistantCoachIds ?? [])].filter(Boolean),
       playsGames: division.practice_only !== true,
       practicesPerWeek: division.practices_per_week ?? 1,
       practiceMinutes: division.practice_minutes ?? null,
@@ -77,13 +81,93 @@ function teamsFor(snapshot) {
   });
 }
 
+function groundLimits(facilities, teams, findings) {
+  const fields = new Map(facilities.fields.map((f) => [f.id, f]));
+  const venues = new Map(facilities.locations.map((v) => [v.id, v]));
+  const ages = new Map((facilities.fieldAgeLimits ?? []).map((a) => [a.fieldId, a]));
+  const activeDivisions = [...new Set(teams.map((t) => t.divisionId))];
+  return (slot, until) => {
+    const field = fields.get(slot.field_id);
+    const ending = [field, venues.get(field?.location_id)]
+      .filter((r) => r?.effective_to && r.effective_to < until)
+      .sort((a, b) => a.effective_to.localeCompare(b.effective_to))[0];
+    if (ending)
+      findings.push({ code: 'ground-availability-ended', slotId: slot.id, recordId: ending.id });
+    if (field?.max_age) {
+      const agesForField = ages.get(field.id);
+      const divisions = slot.division_id ? [slot.division_id] : activeDivisions;
+      const eligible = divisions.filter((id) => agesForField?.eligibleDivisionIds.includes(id));
+      const unknown = divisions.some((id) => agesForField?.unknownDivisionIds.includes(id));
+      const code =
+        !agesForField?.limit || unknown
+          ? 'field-age-review-needed'
+          : !eligible.length
+            ? 'field-age-limit'
+            : eligible.length !== divisions.length
+              ? 'field-age-reservation-needed'
+              : null;
+      if (code) {
+        findings.push({ code, slotId: slot.id, recordId: field.id });
+        return { eligible: false, until: ending?.effective_to ?? until };
+      }
+    }
+    return { eligible: true, until: ending?.effective_to ?? until };
+  };
+}
+
+// For a recurring slot, capacity must hold on every matching date in the proposed series.
+// Nonoverlapping bookings consume their maximum simultaneous capacity, not their sum.
+function otherSeasonLoad(facilities, slot, start, end) {
+  const changes = new Map();
+  const mark = (day, amount) => changes.set(day, (changes.get(day) ?? 0) + amount);
+  for (const b of facilities.otherSeasonBookings ?? []) {
+    if (b.slotId !== slot.id) continue;
+    const from = b.firstDate > start ? b.firstDate : start;
+    const until = b.lastDate < end ? b.lastDate : end;
+    if (from > until) continue;
+    const weekday = days.indexOf(slot.day_of_week) + 1;
+    const lo = toDayNumber(from) + (weekday ? (weekday - isoDayOfWeek(from) + 7) % 7 : 0);
+    const hi = toDayNumber(until) - (weekday ? (isoDayOfWeek(until) - weekday + 7) % 7 : 0);
+    if (lo > hi) continue;
+    mark(lo, b.units ?? 1);
+    mark(hi + 1, -(b.units ?? 1));
+  }
+  let count = 0,
+    peak = 0;
+  for (const [, delta] of [...changes].sort(([a], [b]) => a - b)) {
+    count += delta;
+    peak = Math.max(peak, count);
+  }
+  return peak;
+}
+
 function prepareGames({ facilities, schedule }, teams, findings) {
-  const held = schedule.games.filter(isHeld);
+  const held = schedule.games.filter((g) => g.imported || isHeld(g));
+  const fileShortages = schedule.unplaced.games.filter((g) => g.reason === 'imported-without-time');
+  const pairKey = (g) => [g.homeTeamId, g.awayTeamId].sort().join('/');
+  const filePairs = new Set(fileShortages.map(pairKey));
   const heldSlots = new Set(held.map((g) => g.slotId));
   const blocked = new Set(findings.map((x) => x.slotId));
   const fields = new Map(facilities.fields.map((f) => [f.id, f]));
   const sections = new Map((facilities.fieldSubunits ?? []).map((s) => [s.id, s.label]));
-  const slots = facilities.gameSlots
+  const limits = groundLimits(
+    facilities,
+    teams.filter((t) => t.playsGames),
+    findings
+  );
+  const usable = facilities.gameSlots
+    .filter((s) => {
+      const { eligible, until } = limits(s, s.slot_date);
+      return eligible && until >= s.slot_date;
+    })
+    .map((s) => {
+      const outside = otherSeasonLoad(facilities, s, s.slot_date, s.slot_date);
+      const capacity = Math.max(0, s.capacity - outside);
+      if (outside && !capacity) findings.push({ code: 'other-season-booking', slotId: s.id });
+      return { ...s, capacity };
+    });
+  const slots = usable
+    .filter((s) => s.capacity > 0 || heldSlots.has(s.id))
     .filter((s) => heldSlots.has(s.id) || (fields.get(s.field_id)?.active && !blocked.has(s.id)))
     .map((s) => {
       if (!s.start || !s.end)
@@ -108,7 +192,17 @@ function prepareGames({ facilities, schedule }, teams, findings) {
   const { gameTeams, roundRobinByDivision } = buildDivisionRoundRobins(teams, {
     keepSides: savedSides(source),
   });
-  const pinned = held.map(({ score: _score, ...g }) => ({ ...g, division: g.divisionId }));
+  // An imported dated shortage remains at its recorded date until the administrator places it.
+  for (const weeks of Object.values(roundRobinByDivision))
+    for (const week of weeks) {
+      week.matchups = week.matchups.filter((g) => !filePairs.has(pairKey(g)));
+    }
+  const pinned = held.map(
+    ({ score: _score, imported: _imported, externalRef: _externalRef, ...g }) => ({
+      ...g,
+      division: g.divisionId,
+    })
+  );
   const namedTeams = new Map(teams.map((t) => [t.id, t]));
   const solved = scheduleGames({
     teams: gameTeams.map((t) => namedTeams.get(t.id)),
@@ -118,7 +212,9 @@ function prepareGames({ facilities, schedule }, teams, findings) {
   });
   const scheduled = carryGameIds(source, [...(solved.carried ?? []), ...solved.assignments]);
   const priorShortages = carryGameIds(
-    source,
+    source.filter(
+      (g) => !held.some((h) => h.id === g.id) && !fileShortages.some((h) => h.id === g.id)
+    ),
     solved.unscheduled.map((s) => ({
       ...s.matchup,
       weekIndex: s.weekIndex,
@@ -139,13 +235,16 @@ function prepareGames({ facilities, schedule }, teams, findings) {
         awayTeamId: g.awayTeamId,
         weekIndex: g.weekIndex,
         slotId: g.slotId,
-        start: previous && isHeld(previous) ? previous.start : slot.start,
-        end: previous && isHeld(previous) ? previous.end : slot.end,
+        start: previous && (previous.imported || isHeld(previous)) ? previous.start : slot.start,
+        end: previous && (previous.imported || isHeld(previous)) ? previous.end : slot.end,
         published: previous?.published ?? false,
         scored: previous?.scored ?? false,
       };
     }),
-    unplaced: priorShortages.map((s) => ({ ...s, id: s.id ?? crypto.randomUUID() })),
+    unplaced: [
+      ...fileShortages,
+      ...priorShortages.map((s) => ({ ...s, id: s.id ?? crypto.randomUUID() })),
+    ],
     byes: solved.byes.map((b) => ({
       divisionId: b.division,
       weekIndex: b.weekIndex,
@@ -172,7 +271,8 @@ async function preparePractices(
   // An ordinary run carries every applied series. A separate, named admin edit can move
   // an unlocked series. The hosted lock planner also counts ended rows towards its target.
   const locked = schedule.practices;
-  const fixed = new Set(locked.map((p) => p.slotId));
+  const booked = localPracticeBookings(schedule, facilities);
+  const fixed = new Set([...locked, ...booked].map((p) => p.slotId));
   const fields = new Map(facilities.fields.map((f) => [f.id, f]));
   const locations = new Map(facilities.locations.map((v) => [v.id, v]));
   const venues = new Map(
@@ -192,15 +292,33 @@ async function preparePractices(
   );
   const slots = [],
     dating = new Map();
+  const limits = groundLimits(
+    facilities,
+    teams.filter((t) => t.practicesPerWeek > 0),
+    findings
+  );
   for (const s of facilities.practiceSlots) {
     if (!fields.get(s.field_id)?.active && !fixed.has(s.id)) continue;
     const firstBound = [s.valid_from, league.startDate].filter(Boolean).sort().at(-1);
-    const until = [s.valid_until, league.endDate].filter(Boolean).sort()[0];
+    const bounds = limits(s, [s.valid_until, league.endDate].filter(Boolean).sort()[0]);
+    if (!bounds.eligible && !fixed.has(s.id)) continue;
+    const until = bounds.until;
     const weekday = days.indexOf(s.day_of_week);
     const firstDate = fromDayNumber(
       toDayNumber(firstBound) + ((weekday + 1 - isoDayOfWeek(firstBound) + 7) % 7)
     );
     if (firstDate > until && !fixed.has(s.id)) continue;
+    const outside = otherSeasonLoad(
+      facilities,
+      s,
+      liveFrom > firstDate ? liveFrom : firstDate,
+      until
+    );
+    const capacity = bounds.eligible ? Math.max(0, s.capacity - outside) : 0;
+    if (outside && !capacity) {
+      findings.push({ code: 'other-season-booking', slotId: s.id });
+      if (!fixed.has(s.id)) continue;
+    }
     const instant = (time) =>
       new Date(
         requireZonedInstant({
@@ -231,7 +349,7 @@ async function preparePractices(
       day: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][weekday],
       start,
       end,
-      capacity: fields.get(s.field_id)?.active ? s.capacity : 0,
+      capacity: fields.get(s.field_id)?.active ? capacity : 0,
       baseSlotId: s.id,
     });
   }
@@ -258,16 +376,31 @@ async function preparePractices(
   const input = {
     teams: prepared,
     slots,
-    locked: holds.map((p) => ({
+    locked: booked.map((p) => ({
       assignmentId: p.id,
       teamId: p.teamId,
       slotId: p.slotId,
-      effectiveDateRange: p.effectiveDateRange,
+      effectiveDateRange: `[${p.firstDate},${p.lastDate}]`,
     })),
     placeableTeamIds: plan.placeable,
     unitsNeeded: plan.unitsNeeded,
+    preferenceGate: localPracticePreferenceGate({
+      schedule,
+      facilities,
+      teams,
+      placeableTeamIds: plan.placeable,
+      slotIds: slots.map((s) => s.id),
+      date: today,
+      findings,
+    }),
     dating: { liveFrom, slots: dating },
-    daylight: { slots: dating, venues, timeZone: league.timeZone, today },
+    daylight: {
+      slots: dating,
+      venues,
+      timeZone: league.timeZone,
+      today,
+      lightingOverrides: localApprovedLighting(schedule.lightingOverrides ?? []),
+    },
   };
   const result = await runPracticeOptimizer({
     ...input,
@@ -314,9 +447,12 @@ async function preparePractices(
     teamId: p.teamId,
     unitId: p.unitId ?? null,
     reason: p.reason,
+    ...(p.dimensions?.length ? { dimensions: p.dimensions } : {}),
+    ...(p.rules?.length ? { rules: p.rules } : {}),
   }));
   return {
     kind: 'practices',
+    asOf: today,
     assignments: [...locked, ...assignments],
     unplaced,
     byes: [],

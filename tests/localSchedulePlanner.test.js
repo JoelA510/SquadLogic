@@ -66,6 +66,158 @@ const fixture = () => ({
   seed: 7,
 });
 describe('offline season generation uses the live game and dated practice engines', () => {
+  it('honors the inclusive venue date and identifies a field whose age limit excludes these teams', async () => {
+    const f = fixture();
+    Object.assign(f.facilities.locations[0], { effective_to: '2026-09-11' });
+    const games = () => prepareLocalSchedule({ ...f, kind: 'games' });
+    expect((await games()).assignments).toHaveLength(0);
+    expect((await games()).findings).toContainEqual({
+      code: 'ground-availability-ended',
+      slotId: gameslot,
+      recordId: location,
+    });
+    Object.assign(f.facilities.locations[0], { effective_to: '2026-09-12' });
+    expect((await games()).assignments).toHaveLength(1);
+    const practice = await prepareLocalSchedule({ ...f, kind: 'practices' });
+    expect(practice.assignments[0].lastDate <= '2026-09-12').toBe(true);
+    Object.assign(f.facilities.fields[0], { max_age: 'U8' });
+    Object.assign(f.facilities, {
+      fieldAgeLimits: [
+        { fieldId: field, limit: 8, eligibleDivisionIds: [], unknownDivisionIds: [] },
+      ],
+    });
+    expect((await games()).assignments).toHaveLength(0);
+    expect((await games()).findings).toContainEqual({
+      code: 'field-age-limit',
+      slotId: gameslot,
+      recordId: field,
+    });
+  });
+  it('requires a division reservation for mixed eligibility on an open field and honors an eligible reservation', async () => {
+    const f = fixture(),
+      older = uid(71);
+    f.snapshot.divisions.push({ ...f.snapshot.divisions[0], id: older, name: 'U14' });
+    f.snapshot.teams.push(
+      { id: uid(72), divisionId: older, name: 'White' },
+      { id: uid(73), divisionId: older, name: 'Green' }
+    );
+    Object.assign(f.facilities.fields[0], { max_age: 'U10' });
+    Object.assign(f.facilities, {
+      fieldAgeLimits: [
+        { fieldId: field, limit: 10, eligibleDivisionIds: [divId], unknownDivisionIds: [] },
+      ],
+    });
+    const games = () => prepareLocalSchedule({ ...f, kind: 'games' });
+    expect((await games()).assignments).toHaveLength(0);
+    expect((await games()).findings[0].code).toBe('field-age-reservation-needed');
+    Object.assign(f.facilities.gameSlots[0], { division_id: divId });
+    const result = await games();
+    expect(result.assignments.map((g) => g.divisionId)).toEqual([divId]);
+    expect(result.unplaced.map((g) => g.divisionId)).toEqual([older]);
+  });
+  it('an approved portable-lighting window clears only its covered after-sunset dates', async () => {
+    const f = fixture();
+    f.snapshot.teams.splice(1);
+    f.facilities.locations[0].lighting_available = false;
+    f.facilities.practiceSlots[0].start_time = '21:00';
+    f.facilities.practiceSlots[0].end_time = '22:00';
+    const run = (status) =>
+      prepareLocalSchedule({
+        ...f,
+        kind: 'practices',
+        schedule: {
+          ...f.schedule,
+          lightingOverrides: [
+            {
+              id: uid(72),
+              slotId: practiceSlot,
+              firstDate: '2026-09-01',
+              lastDate: '2026-11-30',
+              status,
+            },
+          ],
+        },
+      });
+    expect((await run('requested')).findings.some((x) => x.code === 'past-sunset')).toBe(true);
+    expect((await run('approved')).findings.some((x) => x.code === 'past-sunset')).toBe(false);
+    expect((await run('withdrawn')).findings.some((x) => x.code === 'past-sunset')).toBe(true);
+  });
+  it('keeps an assistant’s accepted must as TIME TBD with its rule, and a pending must soft', async () => {
+    const f = fixture(),
+      coach = uid(81),
+      rule = uid(82);
+    const team = { ...f.snapshot.teams[0], assistantCoachIds: [coach] };
+    const input = {
+      ...f,
+      kind: /** @type {const} */ ('practices'),
+      snapshot: { ...f.snapshot, teams: [team] },
+      schedule: {
+        ...f.schedule,
+        preferenceRules: [
+          {
+            id: rule,
+            teamId: team.id,
+            coachId: coach,
+            level: 'must',
+            weekdays: ['TUE'],
+            status: 'in_force',
+            requestedLevel: 'must',
+            mustDecision: 'accepted',
+          },
+        ],
+      },
+    };
+    const forced = await prepareLocalSchedule(input);
+    expect(forced.assignments).toHaveLength(0);
+    expect(forced.unplaced).toMatchObject([
+      { teamId: team.id, reason: 'coach-preference', dimensions: ['weekday'], rules: [rule] },
+    ]);
+    input.schedule.preferenceRules[0].level = 'prefer';
+    input.schedule.preferenceRules[0].mustDecision = 'pending';
+    expect((await prepareLocalSchedule(input)).assignments).toMatchObject([
+      { teamId: team.id, slotId: practiceSlot },
+    ]);
+    input.schedule.preferenceRules[0].level = 'must';
+    input.schedule.preferenceRules[0].status = 'removed';
+    expect((await prepareLocalSchedule(input)).assignments).toHaveLength(1);
+  });
+  it('carries an imported visiting game and dated shortage without enrolling a visitor or replacing either fixture', async () => {
+    const data = fixture(),
+      visitor = uid(90),
+      child = uid(91),
+      dated = uid(92);
+    data.schedule.games.push({
+      id: child,
+      divisionId: divId,
+      homeTeamId: teamA,
+      awayTeamId: visitor,
+      slotId: gameslot,
+      weekIndex: 1,
+      start: '2026-09-12T17:00:00Z',
+      end: '2026-09-12T18:00:00Z',
+      published: false,
+      scored: false,
+      score: null,
+      imported: true,
+    });
+    data.schedule.unplaced.games.push({
+      id: dated,
+      divisionId: divId,
+      homeTeamId: teamA,
+      awayTeamId: teamB,
+      weekIndex: 3,
+      reason: 'imported-without-time',
+      date: '2026-09-27',
+      externalRef: 'week-three',
+    });
+    const review = await prepareLocalSchedule({ ...data, kind: 'games' });
+    expect(review.assignments.map((g) => [g.id, g.awayTeamId, g.slotId])).toEqual([
+      [child, visitor, gameslot],
+    ]);
+    expect(review.unplaced).toEqual(data.schedule.unplaced.games);
+    expect(review.byes).toEqual([]);
+  });
+
   it('uses overlapping halves independently and keeps the whole field free of simultaneous fixtures', async () => {
     const input = fixture();
     input.snapshot.teams.push(
@@ -213,4 +365,27 @@ describe('offline season generation uses the live game and dated practice engine
     });
     expect(review.unplaced).toEqual([]);
   });
+});
+
+it('uses shared capacity across seasons and counts only simultaneous weekly reservations', async () => {
+  const inputs = fixture();
+  inputs.facilities.otherSeasonBookings = [
+    { slotId: gameslot, seasonId: uid(77), firstDate: '2026-09-12', lastDate: '2026-09-12' },
+  ];
+  const full = await prepareLocalSchedule({ ...inputs, kind: 'games' });
+  expect(full.assignments).toHaveLength(0);
+  expect(full.unplaced[0].reason).toBe('no-slot-available');
+  expect(full.findings).toContainEqual({ code: 'other-season-booking', slotId: gameslot });
+  inputs.facilities.practiceSlots[0].capacity = 2;
+  inputs.facilities.otherSeasonBookings = [
+    { slotId: practiceSlot, seasonId: uid(77), firstDate: '2026-09-01', lastDate: '2026-09-30' },
+    { slotId: practiceSlot, seasonId: uid(78), firstDate: '2026-10-01', lastDate: '2026-10-31' },
+  ];
+  const split = await prepareLocalSchedule({ ...inputs, kind: 'practices' });
+  expect(split.assignments).toHaveLength(1);
+  expect(split.unplaced).toHaveLength(1);
+  inputs.facilities.otherSeasonBookings[1].firstDate = '2026-09-14';
+  const overlap = await prepareLocalSchedule({ ...inputs, kind: 'practices' });
+  expect(overlap.assignments).toHaveLength(0);
+  expect(overlap.unplaced).toHaveLength(2);
 });

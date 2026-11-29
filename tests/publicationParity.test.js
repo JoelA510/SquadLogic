@@ -492,10 +492,12 @@ describe('publication :: the seam, and the store that reaches it', () => {
     expect(typeof readPublicationSnapshot).toBe('function');
   });
 
-  /** The one production file outside the package that may name the seam. */
-  const SEAM_STORE_CALLER = 'frontend/src/hooks/usePublicationBaselines.js';
+  const stores = [
+    'frontend/src/hooks/usePublicationBaselines.js',
+    'frontend/src/lib/localPublicationClient.js',
+  ];
 
-  it('has exactly one production caller, and it is the store', () => {
+  it('uses the same serialization in exactly the hosted and offline stores', () => {
     expect(productionSources.size).toBeGreaterThan(MIN_FILES_SCANNED);
 
     const mentions = [...productionSources]
@@ -510,20 +512,7 @@ describe('publication :: the seam, and the store that reaches it', () => {
     // nothing.
     expect(mentions).toContain(`${SEAM_PACKAGE}serialise.js`);
 
-    // **The direction this assertion points is reversed by GAP-29 Stage 2, and
-    // both halves are now required rather than forbidden.** Until the store
-    // existed the rule was "no production file outside the package names the
-    // seam", and closing the gap was defined as making that go red. It went
-    // red. The rule that replaces it is not weaker: the caller must be there
-    // (a store that quietly stopped storing makes this fail) and it must be
-    // the only one (a second route into the seam makes it fail too).
-    expect(mentions).toContain(SEAM_STORE_CALLER);
-    for (const file of mentions) {
-      expect(
-        file.startsWith(SEAM_PACKAGE) || file === SEAM_STORE_CALLER,
-        `${file} names the publication seam and is neither the package nor the store`
-      ).toBe(true);
-    }
+    expect(mentions.filter((file) => !file.startsWith(SEAM_PACKAGE)).sort()).toEqual(stores);
 
     // The sharper half, in its new direction: the module itself is imported by
     // the barrel and by nothing else in the package, and the store reaches it
@@ -537,7 +526,7 @@ describe('publication :: the seam, and the store that reaches it', () => {
     expect(importers.filter((file) => file.startsWith(SEAM_PACKAGE))).toEqual([
       `${SEAM_PACKAGE}index.js`,
     ]);
-    expect(importers).not.toContain(SEAM_STORE_CALLER);
+    for (const store of stores) expect(importers).not.toContain(store);
     // `fieldAdmin/serialise.js` is a different module of the same name; its own
     // importers are not this seam's, and listing them here proves the regex is
     // matching real import lines rather than nothing.
@@ -583,12 +572,9 @@ describe('publication :: the seam, and the store that reaches it', () => {
     const publicationImporters = [...productionSources]
       .filter(([, source]) => importsSymbol(source, 'serialisePublicationSnapshot'))
       .map(([file]) => file);
-    expect(publicationImporters).toContain(SEAM_STORE_CALLER);
-    expect(
-      publicationImporters.filter(
-        (file) => file !== SEAM_STORE_CALLER && !file.startsWith(SEAM_PACKAGE)
-      )
-    ).toEqual([]);
+    expect(publicationImporters.filter((file) => !file.startsWith(SEAM_PACKAGE)).sort()).toEqual(
+      stores
+    );
   });
 });
 

@@ -3,7 +3,9 @@ import { randomInt } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { expect } from '@playwright/test';
 import writeXlsxFile from 'write-excel-file/node';
+import path from 'node:path';
 import { checkLeagueArchive } from './installed-league-archive.mjs';
+import { checkRosterExport } from './installed-roster-report.mjs';
 
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 const fixture = Array.from({ length: 24 }, (_, i) => {
@@ -242,6 +244,7 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     await expect(heading).toBeFocused();
     const teams = await readRoster(page);
     await checkSeasonGame(page, true);
+    await checkRosterExport(page, appPid, path.dirname(evidence), leagueA, teams, fixture);
     const pin = randomInt(100000, 1000000).toString();
     await page.getByRole('button', { name: 'Profile settings', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Change profile lock', exact: true });
@@ -261,7 +264,7 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
       'data-league-id',
       saved.second
     );
-    await expect(page.getByText(/\b0 registered players$/)).toBeVisible();
+    await expect(page.getByText(/\b0 registered players · active$/)).toBeVisible();
     await list.click();
     const first = page.getByRole('button', { name: leagueA, exact: true });
     await expect(first).toHaveAttribute('data-league-id', saved.first);
@@ -279,6 +282,7 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
       'The exact saved team memberships changed.'
     );
     await checkSeasonGame(page, false);
+    await checkRosterExport(page, appPid, path.dirname(evidence), leagueA, saved.teams, fixture);
   }
   // Close the selected output, so the next process must reopen this league from the picker.
   await list.click();

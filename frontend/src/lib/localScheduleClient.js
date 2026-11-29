@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { invokeDesktop } from './desktopNative.js';
+import { localPracticePreferenceRule } from './localPracticePreferenceClient.js';
+import { localPracticeException, localLightingOverride } from './localPracticeOccurrenceClient.js';
 
 const id = z.uuid(),
   revision = z.number().int().nonnegative(),
@@ -28,6 +30,10 @@ const practice = z.strictObject({
   lastDate: date,
   locked: z.boolean(),
 });
+const preferenceDetails = {
+  rules: z.array(id).optional(),
+  dimensions: z.array(z.enum(['weekday', 'start_time', 'venue'])).optional(),
+};
 const absence = z.strictObject({
   id,
   divisionId: id,
@@ -36,7 +42,10 @@ const absence = z.strictObject({
   weekIndex: week.nullish(),
   teamId: id.nullish(),
   unitId: z.string().max(96).nullish(),
+  date: date.nullish(),
+  externalRef: z.string().max(160).nullish(),
   reason: z.string().min(1).max(80),
+  ...preferenceDetails,
 });
 const bye = z.strictObject({ teamId: id, divisionId: id, weekIndex: week });
 const finding = z.strictObject({
@@ -44,11 +53,18 @@ const finding = z.strictObject({
   slotId: id.nullish(),
   teamId: id.nullish(),
   recordId: id.nullish(),
+  ...preferenceDetails,
+  level: z.enum(['must', 'prefer']).optional(),
 });
 const parts = { unplaced: z.array(absence), byes: z.array(bye), findings: z.array(finding) };
 const review = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('games'), assignments: z.array(game), ...parts }),
-  z.strictObject({ kind: z.literal('practices'), assignments: z.array(practice), ...parts }),
+  z.strictObject({
+    kind: z.literal('practices'),
+    asOf: date.optional(),
+    assignments: z.array(practice),
+    ...parts,
+  }),
 ]);
 const run = z.object({
   id,
@@ -62,14 +78,29 @@ const snapshot = z.object({
   leagueId: id,
   seasonId: id,
   revision,
-  games: z.array(game.extend({ score: score.nullable() })),
+  games: z.array(
+    game.extend({
+      score: score.nullable(),
+      imported: z.boolean().optional(),
+      externalRef: z.string().max(160).nullish(),
+    })
+  ),
   practices: z.array(practice),
+  preferenceRules: z.array(localPracticePreferenceRule).default([]),
+  practiceExceptions: z.array(localPracticeException).default([]),
+  lightingOverrides: z.array(localLightingOverride).default([]),
   unplaced: z.object({ games: z.array(absence), practices: z.array(absence) }),
   byes: z.array(bye),
   runs: z.array(run),
   staged: z.object({ games: staged.nullable(), practices: staged.nullable() }),
 });
 const editSchema = z.discriminatedUnion('type', [
+  z.strictObject({
+    type: z.literal('practiceTiming'),
+    divisionId: id,
+    practiceMinutes: z.number().int().min(15).max(240).nullable(),
+    practicePairs: z.array(z.enum(['mon-wed', 'tue-thu', 'wed-fri'])).max(3),
+  }),
   z.strictObject({ type: z.literal('stage'), review }),
   z.strictObject({ type: z.literal('apply'), runId: id }),
   z.strictObject({ type: z.literal('moveGame'), gameId: id, slotId: id }),
@@ -158,5 +189,7 @@ export function createLocalScheduleClient(session, invoke = invokeDesktop) {
       change(l, s, r, { ...practice, type: 'movePractice' }, op),
     saveDivisionScheduling: (l, s, r, rules, op = undefined) =>
       change(l, s, r, { ...rules, type: 'divisionRules' }, op),
+    saveDivisionPracticeTiming: (l, s, r, rules, op = undefined) =>
+      change(l, s, r, { ...rules, type: 'practiceTiming' }, op),
   };
 }

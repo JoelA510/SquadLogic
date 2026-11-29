@@ -418,7 +418,16 @@ export function latestSqlDefinitions(files) {
         return;
       }
       const end = i + 1 < defs.length ? defs[i + 1].index : src.length;
-      latest.set(key, { file, text: src.slice(m.index, end) });
+      let text = src.slice(m.index, end);
+      if (kind === 'fn') {
+        const opening = /\bAS\s+(\$\w*\$)/i.exec(text);
+        if (opening) {
+          const body = opening.index + opening[0].length;
+          const closing = text.indexOf(opening[1], body);
+          if (closing >= 0) text = text.slice(0, closing + opening[1].length);
+        }
+      }
+      latest.set(key, { file, text });
     });
   }
   return latest;
@@ -548,6 +557,18 @@ describe('the scanners find each kind of read, and only reads', () => {
     expect(jsTeamReads("supabase.from('teams_archive').select('id')")).toEqual([]);
     expect(jsTeamReads("supabase.from('team_players').select('id')")).toEqual([]);
     expect(jsTeamReads("const label = plural(n, 'team', 'teams');")).toEqual([]);
+  });
+
+  it('keeps a later migration block outside the preceding function body', () => {
+    const sources = [
+      {
+        name: 'transfer.sql',
+        sql:
+          'CREATE FUNCTION public.receive() RETURNS int AS $row$ SELECT 1 $row$;\n' +
+          'DO $migration$ BEGIN PERFORM id FROM public.teams; END $migration$;',
+      },
+    ];
+    expect([...sqlTeamReaders(latestSqlDefinitions(sources)).keys()]).toEqual([]);
   });
 
   it('finds SQL readers by their latest definition only', () => {

@@ -661,6 +661,10 @@ SELECT is(
         'desktop_create_transfer_destination', 'desktop_begin_organization_snapshot',
         'desktop_read_organization_snapshot', 'desktop_preview_organization_changes',
         'desktop_apply_organization_changes', 'desktop_cancel_organization_changes',
+        -- 20261207110000: the current facility documents a snapshot needs — which of them still
+        -- want a digest, the administrator's digest of one, and the reviewed bytes of one: admin
+        -- RPCs gated by is_org_admin, so allowed.
+        'desktop_permit_files_to_verify', 'desktop_record_permit_digest', 'desktop_read_snapshot_permit',
         'get_season_availability_exclusions', 'desktop_sync_capabilities'
       ])),
     NULL,
@@ -722,6 +726,10 @@ SELECT is(
         'league_version_labels', 'league_slot_wall_instant', 'desktop_create_transfer_destination',
         'desktop_begin_organization_snapshot', 'desktop_read_organization_snapshot',
         'desktop_preview_organization_changes', 'desktop_apply_organization_changes',
+        -- 20261207110000: the current facility documents a snapshot needs — which of them still
+        -- want a digest, the administrator's digest of one, and the reviewed bytes of one: admin
+        -- RPCs gated by is_org_admin, so allowed.
+        'desktop_permit_files_to_verify', 'desktop_record_permit_digest', 'desktop_read_snapshot_permit',
         'desktop_cancel_organization_changes', 'get_season_availability_exclusions', 'desktop_sync_capabilities'
       ]) n WHERE n NOT IN (SELECT name FROM t_client_fns)),
     NULL,

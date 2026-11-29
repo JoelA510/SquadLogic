@@ -5,6 +5,7 @@ import PlayUpList from '../teaming/PlayUpList.jsx';
 import Button from '../ui/Button.jsx';
 import { useDesktopAction } from './useDesktopAction.js';
 import DesktopRosterLimits from './DesktopRosterLimits.jsx';
+import DesktopTeamActions from './DesktopTeamActions.jsx';
 
 export default function DesktopRosterEditor({
   client,
@@ -12,19 +13,22 @@ export default function DesktopRosterEditor({
   onSaved,
   divisionChoice,
   onChooseDivision,
+  selectedTeamId,
+  onChooseTeam,
+  onTeamSaved,
+  teamHeadingRef,
 }) {
   const division =
     snapshot.divisions.find((row) => row.id === divisionChoice) ?? snapshot.divisions[0];
   const divisionId = division?.id || '';
   const [requestedCount, setRequestedCount] = useState(null);
   const [draft, setDraft] = useState(null);
-  const [selected, setSelected] = useState(null);
   const action = useDesktopAction();
   const players = new Map(snapshot.players.map((player) => [player.id, player]));
   const saved = snapshot.teams.filter((team) => team.divisionId === divisionId);
   const teamCount =
     requestedCount?.divisionId === divisionId ? requestedCount.value : String(saved.length || 2);
-  const selectedTeam = saved.find((team) => team.id === selected);
+  const selectedTeam = saved.find((team) => team.id === selectedTeamId);
   const lastRun = snapshot.runs.find((run) => run.divisionId === divisionId);
   const savedReview = lastRun && restoreLocalRosterReview(snapshot, lastRun);
 
@@ -39,7 +43,7 @@ export default function DesktopRosterEditor({
   function change(field, value) {
     field(value);
     setDraft(null);
-    setSelected(null);
+    onChooseTeam(null);
     action.clearError();
   }
   function save() {
@@ -158,8 +162,8 @@ export default function DesktopRosterEditor({
                     <Button
                       variant="secondary"
                       data-team-id={team.id}
-                      aria-pressed={team.id === selected}
-                      onClick={() => setSelected(team.id)}
+                      aria-pressed={team.id === selectedTeamId}
+                      onClick={() => onChooseTeam(team.id)}
                     >
                       {team.name}
                     </Button>
@@ -187,7 +191,16 @@ export default function DesktopRosterEditor({
           )}
           {selectedTeam && (
             <section aria-labelledby="saved-roster-name">
-              <h3 id="saved-roster-name">{selectedTeam.name}</h3>
+              <h3 id="saved-roster-name" tabIndex={-1} ref={teamHeadingRef}>
+                {selectedTeam.name}
+              </h3>
+              <DesktopTeamActions
+                key={selectedTeam.id}
+                team={selectedTeam}
+                league={snapshot.league}
+                client={client}
+                onSaved={onTeamSaved}
+              />
               {selectedTeam.playerIds.length ? (
                 <ul>
                   {selectedTeam.playerIds.map((id) => (

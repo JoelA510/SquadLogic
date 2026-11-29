@@ -39,6 +39,69 @@ fn saving_division_rules_keeps_each_division_separate_and_checks_retries() {
 
 const PROFILE: &str = "64024d88-6281-4318-b652-ce80129e5ff8";
 
+#[test]
+fn only_an_explicit_team_edit_unlocks_or_renames_and_stale_form_data_cannot_erase_it() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db).unwrap();
+    let l = create(&mut db);
+    let request = reviewed(&mut db, import(&l, 0, json!([player("15", "River")])));
+    dispatch(&mut db, PROFILE, request).unwrap();
+    let prior = opened(&mut db, &l);
+    let div = &prior["divisions"][0]["id"];
+    let member = &prior["players"][0]["id"];
+    let team = uuid();
+    let roster = |rev, locked, name: &str| json!({"type":"saveRoster","leagueId":l["id"],"expectedRevision":rev,"operationId":uuid(),"divisionId":div,"teams":[{"id":team,"name":name,"locked":locked,"playerIds":[member]}]});
+    let edit = |rev, update: Value| json!({"type":"changeTeam","leagueId":l["id"],"seasonId":l["seasonId"],"expectedRevision":rev,"operationId":uuid(),"teamId":team,"edit":update});
+    dispatch(&mut db, PROFILE, roster(1, true, "Team One")).unwrap();
+    assert!(dispatch(
+        &mut db,
+        PROFILE,
+        edit(2, json!({"type":"rename","name":"River"}))
+    )
+    .unwrap_err()
+    .starts_with("LOCKED"));
+    assert!(dispatch(&mut db, PROFILE, roster(2, false, "Team One"))
+        .unwrap_err()
+        .starts_with("LOCKED"));
+    let unlock = edit(2, json!({"type":"lock","locked":false}));
+    assert!(dispatch(&mut db, &uuid(), unlock.clone())
+        .unwrap_err()
+        .starts_with("NOT_FOUND"));
+    let ack = dispatch(&mut db, PROFILE, unlock.clone()).unwrap();
+    assert_eq!(dispatch(&mut db, PROFILE, unlock).unwrap(), ack);
+    assert!(dispatch(
+        &mut db,
+        PROFILE,
+        edit(2, json!({"type":"rename","name":"River"}))
+    )
+    .unwrap_err()
+    .starts_with("STALE"));
+    dispatch(
+        &mut db,
+        PROFILE,
+        edit(3, json!({"type":"rename","name":"River"})),
+    )
+    .unwrap();
+    assert!(dispatch(&mut db, PROFILE, roster(4, false, "Team One"))
+        .unwrap_err()
+        .starts_with("CONFLICT"));
+    let current = opened(&mut db, &l);
+    assert_eq!(current["teams"][0]["name"], "River");
+    assert_eq!(current["teams"][0]["playerIds"], json!([member]));
+    assert_eq!(current["runs"][0]["teams"][0]["name"], "Team One");
+    let audit: String = db
+        .query_row(
+            "SELECT changes FROM local_league_changes WHERE league_id=? AND revision=4",
+            [l["id"].as_str().unwrap()],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let audit: Value = serde_json::from_str(&audit).unwrap();
+    assert_eq!(audit["action"], "team.renamed");
+    assert_eq!(audit["before"]["name"], "Team One");
+    assert_eq!(audit["after"]["name"], "River");
+}
+
 fn uuid() -> String {
     Uuid::new_v4().to_string()
 }

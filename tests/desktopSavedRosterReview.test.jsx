@@ -18,6 +18,10 @@ function view(data) {
       client={{}}
       onSaved={vi.fn()}
       onChooseDivision={vi.fn()}
+      selectedTeamId={null}
+      onChooseTeam={vi.fn()}
+      onTeamSaved={vi.fn()}
+      teamHeadingRef={undefined}
     />
   );
 }

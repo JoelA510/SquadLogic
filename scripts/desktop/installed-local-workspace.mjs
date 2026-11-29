@@ -46,10 +46,14 @@ async function readRoster(page) {
       seen.add(player.source);
       players.push({ id: playerId, source: player.source });
     }
-    result.push({ id, name, players: players.sort((a, b) => a.id.localeCompare(b.id)) });
+    const locked = name === 'U10 River';
+    await expect(
+      roster.getByText(locked ? 'Roster locked' : 'Roster editable', { exact: true })
+    ).toBeVisible();
+    result.push({ id, name, locked, players: players.sort((a, b) => a.id.localeCompare(b.id)) });
   }
   assert.equal(new Set(result.map((team) => team.id)).size, 2);
-  assert.deepEqual(result.map((team) => team.name).sort(), ['U10 Team 01', 'U10 Team 02']);
+  assert.deepEqual(result.map((team) => team.name).sort(), ['U10 River', 'U10 Team 02']);
   assert.equal(new Set(result.flatMap((team) => team.players.map((player) => player.id))).size, 24);
   assert.deepEqual(
     [...seen].sort(),
@@ -100,18 +104,18 @@ async function checkSeasonGame(page, initial) {
     await expect(page.getByText('Reviewed schedule applied.', { exact: true })).toBeVisible();
   }
   const game = page.getByRole('button', {
-    name: /^Open U10 Team 0[12] vs U10 Team 0[12] East grass · 2026-09-05 · 10:00–11:00$/,
+    name: /^Open (U10 River vs U10 Team 02|U10 Team 02 vs U10 River) East grass · 2026-09-05 · 10:00–11:00$/,
   });
   await expect(game).toHaveCount(1);
   if (initial) {
     await game.click();
     const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('U10 Team 01 score', { exact: true }).fill('0');
+    await dialog.getByLabel('U10 River score', { exact: true }).fill('0');
     await dialog.getByLabel('U10 Team 02 score', { exact: true }).fill('2');
     await dialog.getByRole('button', { name: 'Save score', exact: true }).click();
     await expect(page.getByText('Game score saved.', { exact: true })).toBeVisible();
   }
-  const homeFirst = (await game.getAttribute('aria-label')).startsWith('Open U10 Team 01');
+  const homeFirst = (await game.getAttribute('aria-label')).startsWith('Open U10 River');
   await expect(game.locator('..')).toContainText(homeFirst ? 'Score 0–2' : 'Score 2–0');
 }
 
@@ -214,6 +218,27 @@ export async function checkLocalWorkspace(page, phase, marker, evidence) {
     await page.getByRole('button', { name: 'Generate teams', exact: true }).click();
     await page.getByRole('button', { name: 'Save roster', exact: true }).click();
     await expect(page.getByText('Roster saved for U10.', { exact: true })).toBeVisible();
+    const originalTeam = page.getByRole('button', { name: 'U10 Team 01', exact: true });
+    const originalId = await originalTeam.getAttribute('data-team-id');
+    await originalTeam.press('Enter');
+    await page.getByRole('button', { name: 'Rename team', exact: true }).press('Enter');
+    const name = page.getByLabel('New team name', { exact: true });
+    await expect(name).toBeFocused();
+    await name.fill('U10 River');
+    await name.press('Enter');
+    const heading = page.getByRole('heading', { name: 'U10 River', exact: true });
+    await expect(heading).toBeFocused();
+    await expect(page.getByRole('button', { name: 'U10 River', exact: true })).toHaveAttribute(
+      'data-team-id',
+      originalId
+    );
+    await page.getByRole('button', { name: 'Lock roster', exact: true }).press('Space');
+    await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+    await page.keyboard.press('Tab');
+    const confirm = page.getByRole('button', { name: 'Confirm lock', exact: true });
+    await expect(confirm).toBeFocused();
+    await confirm.press('Enter');
+    await expect(heading).toBeFocused();
     const teams = await readRoster(page);
     await checkSeasonGame(page, true);
     const pin = randomInt(100000, 1000000).toString();

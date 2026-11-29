@@ -64,6 +64,8 @@ evolves. If you are about to make a decision one of these covers, read it first.
     latest full revision and edit that. Every migration ships with a revert
     and a smoke script under `docs/sql/`.
 
+**Test a portable league in both directions.** Give each administrator a turn editing the same record and have one deliberately restore an earlier value. Check fixture deletions, recipient-only practices and later roster saves through the same import path. A clean copy proves that records can travel once. Returning the file exercises shared identities, revision order and decisions about another administrator's changes.
+
 ## Frontend patterns
 
 12. **Side effects never live inside React state updaters.** StrictMode

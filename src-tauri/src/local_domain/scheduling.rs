@@ -198,6 +198,9 @@ pub(crate) fn validate_restored_schedule(
     season: &str,
 ) -> std::result::Result<(), String> {
     let valid = || -> Result<()> {
+        if let Some(settings) = seasons::settings(db, season)? {
+            seasons::validate_fixture_dates(db, season, &settings)?;
+        }
         let facilities = facilities::read(db, league, season, 0)?;
         validation::game_placements(&facilities, &records::saved_games(db, season)?)?;
         validation::practice_placements(&facilities, &records::saved_practices(db, season)?)?;

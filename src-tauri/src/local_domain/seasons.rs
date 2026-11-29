@@ -106,6 +106,18 @@ pub(super) fn save_settings(
             return Err(Error("CONFLICT: A saved fixture uses the current season clock. Keep that time zone or create a separate season.".into()))
         }
     }
+    validate_fixture_dates(db, season, &next)?;
+    db.execute(
+        "UPDATE local_seasons SET time_zone=?,start_date=?,end_date=? WHERE id=?",
+        params![next.time_zone, next.start_date, next.end_date, season],
+    )?;
+    Ok((
+        json!({"seasonId":season,"revision":revision,"settings":next}),
+        json!({"seasonId":season,"before":previous,"after":next}),
+    ))
+}
+
+pub(super) fn validate_fixture_dates(db: &Connection, season: &str, next: &Settings) -> Result<()> {
     if db.query_row("SELECT EXISTS(SELECT 1 FROM local_practices WHERE season_id=? AND (first_date<? OR last_date>?))",params![season,next.start_date,next.end_date],|r|r.get::<_,bool>(0))?{
         return Err(Error("CONFLICT: The new season dates would exclude a saved practice series.".into()))
     }
@@ -122,14 +134,7 @@ pub(super) fn save_settings(
             next.game_instants(&slot_date, &start_time, &end_time)?;
         }
     }
-    db.execute(
-        "UPDATE local_seasons SET time_zone=?,start_date=?,end_date=? WHERE id=?",
-        params![next.time_zone, next.start_date, next.end_date, season],
-    )?;
-    Ok((
-        json!({"seasonId":season,"revision":revision,"settings":next}),
-        json!({"seasonId":season,"before":previous,"after":next}),
-    ))
+    Ok(())
 }
 
 pub(super) fn write_scope(

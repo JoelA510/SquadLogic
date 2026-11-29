@@ -204,6 +204,19 @@ pub(super) fn validate_change(action: &str, changes: &Value) -> Result<()> {
                                 super::model::Content::Facility { data, .. } => {
                                     crate::local_domain::validate_portable_facility(&data)?
                                 }
+                                super::model::Content::Schedule { season, data } => {
+                                    check(super::model::valid_id(&season))?;
+                                    data.validate_history(row["lineage"].as_str().ok_or(INVALID)?)?;
+                                }
+                                super::model::Content::RemovedFixture { season, before } => {
+                                    check(
+                                        super::model::valid_id(&season)
+                                            && matches!(before.kind(), "game" | "practice"),
+                                    )?;
+                                    before.validate_history(
+                                        row["lineage"].as_str().ok_or(INVALID)?,
+                                    )?;
+                                }
                                 super::model::Content::RemovedBlackout { before, .. } => {
                                     crate::local_domain::validate_portable_facility(&before)?
                                 }

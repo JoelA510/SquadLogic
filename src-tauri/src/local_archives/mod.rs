@@ -171,8 +171,9 @@ fn read_archive(path: &Path, passphrase: &str) -> Result<(Archive, String)> {
     }
     let mut reader = HashingReader(BufReader::new(file), Sha256::new());
     let clear = encryption::decrypt(&mut reader, meta.len(), passphrase)?;
-    let archive: Archive = serde_json::from_slice(&clear).map_err(|_| INVALID)?;
+    let mut archive: Archive = serde_json::from_slice(&clear).map_err(|_| INVALID)?;
     archive.validate()?;
+    archive.canonicalize_exceptions()?;
     Ok((archive, format!("{:x}", reader.1.finalize())))
 }
 #[cfg(test)]

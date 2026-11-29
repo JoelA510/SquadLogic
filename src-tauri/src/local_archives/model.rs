@@ -74,6 +74,10 @@ pub(super) enum Content {
         label: String,
         active: bool,
     },
+    RemovedFixture {
+        season: String,
+        before: super::schedule::Entry,
+    },
     RemovedBlackout {
         season: String,
         before: Value,
@@ -100,6 +104,15 @@ pub(super) struct ScheduleRules {
 }
 
 impl Content {
+    pub(super) fn exception_lineage(&self) -> Option<String> {
+        match self {
+            Self::Schedule {
+                season,
+                data: super::schedule::Entry::Exceptions { schedule_kind, .. },
+            } => Some(super::schedule::exception_id(season, schedule_kind)),
+            _ => None,
+        }
+    }
     pub fn kind(&self) -> &'static str {
         match self {
             Self::League { .. } => "league",
@@ -117,9 +130,27 @@ impl Content {
                 _ => "unknownFacility",
             },
             Self::Subfield { .. } => "subfield",
+            Self::RemovedFixture { before, .. } => {
+                if before.kind() == "game" {
+                    "removedGame"
+                } else {
+                    "removedPractice"
+                }
+            }
             Self::RemovedBlackout { .. } => "removedBlackout",
             Self::Schedule { data, .. } => data.kind(),
             Self::History { .. } => "history",
+        }
+    }
+
+    pub(super) fn write_phase(&self) -> &'static str {
+        match self {
+            // Release the season's single staged slot before its replacement claims it.
+            Self::Schedule {
+                data: super::schedule::Entry::Run { status, .. },
+                ..
+            } if status != "staged" => "finishedScheduleRun",
+            _ => self.kind(),
         }
     }
 
@@ -137,6 +168,7 @@ impl Content {
             Self::RosterRun { revision, .. } => format!("Roster revision {revision}"),
             Self::Subfield { label, .. } => label.clone(),
             Self::Schedule { data, .. } => data.label(),
+            Self::RemovedFixture { before, .. } => before.label(),
             Self::RemovedBlackout { before, .. } => format!(
                 "{} closure, {}",
                 before["reason"].as_str().unwrap_or_default(),
@@ -245,7 +277,7 @@ impl Archive {
     pub fn build(league: String, source: Source, mut records: Vec<Record>) -> Result<Self> {
         records.sort_by(|a, b| a.lineage.cmp(&b.lineage));
         let archive = Self {
-            schema_version: 3,
+            schema_version: 4,
             archive_id: Uuid::new_v4().to_string(),
             league_lineage: league,
             source,
@@ -257,8 +289,22 @@ impl Archive {
         Ok(archive)
     }
 
+    /// Early archives used the local season key for a newly recorded exception collection.
+    /// Adapt those identities after verifying the digest of the selected file.
+    pub(super) fn canonicalize_exceptions(&mut self) -> Result<()> {
+        for row in &mut self.records {
+            if let Some(id) = row.content.exception_lineage() {
+                row.lineage = id;
+            }
+            normalize_exception_history(&mut row.content)?;
+        }
+        self.records.sort_by(|a, b| a.lineage.cmp(&b.lineage));
+        self.digest = records_digest(&self.records)?;
+        self.validate()
+    }
+
     pub fn validate(&self) -> Result<()> {
-        if !(1..=3).contains(&self.schema_version) {
+        if !(1..=4).contains(&self.schema_version) {
             return Err("ARCHIVE_VERSION: The league archive schema is unsupported.".into());
         }
         if !valid_id(&self.archive_id)
@@ -288,6 +334,27 @@ impl Archive {
                 .map(|r| (r.lineage.as_str(), &r.content)),
         )
     }
+}
+
+pub(super) fn normalize_exception_history(content: &mut Content) -> Result<()> {
+    if let Content::History {
+        action, changes, ..
+    } = content
+    {
+        if action == "importLeagueArchive" {
+            if let Some(rows) = changes.get_mut("versions").and_then(Value::as_array_mut) {
+                for row in rows {
+                    if row["after"]["data"]["entry"] == "exceptions" {
+                        let source: Content =
+                            serde_json::from_value(row["after"].clone()).map_err(|_| INVALID)?;
+                        row["lineage"] =
+                            serde_json::json!(source.exception_lineage().ok_or(INVALID)?);
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn timestamp(value: &str) -> bool {
@@ -399,6 +466,11 @@ pub(super) fn validate_graph<'a>(
             }
             Content::Subfield { field, label, .. } => {
                 kind(field, "field") && matches!(label.as_str(), "Full" | "Half A" | "Half B")
+            }
+            Content::RemovedFixture { season, before } => {
+                kind(season, "season")
+                    && matches!(before.kind(), "game" | "practice")
+                    && before.validate(season, &ids)?
             }
             Content::RemovedBlackout { season, before } => {
                 crate::local_domain::validate_portable_facility(before)?;

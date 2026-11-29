@@ -178,6 +178,55 @@ impl Entry {
             }
         })
     }
+    /// Historical placements can refer to retired teams or slots. Check their own typed fields.
+    pub fn validate_history(&self, id: &str) -> Result<()> {
+        match self {
+            Self::Game {
+                division,
+                home_team,
+                away_team,
+                slot,
+                week,
+                start,
+                end,
+                published,
+                score,
+            } => crate::local_domain::validate_portable_fixture(
+                "games",
+                &json!({"id":id,"divisionId":division,"homeTeamId":home_team,
+                    "awayTeamId":away_team,"slotId":slot,"weekIndex":week,"start":start,"end":end,"published":published,"scored":score.is_some(),"score":score}),
+                true,
+            ),
+            Self::Practice {
+                division,
+                team,
+                slot,
+                first_date,
+                last_date,
+                locked,
+            } => crate::local_domain::validate_portable_fixture(
+                "practices",
+                &json!({"id":id,"divisionId":division,"teamId":team,"slotId":slot,
+                    "firstDate":first_date,"lastDate":last_date,"locked":locked}),
+                false,
+            ),
+            Self::Run { .. } | Self::Exceptions { .. } => {
+                if self.validate("", &BTreeMap::new())? {
+                    Ok(())
+                } else {
+                    Err(INVALID.into())
+                }
+            }
+        }
+    }
+    pub fn removal_guard(&self) -> Option<String> {
+        match self {
+            Self::Game { published, score, .. } if *published || score.is_some() =>
+                Some("The game is Published or has a saved score. Review its protection in Games before removing it.".into()),
+            Self::Practice {locked:true,..} => Some("Unlock the practice in Practices before removing it.".into()),
+            _ => None,
+        }
+    }
     pub fn protected_reason(&self, incoming: &Self, label: &str) -> Option<String> {
         match (self,incoming){
             (Self::Game{published,score,division,home_team,away_team,slot,week,start,end,..}, Self::Game{division:d,home_team:h,away_team:a,slot:s,week:w,start:t,end:e,..})

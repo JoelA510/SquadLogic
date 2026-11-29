@@ -14,6 +14,8 @@ The Windows installer includes the browser runtime and opens a local profile pic
 
 **Fully validated on a private Windows qualification build.** From an empty local profile, import 24 synthetic players, save two teams, exit the process, open the same league and compare both team IDs and every membership. A second empty league stays distinct. The same records survive an in-place upgrade and ordinary reinstallation. Explicit local-data removal returns to an empty profile picker. The workstation check used a separate application identity and local cryptographic build inputs. The shipping installer and independent Windows runner have their own qualification.
 
+**Updating a league from a file.** The import preview lists fixtures removed since an earlier exchange. Removing one requires an explicit choice. A Published or scored game and a locked practice keep their protections. If an administrator deliberately restores an earlier team name, the next exchange shows the name change for review. A league copy retains its roster history and the revision needed for the next local save.
+
 ## Shared fixture and roster history
 
 The database records versions for games, scores, practices, dated practice exceptions, teams and player memberships. Organization administrators can retrieve them by fixture, team or player. Changes recorded after the history migration show the time, actor and the field or team names used at the time. An ordinary schedule save may write a fixture several times in one transaction. Its history records the previous placement and the final placement together.

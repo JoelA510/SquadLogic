@@ -4,7 +4,7 @@ use super::{
 };
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) const DATABASE: &str =
     "ARCHIVE_DATABASE: The local database could not finish this archive operation.";
@@ -119,12 +119,11 @@ pub(super) fn read(conn: &Connection, profile: &str, league: &str) -> Result<Loc
     let mut rows = db(q.query([league]))?;
     while let Some(row) = db(rows.next())? {
         let local: String = db(row.get(0))?;
-        let lineage: String = db(row.get(1))?;
+        let mut lineage: String = db(row.get(1))?;
         if let Some(raw) = db(row.get::<_, Option<String>>(2))? {
-            baseline.insert(
-                lineage.clone(),
-                serde_json::from_str(&raw).map_err(|_| INVALID)?,
-            );
+            let content: Content = serde_json::from_str(&raw).map_err(|_| INVALID)?;
+            lineage = content.exception_lineage().unwrap_or(lineage);
+            baseline.insert(lineage.clone(), content);
         }
         mapped.insert(local, lineage);
     }
@@ -209,7 +208,10 @@ pub(super) fn read(conn: &Connection, profile: &str, league: &str) -> Result<Loc
     let mut ids = BTreeMap::new();
     for record in &mut records {
         let local = record.lineage.clone();
-        record.lineage = map(&local);
+        record.lineage = record
+            .content
+            .exception_lineage()
+            .unwrap_or_else(|| map(&local));
         ids.insert(record.lineage.clone(), local);
     }
     let mut q =
@@ -220,6 +222,9 @@ pub(super) fn read(conn: &Connection, profile: &str, league: &str) -> Result<Loc
             lineage: db(r.get(0))?,
             content: serde_json::from_str(&db(r.get::<_, String>(1))?).map_err(|_| INVALID)?,
         });
+    }
+    for row in &mut records {
+        super::model::normalize_exception_history(&mut row.content)?;
     }
     let mut removals = BTreeMap::new();
     for row in &records {
@@ -280,6 +285,34 @@ pub(super) fn read(conn: &Connection, profile: &str, league: &str) -> Result<Loc
         return Err("ARCHIVE_SIZE: The league has too many records for one archive.".into());
     }
     records.extend(removed);
+    // Absence alone cannot authorize deletion: only a fixture this copy previously shared
+    // can have a portable removal. A first export never claims unrelated recipient fixtures.
+    let present: BTreeSet<_> = records.iter().map(|r| r.lineage.as_str()).collect();
+    let removed_fixtures: Vec<_> = baseline
+        .iter()
+        .filter_map(|(id, content)| {
+            if present.contains(id.as_str()) {
+                return None;
+            }
+            let removed = match content {
+                Content::Schedule { season, data }
+                    if matches!(data.kind(), "game" | "practice") =>
+                {
+                    Content::RemovedFixture {
+                        season: season.clone(),
+                        before: data.clone(),
+                    }
+                }
+                Content::RemovedFixture { .. } => content.clone(),
+                _ => return None,
+            };
+            Some(Record {
+                lineage: id.clone(),
+                content: removed,
+            })
+        })
+        .collect();
+    records.extend(removed_fixtures);
     let mut q = db(conn.prepare("SELECT actor,name FROM local_archive_actors WHERE league_id=?"))?;
     let actors = db(db(q.query_map([league], |r| Ok((r.get(0)?, r.get(1)?))))?
         .collect::<rusqlite::Result<BTreeMap<String, String>>>())?;

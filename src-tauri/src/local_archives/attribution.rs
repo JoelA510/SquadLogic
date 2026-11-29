@@ -1,6 +1,6 @@
 use super::model::{Archive, Content, Record};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct Attribution<'a> {
     pub actor: &'a str,
@@ -10,6 +10,15 @@ pub(super) struct Attribution<'a> {
 /// Index recorded changes once. A missing historical actor stays unknown. An exporter's profile
 /// cannot stand in for the person who last edited a facility, roster or registration.
 pub(super) fn by_record(archive: &Archive) -> BTreeMap<String, Attribution<'_>> {
+    recorded(archive, None)
+}
+
+/// Only unseen edits can distinguish a deliberate return to a former value from a repeated file.
+/// Opening an independent copy adds its initial import receipt, which does not edit the source values.
+pub(super) fn recorded<'a>(
+    archive: &'a Archive,
+    seen: Option<&BTreeSet<&str>>,
+) -> BTreeMap<String, Attribution<'a>> {
     let mut entries = BTreeMap::new();
     let mut roster_revisions = BTreeMap::new();
     for Record { lineage, content } in &archive.records {
@@ -21,6 +30,9 @@ pub(super) fn by_record(archive: &Archive) -> BTreeMap<String, Attribution<'_>> 
         }
     }
     for row in &archive.records {
+        if seen.is_some_and(|ids| ids.contains(row.lineage.as_str())) {
+            continue;
+        }
         let Content::History {
             actor,
             occurred,
@@ -91,11 +103,16 @@ pub(super) fn by_record(archive: &Archive) -> BTreeMap<String, Attribution<'_>> 
             }
             "importLeagueArchive" => {
                 for version in changes["versions"].as_array().into_iter().flatten() {
-                    record(version["lineage"].as_str());
+                    if seen.is_none() || !version["before"].is_null() {
+                        record(version["lineage"].as_str());
+                    }
                 }
             }
             _ => (),
         }
+    }
+    if seen.is_some() {
+        return entries;
     }
     for Record { lineage, content } in &archive.records {
         if let Content::Player {

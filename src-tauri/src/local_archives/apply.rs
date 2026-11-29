@@ -96,6 +96,8 @@ pub(super) fn differences(archive: &Archive, local: Option<&LocalRecords>) -> Re
         .flat_map(|v| &v.archive.records)
         .map(|v| (v.lineage.as_str(), &v.content))
         .collect();
+    let known = current.keys().copied().collect::<BTreeSet<_>>();
+    let unseen = super::attribution::recorded(archive, Some(&known));
     let mut changes = Vec::new();
     for incoming in &archive.records {
         let old = current.get(incoming.lineage.as_str()).copied();
@@ -104,7 +106,12 @@ pub(super) fn differences(archive: &Archive, local: Option<&LocalRecords>) -> Re
         }
         let removal_transition = matches!(
             (old.map(Content::kind), incoming.content.kind()),
-            (Some("blackout"), "removedBlackout") | (Some("removedBlackout"), "blackout")
+            (Some("blackout"), "removedBlackout")
+                | (Some("removedBlackout"), "blackout")
+                | (Some("game"), "removedGame")
+                | (Some("removedGame"), "game")
+                | (Some("practice"), "removedPractice")
+                | (Some("removedPractice"), "practice")
         );
         if !removal_transition && old.is_some_and(|v| v.kind() != incoming.content.kind()) {
             return Err(INVALID.into());
@@ -117,13 +124,22 @@ pub(super) fn differences(archive: &Archive, local: Option<&LocalRecords>) -> Re
         {
             return Err("ARCHIVE_CONFLICT: An immutable history entry already exists with different contents.".into());
         }
-        let baseline = local.and_then(|v| v.baseline.get(&incoming.lineage));
-        // An independent local edit survives an archive whose source copy has not changed.
+        let mut baseline = local.and_then(|v| v.baseline.get(&incoming.lineage));
         if old.is_some() && baseline == Some(&incoming.content) {
-            continue;
+            if !unseen.contains_key(&incoming.lineage) {
+                continue;
+            }
+            // A peer deliberately returned to a former value. Let the recipient choose.
+            baseline = None;
         }
         let mut fields = Vec::new();
-        let (replacement, action) = if removal_transition {
+        let fixture_transition = removal_transition
+            && !matches!(incoming.content.kind(), "blackout" | "removedBlackout");
+        let (replacement, action) = if fixture_transition {
+            let removing = matches!(incoming.content, Content::RemovedFixture { .. });
+            fields.push(json!({"field":"Fixture","before":old.map(Content::label),"incoming":if removing {"Remove fixture"} else {"Restore fixture"},"conflict":true}));
+            (None, if removing { "remove" } else { "restore" })
+        } else if removal_transition {
             let removing = matches!(incoming.content, Content::RemovedBlackout { .. });
             let matched = matches!((old,&incoming.content),(Some(Content::Facility{season:Some(local_season),data}),Content::RemovedBlackout{season,before}) if local_season==season&&data==before);
             fields.push(json!({"field":"Closure","before":if removing{"Saved"}else{"Removed"},"incoming":if removing{"Removed"}else{"Restore closure"},"conflict":!matched}));
@@ -168,7 +184,13 @@ pub(super) fn differences(archive: &Archive, local: Option<&LocalRecords>) -> Re
         } else {
             (None, "add")
         };
-        let blocked_reason = if let Some(Content::Team {
+        let blocked_reason = if let (
+            Some(Content::Schedule { data, .. }),
+            Content::RemovedFixture { .. },
+        ) = (old, &incoming.content)
+        {
+            data.removal_guard()
+        } else if let Some(Content::Team {
             locked: true, name, ..
         }) = old
         {
@@ -331,19 +353,36 @@ pub(super) fn confirm(
         .archive
         .records
         .iter()
-        .any(|r| r.content.kind() == "scheduleRun");
+        .any(|r| matches!(r.content.kind(), "scheduleRun" | "rosterRun"));
     let starting_revision = if archived_review {
         stage.archive.source.revision.max(1)
     } else {
         0
     };
-    let revision = stage.base_revision.map_or(starting_revision, |n| {
-        if selected.is_empty() {
-            n
-        } else {
-            n + 1
-        }
-    });
+    let highest_roster = stage
+        .archive
+        .records
+        .iter()
+        .filter_map(|row| match &row.content {
+            Content::RosterRun { revision, .. } if selected.contains(row.lineage.as_str()) => {
+                Some(*revision)
+            }
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0);
+    let revision = stage
+        .base_revision
+        .map_or(starting_revision.max(highest_roster), |n| {
+            if selected.is_empty() {
+                n
+            } else {
+                n.saturating_add(1).max(highest_roster)
+            }
+        });
+    if revision == i64::MAX {
+        return Err(INVALID.into());
+    }
     let previous_records: BTreeMap<_, _> = target
         .as_ref()
         .into_iter()
@@ -396,18 +435,19 @@ pub(super) fn confirm(
         "gameSlot",
         "blackout",
         "removedBlackout",
+        "removedGame",
+        "removedPractice",
         "game",
         "practice",
         "scheduleExceptions",
+        "finishedScheduleRun",
         "scheduleRun",
         "history",
     ] {
-        for row in stage
-            .archive
-            .records
-            .iter()
-            .filter(|r| r.content.kind() == kind && selected.contains(r.lineage.as_str()))
-        {
+        for row in stage.archive.records.iter().filter(|r| {
+            selected.contains(r.lineage.as_str())
+                && result_records[&r.lineage].write_phase() == kind
+        }) {
             let id = local(&row.lineage);
             let result = &result_records[&row.lineage];
             match result {
@@ -494,6 +534,19 @@ pub(super) fn confirm(
                 } => {
                     wrote(tx.execute("INSERT INTO local_field_subunits(id,field_id,label,active) VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET label=excluded.label,active=excluded.active WHERE field_id=excluded.field_id",params![id,local(field),label,active]))?;
                 }
+                Content::RemovedFixture { season, before } => {
+                    if matches!(
+                        previous_records.get(&row.lineage),
+                        Some(Content::Schedule { .. })
+                    ) {
+                        let sql = match before.kind() {
+                            "game" => "DELETE FROM local_games WHERE season_id=? AND id=? AND published=0 AND NOT EXISTS(SELECT 1 FROM local_scores WHERE game_id=local_games.id)",
+                            "practice" => "DELETE FROM local_practices WHERE season_id=? AND id=? AND locked=0",
+                            _ => return Err(INVALID.into()),
+                        };
+                        wrote(tx.execute(sql, params![local(season), id]))?;
+                    }
+                }
                 Content::RemovedBlackout { season, .. } => {
                     if matches!(
                         previous_records.get(&row.lineage),
@@ -517,19 +570,14 @@ pub(super) fn confirm(
             }
             let baseline = serde_json::to_string(&row.content).map_err(|_| INVALID)?;
             let data = serde_json::to_string(result).map_err(|_| INVALID)?;
-            db(tx.execute("INSERT INTO local_archive_records(league_id,local_id,lineage,baseline) VALUES (?,?,?,?) ON CONFLICT(league_id,local_id) DO UPDATE SET baseline=excluded.baseline",params![league,id,row.lineage,baseline]))?;
+            db(tx.execute("INSERT INTO local_archive_records(league_id,local_id,lineage,baseline) VALUES (?,?,?,?) ON CONFLICT(league_id,local_id) DO UPDATE SET lineage=excluded.lineage,baseline=excluded.baseline",params![league,id,row.lineage,baseline]))?;
             db(tx.execute("INSERT INTO local_archive_versions(league_id,operation_id,lineage,before_content,after_content) VALUES (?,?,?,?,?)",params![league,operation,row.lineage,previous_records.get(&row.lineage).map(|v|serde_json::to_string(v)).transpose().map_err(|_|INVALID)?,data]))?;
         }
     }
-    let seasons: BTreeSet<_> = result_records
-        .values()
-        .filter_map(|c| match c {
-            Content::Schedule { season, .. } => Some(season),
-            _ => None,
-        })
-        .collect();
-    for season in seasons {
-        crate::local_domain::validate_restored_schedule(&tx, &league, &local(season))?;
+    for (id, content) in &result_records {
+        if matches!(content, Content::Season { .. }) {
+            crate::local_domain::validate_restored_schedule(&tx, &league, &local(id))?;
+        }
     }
     for lineage in historical_ids {
         db(tx.execute("INSERT INTO local_archive_records(league_id,local_id,lineage,baseline) VALUES (?,?,?,NULL) ON CONFLICT(league_id,lineage) DO NOTHING",params![league,local(&lineage),lineage]))?;

@@ -213,7 +213,7 @@ pub(super) fn move_game(
     matches.retain(|g| g.id != key);
     matches.push(edited.clone());
     validation::game_people(db, season, &matches, &HashSet::from([key]))?;
-    validation::game_placements(&current, &matches, &HashSet::from([key]))?;
+    validation::game_placements(&current, &matches, &HashSet::from([key]), false)?;
     let affected = db.execute("INSERT INTO local_games(id,season_id,division_id,home_team_id,away_team_id,slot_id,week,kickoff,end_time,published) VALUES(?,?,?,?,?,?,?,?,?,0) ON CONFLICT(id) DO UPDATE SET slot_id=excluded.slot_id,week=excluded.week,kickoff=excluded.kickoff,end_time=excluded.end_time WHERE local_games.season_id=excluded.season_id",
     params![key,season,edited.division_id,edited.home_team_id,edited.away_team_id,edited.slot_id,edited.week_index,edited.start,edited.end])?;
     if affected != 1 {

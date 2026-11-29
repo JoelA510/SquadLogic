@@ -12,6 +12,16 @@ mod records;
 mod tests;
 #[path = "schedule_validation.rs"]
 mod validation;
+pub(super) use validation::game_slot_availability;
+
+pub(super) fn game_slots_share_ground(
+    facility: &Value,
+    placed: &Value,
+    other_slot_id: &str,
+) -> Result<bool> {
+    let other = validation::find_slot(facility, "gameSlots", other_slot_id)?;
+    validation::same_ground(facility, placed, other)
+}
 
 #[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -295,6 +305,7 @@ pub(crate) fn validate_restored_schedule(
     league: &str,
     season: &str,
     changed: &HashSet<String>,
+    independent_copy: bool,
 ) -> std::result::Result<(), String> {
     let valid = || -> Result<()> {
         let facilities = facilities::read(db, league, season, 0)?;
@@ -306,7 +317,7 @@ pub(crate) fn validate_restored_schedule(
             &records::saved_practices(db, season)?,
         )?;
         let changed: HashSet<&str> = changed.iter().map(String::as_str).collect();
-        validation::game_placements(&facilities, &games, &changed)?;
+        validation::game_placements(&facilities, &games, &changed, independent_copy)?;
         validation::practice_placements(&facilities, &practices, &changed)?;
         validation::game_people(db, season, &games, &changed)?;
         validation::practice_people(db, season, &facilities, &practices, &changed)?;

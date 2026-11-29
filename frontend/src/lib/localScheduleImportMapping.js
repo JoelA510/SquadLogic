@@ -115,8 +115,8 @@ export function resolveLocalScheduleFile(kind, table, snapshot, facilities, choi
           externalRef: r.gameId ?? null,
           date: r.date,
           week: r.weekIndex,
-          startTime: r.startTime,
-          endTime: r.endTime,
+          startTime: r.status === 'tbd' ? null : r.startTime,
+          endTime: r.status === 'tbd' ? null : r.endTime,
         }))
       : [];
   const practices =

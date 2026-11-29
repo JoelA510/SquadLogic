@@ -263,6 +263,17 @@ pub(super) fn save_game(
                 placed["field_subunit_id"].as_str(),
                 &g.date,
             )?;
+            let (active, closed) = scheduling::game_slot_availability(data, placed)?;
+            if !active {
+                report
+                    .warnings
+                    .push(json!({"row":g.row,"code":"inactive-field"}));
+            }
+            if closed {
+                report
+                    .warnings
+                    .push(json!({"row":g.row,"code":"game-during-field-closure"}));
+            }
             let outside = availability::external_load(data, slot, &g.date, &g.date, None)?;
             let capacity = data["gameSlots"]
                 .as_array()
@@ -279,7 +290,22 @@ pub(super) fn save_game(
             if outside > 0 && outside + local as usize >= capacity as usize {
                 return Err(Error(format!("CONFLICT: File row {} uses game availability already booked by another season. Change its time or field, or exclude the row.",g.row)));
             }
-            if db.query_row("SELECT EXISTS(SELECT 1 FROM local_games g WHERE g.season_id=?1 AND g.id<>?2 AND g.kickoff<?3 AND ?4<g.end_time AND (g.slot_id=?5 OR g.home_team_id IN (?6,?7) OR g.away_team_id IN (?6,?7)))",params![s,key,end,clock,slot,home,away],|r|r.get::<_,bool>(0))?{report.warnings.push(json!({"row":g.row,"code":"game-overlap"}));}
+            let mut concurrent = db.prepare(
+                "SELECT slot_id, home_team_id IN (?5,?6) OR away_team_id IN (?5,?6)
+                 FROM local_games WHERE season_id=?1 AND id<>?2 AND kickoff<?3 AND ?4<end_time",
+            )?;
+            let bookings = concurrent.query_map(params![s, key, end, clock, home, away], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?))
+            })?;
+            for booking in bookings {
+                let (other_slot, same_team) = booking?;
+                if same_team || scheduling::game_slots_share_ground(data, placed, &other_slot)? {
+                    report
+                        .warnings
+                        .push(json!({"row":g.row,"code":"game-overlap"}));
+                    break;
+                }
+            }
             db.execute("INSERT INTO local_games(id,season_id,division_id,home_team_id,away_team_id,slot_id,week,kickoff,end_time,published) VALUES(?,?,?,?,?,?,?,?,?,0) ON CONFLICT(id) DO UPDATE SET division_id=excluded.division_id,home_team_id=excluded.home_team_id,away_team_id=excluded.away_team_id,slot_id=excluded.slot_id,week=excluded.week,kickoff=excluded.kickoff,end_time=excluded.end_time WHERE local_games.season_id=excluded.season_id",params![key,s,division,home,away,slot,g.week,clock,end])?;
             if previous_tbd.is_some() {
                 history::set_tbd(db, s, &key, None)?;

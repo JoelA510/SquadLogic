@@ -1419,7 +1419,13 @@ pub(super) fn confirm_from(
             matches!(&r.content,Content::Schedule{season:s,data:super::schedule::Entry::Game{..}|super::schedule::Entry::Practice{..}} if s==season)
                 .then(||local(&r.lineage)).filter(|id|selected.contains(r.lineage.as_str())&&!imported.contains(id))
         }).collect();
-        crate::local_domain::validate_restored_schedule(&tx, &league, &local(season), &touched)?;
+        crate::local_domain::validate_restored_schedule(
+            &tx,
+            &league,
+            &local(season),
+            &touched,
+            target.is_none(),
+        )?;
     }
     let affected: BTreeSet<_> = stage
         .archive

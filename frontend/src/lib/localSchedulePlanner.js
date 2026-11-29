@@ -84,11 +84,14 @@ function teamsFor(snapshot) {
 function groundLimits(facilities, teams, findings) {
   const fields = new Map(facilities.fields.map((f) => [f.id, f]));
   const venues = new Map(facilities.locations.map((v) => [v.id, v]));
+  const subfields = new Map(
+    (facilities.fieldSubunits ?? []).map((subfield) => [subfield.id, subfield])
+  );
   const ages = new Map((facilities.fieldAgeLimits ?? []).map((a) => [a.fieldId, a]));
   const activeDivisions = [...new Set(teams.map((t) => t.divisionId))];
   return (slot, until) => {
     const field = fields.get(slot.field_id);
-    const ending = [field, venues.get(field?.location_id)]
+    const ending = [field, venues.get(field?.location_id), subfields.get(slot.field_subunit_id)]
       .filter((r) => r?.effective_to && r.effective_to < until)
       .sort((a, b) => a.effective_to.localeCompare(b.effective_to))[0];
     if (ending)

@@ -56,6 +56,75 @@ fn an_older_subfield_journal_reopens_and_rolls_back_unless_an_end_date_was_later
 }
 
 #[test]
+fn overlapping_import_slots_on_the_same_ground_require_confirmation_for_distinct_teams() {
+    let mut l = League::new();
+    let field = l.field();
+    let first = game_plan(game_row(&l, &field));
+    apply_file(&mut l, &first);
+    let mut second = game_plan(game_row(&l, &field));
+    second["entities"] = json!([
+        {"kind":"team","key":"new:north","name":"North","parent":l.div},
+        {"kind":"team","key":"new:south","name":"South","parent":l.div}
+    ]);
+    let row = &mut second["games"][0];
+    row["home"] = json!("new:north");
+    row["away"] = json!("new:south");
+    row["externalRef"] = json!("second-match");
+    row["startTime"] = json!("10:30");
+    row["endTime"] = json!("11:30");
+    let report = preview(&mut l, &second).unwrap();
+    assert_eq!(report["warnings"], json!([{"row":2,"code":"game-overlap"}]));
+    assert!(l.send(json!({"type":"applyScheduleFile","plan":second,"previewToken":report["previewToken"],"confirmChanges":false})).unwrap_err().starts_with("CONFIRM"));
+    assert_eq!(l.read()["games"].as_array().unwrap().len(), 1);
+    let mut adjacent = second.clone();
+    adjacent["games"][0]["startTime"] = json!("11:00");
+    adjacent["games"][0]["endTime"] = json!("12:00");
+    assert_eq!(preview(&mut l, &adjacent).unwrap()["warnings"], json!([]));
+    let different = l.facility(json!({"kind":"location","name":"East","lighting_available":true}));
+    let other = l.facility(json!({"kind":"field","location_id":different,"name":"East Ground","active":true,"supports_halves":false,"priority_rating":1}));
+    let mut other_field = second.clone();
+    other_field["games"][0]["field"] = other;
+    assert_eq!(
+        preview(&mut l, &other_field).unwrap()["warnings"],
+        json!([])
+    );
+    apply_file(&mut l, &second);
+    assert_eq!(l.read()["games"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn importing_a_game_on_an_inactive_or_closed_field_requires_review() {
+    let mut l = League::new();
+    let venue = l.facility(json!({"kind":"location","name":"Meadow","lighting_available":true}));
+    let mut ground = json!({"kind":"field","name":"North","location_id":venue,"active":true,"supports_halves":false,"priority_rating":1});
+    let field = l.facility(ground.clone());
+    for (start, end) in [("10:00", "11:00"), ("11:00", "12:00")] {
+        l.facility(json!({"kind":"gameSlot","field_id":field,"slot_date":"2026-09-12","start_time":start,"end_time":end,"capacity":1,"week_index":2}));
+    }
+    ground["id"] = field.clone();
+    ground["active"] = json!(false);
+    l.facility(ground);
+    l.facility(json!({"kind":"blackout","scope":"location","scopeId":venue,"blackoutFrom":"2026-09-12","blackoutUntil":"2026-09-12","allDay":false,"startMinutes":630,"endMinutes":660,"reason":"maintenance"}));
+    let plan = game_plan(game_row(&l, &field));
+    let proposal = preview(&mut l, &plan).unwrap();
+    assert_eq!(
+        proposal["warnings"],
+        json!([{"row":2,"code":"inactive-field"},{"row":2,"code":"game-during-field-closure"}])
+    );
+    assert!(l.send(json!({"type":"applyScheduleFile","plan":plan,"previewToken":proposal["previewToken"],"confirmChanges":false})).unwrap_err().starts_with("CONFIRM"));
+    assert_eq!(l.read()["games"], json!([]));
+    let mut later = plan.clone();
+    later["games"][0]["startTime"] = json!("11:00");
+    later["games"][0]["endTime"] = json!("12:00");
+    assert_eq!(
+        preview(&mut l, &later).unwrap()["warnings"],
+        json!([{"row":2,"code":"inactive-field"}])
+    );
+    let applied = apply_file(&mut l, &plan);
+    assert_eq!(applied["warnings"], proposal["warnings"]);
+}
+
+#[test]
 fn file_game_preview_apply_reimport_rollback_and_score_are_scoped_and_atomic() {
     let mut l = League::new();
     let field = l.field();

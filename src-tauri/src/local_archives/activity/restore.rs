@@ -355,5 +355,11 @@ pub(super) fn write(
             .then(|| local(id))
         })
         .collect();
-    crate::local_domain::validate_restored_schedule(tx, &scope.league, &scope.season, &touched)
+    crate::local_domain::validate_restored_schedule(
+        tx,
+        &scope.league,
+        &scope.season,
+        &touched,
+        false,
+    )
 }

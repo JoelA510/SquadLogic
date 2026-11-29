@@ -364,7 +364,7 @@ pub(super) fn review(db: &Connection, league: &str, season: &str, review: &Revie
                 .map(|g| g.id.as_str())
                 .collect();
             game_people(db, season, &games, &changed)?;
-            game_placements(&facility, &games, &changed)
+            game_placements(&facility, &games, &changed, false)
         }
         Kind::Practices => {
             if !review.byes.is_empty() {
@@ -606,6 +606,7 @@ pub(super) fn game_placements(
     facility: &Value,
     games: &[Game],
     changed: &HashSet<&str>,
+    independent_copy: bool,
 ) -> Result<()> {
     let mut usage = HashMap::<&str, usize>::new();
     // Recorded imports can contain a doubleheader. Reserve every untouched fixture
@@ -638,7 +639,6 @@ pub(super) fn game_placements(
                     "A game's kickoff, end or week does not match its saved slot.",
                 ));
             }
-            let field = find_slot(facility, "fields", text(slot, "field_id")?)?;
             facility_limits::subfield_placement(
                 facility,
                 slot["field_subunit_id"].as_str(),
@@ -650,16 +650,18 @@ pub(super) fn game_placements(
                 Some(&g.division_id),
                 text(slot, "slot_date")?,
             )?;
-            if field["active"] != true {
-                return Err(invalid("Choose an active field for the game."));
-            }
-            if list(facility, "closures")?
-                .iter()
-                .any(|c| closed_game(c, field, slot))
-            {
-                return Err(invalid(
-                    "A venue or field blackout covers this game's kickoff.",
-                ));
+            // A full independent copy carries bookings made before a later closure or deactivation.
+            // New placements and changes to an existing league still check current ground conditions.
+            if !independent_copy {
+                let (active, closed) = game_slot_availability(facility, slot)?;
+                if !active {
+                    return Err(invalid("Choose an active field for the game."));
+                }
+                if closed {
+                    return Err(invalid(
+                        "A venue or field blackout covers this game's kickoff.",
+                    ));
+                }
             }
         }
         let used = usage.entry(&g.slot_id).or_default();
@@ -707,6 +709,16 @@ pub(super) fn same_ground(facility: &Value, a: &Value, b: &Value) -> Result<bool
         }
     };
     Ok(a["field_subunit_id"] == b["field_subunit_id"] || full(a)? || full(b)?)
+}
+pub(in crate::local_domain) fn game_slot_availability(
+    facility: &Value,
+    slot: &Value,
+) -> Result<(bool, bool)> {
+    let field = find_slot(facility, "fields", text(slot, "field_id")?)?;
+    let closed = list(facility, "closures")?
+        .iter()
+        .any(|closure| closed_game(closure, field, slot));
+    Ok((field["active"] == true, closed))
 }
 fn closed_game(c: &Value, field: &Value, slot: &Value) -> bool {
     let scope = (c["scope"] == "field" && c["scopeId"] == field["id"])

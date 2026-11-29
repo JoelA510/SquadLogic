@@ -259,6 +259,9 @@ fn transferred_schedule_file_jobs_keep_mapping_provenance_and_guarded_undo() {
     let field = write(
         json!({"type":"saveFacility","record":{"kind":"field","name":"Park ground","location_id":loc["id"],"supports_halves":false,"active":true,"priority_rating":1}}),
     );
+    write(
+        json!({"type":"saveFacility","record":{"kind":"blackout","scope":"field","scopeId":field["id"],"blackoutFrom":"2026-09-12","blackoutUntil":"2026-09-12","allDay":true,"reason":"maintenance"}}),
+    );
     let external = uuid();
     let plan = json!({"kind":"games","entities":[{"kind":"outside","key":"new:visitors","name":"Visiting club","parent":division}],
         "games":[{"row":2,"division":division,"home":home,"away":"new:visitors","field":field["id"],"date":"2026-09-12","startTime":"10:00","endTime":"11:00","week":1,"externalRef":external},
@@ -272,10 +275,38 @@ fn transferred_schedule_file_jobs_keep_mapping_provenance_and_guarded_undo() {
         json!({"type":"applyScheduleFile","plan":plan,"sourceLabel":"opening schedule.xlsx","previewToken":preview_file["previewToken"],"confirmChanges":true}),
     );
     assert_eq!(job["created"], 2);
+    assert_eq!(
+        job["warnings"],
+        json!([{"row":2,"code":"game-during-field-closure"}])
+    );
     let file = f.file();
     export(&v, s, league, &file);
     let archive = open(&file, PASSPHRASE).unwrap();
-    hosted_import_scheduler_receipt_roundtrip(&f, &archive);
+    // A later scheduling run deliberately replaces the imported fixture. Give that
+    // separate scenario an open ground, while the original file keeps its warning.
+    let scenario = f.vault("later-scheduler-source");
+    let account = scenario
+        .create("Scheduling reviewer".into(), None, None)
+        .unwrap();
+    let selected = preview(&scenario, &account.session, None, &file);
+    let club = confirm(&scenario, &account.session, &selected, &uuid(), &[]).unwrap();
+    let id = club["leagueId"].as_str().unwrap();
+    let ground = act(
+        &scenario,
+        &account.session,
+        json!({"type":"readFacilities","leagueId":id,"seasonId":club["seasonId"]}),
+    );
+    seasonal_write(
+        &scenario,
+        &account.session,
+        id,
+        &club["seasonId"],
+        json!({"type":"removeBlackout","blackoutId":ground["closures"][0]["id"]}),
+    );
+    let later_file =
+        f.0.join("Open ground for a later scheduling run.squadlogic");
+    export(&scenario, &account.session, id, &later_file);
+    hosted_import_scheduler_receipt_roundtrip(&f, &open(&later_file, PASSPHRASE).unwrap());
     let mut rejected = archive.clone();
     let row = rejected
         .records
@@ -371,7 +402,10 @@ fn transferred_schedule_file_jobs_keep_mapping_provenance_and_guarded_undo() {
             .as_array()
             .unwrap()
             .iter()
-            .find(|r| r["sourceLabel"] == "opening schedule.xlsx" && r["status"] == "completed")
+            .find(|r| {
+                r["sourceLabel"] == "opening schedule.xlsx"
+                    && r["status"] == "completedWithWarnings"
+            })
             .unwrap();
         receipt.clone()
     };
@@ -2172,6 +2206,11 @@ fn separate_profiles_share_one_canonical_slot_with_a_booked_game_and_keep_enroll
         other,
         json!({"type":"changeSchedule","edit":{"type":"apply","runId":staged["runId"]}}),
     );
+    // The administrator closes the pitch after the unscored match was already booked.
+    write(
+        other,
+        json!({"type":"saveFacility","record":{"kind":"blackout","scope":"field","scopeId":field["id"],"blackoutFrom":"2026-09-12","blackoutUntil":"2026-09-12","allDay":true,"reason":"weather"}}),
+    );
     let path = files.file();
     export(&source, s, league, &path);
     let received = files.vault("other");
@@ -2204,6 +2243,20 @@ fn separate_profiles_share_one_canonical_slot_with_a_booked_game_and_keep_enroll
     );
     assert_eq!(sched["games"][0]["slotId"], selected[0]);
     assert_ne!(sched["games"][0]["id"], game);
+    let closure_state = act(
+        &received,
+        t,
+        json!({"type":"readFacilities","leagueId":dest,"seasonId":copied["seasonId"]}),
+    );
+    assert_eq!(closure_state["closures"][0]["reason"], "weather");
+    let placement = json!({"type":"changeSchedule","operationId":uuid(),"expectedRevision":copied["revision"],"leagueId":dest,
+        "seasonId":copied["seasonId"],"edit":{"type":"moveGame","gameId":sched["games"][0]["id"],"slotId":selected[0]}});
+    assert!(received
+        .with_connection(t, |db, profile| local_domain::dispatch(
+            db, profile, placement
+        ))
+        .unwrap_err()
+        .contains("blackout"));
     assert_eq!(read(&received, t, dest)["players"][0]["status"], "pending");
     let before_update = read(&received, t, dest);
     let earlier = preview(&received, t, Some(dest), &before_sharing);

@@ -93,6 +93,28 @@ describe('offline season generation uses the live game and dated practice engine
       recordId: field,
     });
   });
+  it('respects the selected subfield’s inclusive retirement date in games and practice series', async () => {
+    const f = fixture();
+    const half = { id: uid(70), field_id: field, label: 'Half A', effective_to: '2026-09-11' };
+    Object.assign(f.facilities, { fieldSubunits: [half] });
+    for (const slot of [f.facilities.gameSlots[0], f.facilities.practiceSlots[0]]) {
+      Object.assign(slot, { field_subunit_id: half.id });
+    }
+    const games = () => prepareLocalSchedule({ ...f, kind: 'games' });
+    const review = await games();
+    expect(review.assignments).toHaveLength(0);
+    expect(review.findings).toContainEqual({
+      code: 'ground-availability-ended',
+      slotId: gameslot,
+      recordId: half.id,
+    });
+    const practice = await prepareLocalSchedule({ ...f, kind: 'practices' });
+    expect(practice.assignments.length).toBeGreaterThan(0);
+    for (const series of practice.assignments)
+      expect(series.lastDate <= half.effective_to).toBe(true);
+    half.effective_to = '2026-09-12';
+    expect((await games()).assignments).toHaveLength(1);
+  });
   it('requires a division reservation for mixed eligibility on an open field and honors an eligible reservation', async () => {
     const f = fixture(),
       older = uid(71);

@@ -140,6 +140,28 @@ describe('local schedule file workflow', () => {
     await client.preview(league.id, league.seasonId, 7, practice.plan);
     expect(inv.mock.calls[0][1].request.plan.practices).toHaveLength(2);
   });
+  it('retains a dated TIME TBD game when its worksheet gives a time but no field', () => {
+    const missingGround = [...row];
+    missingGround[4] = '';
+    const result = resolveLocalScheduleFile(
+      'games',
+      flat([header, missingGround]),
+      snapshot,
+      facilities
+    );
+    expect(result.issues).toEqual([expect.objectContaining({ row: 2, status: 'tbd' })]);
+    expect(result.plan.games).toEqual([
+      expect.objectContaining({
+        field: null,
+        date: '2026-09-12',
+        startTime: null,
+        endTime: null,
+        home: teams[0].id,
+        away: teams[1].id,
+        externalRef: 'match-A',
+      }),
+    ]);
+  });
   it('requires a second review for overwrite and follows the named history receipt through a recoverable undo', async () => {
     const item = {
       id: jobId,

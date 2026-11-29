@@ -71,6 +71,8 @@ fn receipt(v: &Value) -> Result<()> {
                         "outside-season-dates"
                             | "no-practice-weekday-in-date-range"
                             | "game-overlap"
+                            | "inactive-field"
+                            | "game-during-field-closure"
                             | "saved-slot-capacity-retained"
                             | "slot-overlaps-another"
                             | "team-practices-same-day"

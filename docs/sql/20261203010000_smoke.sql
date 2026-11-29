@@ -4,8 +4,8 @@ BEGIN
         AND tgenabled='O' AND NOT tgisinternal) <> 7 THEN
         RAISE EXCEPTION 'The seven fixture and roster history sources are required';
     END IF;
-    IF (SELECT count(*) FROM pg_class WHERE oid IN ('public.league_record_versions'::regclass,
-        'public.league_revision_counters'::regclass) AND relrowsecurity) <> 2 THEN
+    IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid='public.league_record_versions'::regclass)
+       OR NOT (SELECT reloptions @> ARRAY['security_invoker=true'] FROM pg_class WHERE oid='public.league_revision_counters'::regclass) THEN
         RAISE EXCEPTION 'Organization history requires row-level security';
     END IF;
 END;

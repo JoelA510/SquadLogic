@@ -1,12 +1,8 @@
 -- Capture changes made through existing hosted writers as well as desktop sync.
 -- The transaction that writes a fixture or a roster also writes its history.
-CREATE TABLE public.league_revision_counters (
-    organization_id uuid PRIMARY KEY REFERENCES public.organizations(id) ON DELETE CASCADE,
-    revision bigint NOT NULL CHECK (revision > 0)
-);
 CREATE TABLE public.league_record_versions (
     organization_id uuid NOT NULL REFERENCES public.organizations(id) ON DELETE CASCADE,
-    revision bigint NOT NULL CHECK (revision > 0),
+    revision bigint GENERATED ALWAYS AS IDENTITY CHECK (revision > 0),
     transaction_id xid8 NOT NULL,
     command_at timestamptz NOT NULL DEFAULT statement_timestamp(),
     kind text NOT NULL CHECK (kind IN ('game','score','practice','practiceException','team','membership','unplaced')),
@@ -32,10 +28,12 @@ CREATE INDEX league_record_versions_player_idx
     ON public.league_record_versions (organization_id,related_id,revision DESC) WHERE kind='membership';
 CREATE INDEX league_record_versions_practice_exception_idx
     ON public.league_record_versions (organization_id,related_id,revision DESC) WHERE kind='practiceException';
-ALTER TABLE public.league_revision_counters ENABLE ROW LEVEL SECURITY;
+-- Each committed version adds one to the organization watermark. Sequence IDs
+-- identify individual events and may commit out of allocation order. A later
+-- commit therefore invalidates a review even when its ID is below the current max.
+CREATE VIEW public.league_revision_counters WITH (security_invoker=true) AS
+ SELECT organization_id,count(*) AS revision FROM public.league_record_versions GROUP BY organization_id;
 ALTER TABLE public.league_record_versions ENABLE ROW LEVEL SECURITY;
-CREATE POLICY league_revision_admin_read ON public.league_revision_counters FOR SELECT TO authenticated
-    USING (public.is_org_admin(organization_id));
 CREATE POLICY league_record_versions_admin_read ON public.league_record_versions FOR SELECT TO authenticated
     USING (public.is_org_admin(organization_id));
 REVOKE ALL ON public.league_revision_counters, public.league_record_versions FROM PUBLIC, anon, authenticated, service_role;
@@ -81,12 +79,16 @@ CREATE FUNCTION public.append_league_record_version(
     p_org uuid,p_kind text,p_record uuid,p_related uuid,p_previous jsonb,p_current jsonb
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $function$
 DECLARE
-    next_revision bigint;
     in_progress public.league_record_versions%ROWTYPE;
 BEGIN
     IF p_previous IS NOT DISTINCT FROM p_current THEN RETURN; END IF;
     -- During ON DELETE CASCADE the organization itself has already gone.
     IF NOT EXISTS (SELECT 1 FROM public.organizations o WHERE o.id=p_org) THEN RETURN; END IF;
+    -- Ordinary independent league writes can proceed together. An exclusive
+    -- restore has already compared the league watermark and must finish first.
+    IF NOT pg_try_advisory_xact_lock_shared(hashtextextended('league-history:'||p_org::text,0)) THEN
+        RAISE EXCEPTION 'A league restore is in progress. Refresh and retry your change.' USING ERRCODE='40001';
+    END IF;
     -- A schedule save temporarily detaches a game while swapping slots. A single
     -- command must expose the state before the save and its final outcome.
     SELECT v.* INTO in_progress FROM public.league_record_versions v
@@ -103,15 +105,9 @@ BEGIN
         END IF;
         RETURN;
     END IF;
-    -- The per-organization row lock makes cursors follow commit order, including
-    -- when several administrators save fixtures in concurrent transactions.
-    INSERT INTO public.league_revision_counters AS counter(organization_id,revision)
-        VALUES (p_org,1)
-        ON CONFLICT (organization_id) DO UPDATE SET revision=counter.revision+1
-        RETURNING revision INTO next_revision;
     INSERT INTO public.league_record_versions
-        (organization_id,revision,transaction_id,kind,record_id,related_id,previous_value,current_value,previous_labels,current_labels,actor_id,actor_name)
-    VALUES (p_org,next_revision,pg_current_xact_id(),p_kind,p_record,p_related,p_previous,p_current,
+        (organization_id,transaction_id,kind,record_id,related_id,previous_value,current_value,previous_labels,current_labels,actor_id,actor_name)
+    VALUES (p_org,pg_current_xact_id(),p_kind,p_record,p_related,p_previous,p_current,
         public.league_version_labels(p_org,p_kind,p_previous),public.league_version_labels(p_org,p_kind,p_current),auth.uid(),
         (SELECT nullif(btrim(p.full_name),'') FROM public.profiles p WHERE p.id=auth.uid()));
 END;
@@ -150,6 +146,28 @@ $function$;
 REVOKE ALL ON FUNCTION public.league_version_values(jsonb,text[]),
     public.append_league_record_version(uuid,text,uuid,uuid,jsonb,jsonb),
     public.capture_league_record_version() FROM PUBLIC, anon, authenticated, service_role;
+
+-- The foreign-key cascade runs after the parent vanishes. Record its departing
+-- memberships while both names are still visible. The normal membership
+-- trigger folds the subsequent delete into this same version.
+CREATE FUNCTION public.capture_departing_roster_labels() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $function$
+DECLARE member public.team_players%rowtype;
+BEGIN
+ FOR member IN SELECT m.* FROM public.team_players m WHERE m.organization_id=OLD.organization_id AND
+    ((TG_TABLE_NAME='teams' AND m.team_id=OLD.id) OR (TG_TABLE_NAME='players' AND m.player_id=OLD.id))
+    ORDER BY m.team_id,m.player_id FOR UPDATE OF m LOOP
+   PERFORM public.append_league_record_version(OLD.organization_id,'membership',member.team_id,member.player_id,
+     public.league_version_values(to_jsonb(member),ARRAY['team_id','player_id','role','source']),NULL);
+ END LOOP;
+ RETURN OLD;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.capture_departing_roster_labels() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER before_team_roster_departure BEFORE DELETE ON public.teams
+FOR EACH ROW EXECUTE FUNCTION public.capture_departing_roster_labels();
+CREATE TRIGGER before_player_roster_departure BEFORE DELETE ON public.players
+FOR EACH ROW EXECUTE FUNCTION public.capture_departing_roster_labels();
 
 CREATE TRIGGER capture_game_versions AFTER INSERT OR UPDATE OR DELETE ON public.game_assignments
 FOR EACH ROW EXECUTE FUNCTION public.capture_league_record_version('game','id','','season_settings_id,game_slot_id,slot_id,field_id,home_team_id,away_team_id,division,week_index,start,end,assignment_source,published,published_at,published_by,external_ref');

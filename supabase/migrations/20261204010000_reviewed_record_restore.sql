@@ -13,6 +13,18 @@ ALTER TABLE public.league_restore_receipts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.league_restore_receipts FROM PUBLIC,anon,authenticated,service_role;
 INSERT INTO public.audit_actions(action) VALUES ('league.version_restored') ON CONFLICT DO NOTHING;
 
+-- Field imports carry a date and a wall time. The scheduler chooses the first
+-- occurrence in a repeated hour and refuses a time skipped by the season clock.
+CREATE FUNCTION public.league_slot_wall_instant(wall timestamp,zone text)
+RETURNS timestamptz LANGUAGE sql STABLE STRICT SET search_path='' AS $function$
+ WITH anchor AS (SELECT wall AT TIME ZONE name AS instant FROM pg_timezone_names WHERE name=zone),
+ possibilities AS (SELECT (wall-((probe AT TIME ZONE zone)-(probe AT TIME ZONE 'UTC'))) AT TIME ZONE 'UTC' AS value
+   FROM anchor CROSS JOIN LATERAL (VALUES(instant-interval '24 hours'),(instant),(instant+interval '24 hours')) p(probe))
+ SELECT min(value) FROM possibilities WHERE value AT TIME ZONE zone=wall;
+$function$;
+REVOKE ALL ON FUNCTION public.league_slot_wall_instant(timestamp,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.league_slot_wall_instant(timestamp,text) TO authenticated;
+
 CREATE FUNCTION public.preview_league_record_restore(p_organization_id uuid,p_source_revision bigint,p_side text)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path='' AS $function$
 DECLARE
@@ -20,6 +32,7 @@ DECLARE
     desired jsonb; current_fields jsonb; target_fields jsonb;
     base_revision bigint; blocked text; target_team uuid; current_team uuid; assignments integer;
     fixture public.game_assignments%rowtype; historical_slot public.game_slots%rowtype;
+    season_zone text;
     placement constant text[]=ARRAY['game_slot_id','slot_id','field_id','week_index','start','end'];
 BEGIN
     IF auth.uid() IS NULL OR NOT public.is_org_admin(p_organization_id) THEN
@@ -38,9 +51,14 @@ BEGIN
         SELECT jsonb_object_agg(k,val) INTO current_fields FROM jsonb_each(to_jsonb(fixture)) f(k,val) WHERE k=ANY(placement);
         SELECT jsonb_object_agg(k,val) INTO target_fields FROM jsonb_each(desired) f(k,val) WHERE k=ANY(placement);
         SELECT * INTO historical_slot FROM public.game_slots gs WHERE gs.organization_id=p_organization_id AND gs.id=(desired->>'game_slot_id')::uuid;
+        SELECT timezone INTO season_zone FROM public.season_settings WHERE organization_id=p_organization_id AND id=fixture.season_settings_id;
+        historical_slot.start=coalesce(historical_slot.start,public.league_slot_wall_instant(historical_slot.slot_date+historical_slot.start_time,season_zone));
+        historical_slot."end"=coalesce(historical_slot."end",public.league_slot_wall_instant(historical_slot.slot_date+historical_slot.end_time,season_zone));
         IF fixture.id IS NULL OR v.previous_value IS NULL OR v.current_value IS NULL THEN
             blocked='Select a reschedule of an existing game. Creating or canceling a game requires the season schedule.';
-        ELSIF (v.previous_value-placement) IS DISTINCT FROM (v.current_value-placement)
+        ELSIF (v.previous_value-placement-'assignment_source') IS DISTINCT FROM (v.current_value-placement-'assignment_source')
+            OR (v.previous_value->>'assignment_source' IS DISTINCT FROM v.current_value->>'assignment_source'
+                AND NOT (v.previous_value->>'assignment_source'='auto' AND v.current_value->>'assignment_source'='manual'))
             OR (fixture.home_team_id,fixture.away_team_id,fixture.season_settings_id)
               IS DISTINCT FROM ((desired->>'home_team_id')::uuid,(desired->>'away_team_id')::uuid,(desired->>'season_settings_id')::uuid) THEN
             blocked='This version changes more than the placement or names different teams. Review the game in its season.';
@@ -56,9 +74,9 @@ BEGIN
             WHERE other.organization_id=p_organization_id AND other.id<>fixture.id AND other.start<historical_slot."end" AND other."end">historical_slot.start
             AND ARRAY[other.home_team_id,other.away_team_id] && ARRAY[fixture.home_team_id,fixture.away_team_id]) THEN
             blocked='One of these teams now plays another game during the historical slot.';
-        ELSIF (SELECT count(*) FROM public.game_assignments other JOIN public.current_game_runs cr ON cr.organization_id=other.organization_id AND cr.run_id=other.run_id
-            WHERE other.organization_id=p_organization_id AND other.id<>fixture.id AND other.game_slot_id=historical_slot.id)>=historical_slot.capacity THEN
-            blocked='The historical slot is now full. Choose another slot in the schedule.';
+        ELSIF EXISTS(SELECT FROM public.game_assignments other JOIN public.current_game_runs cr ON cr.organization_id=other.organization_id AND cr.run_id=other.run_id
+            WHERE other.organization_id=p_organization_id AND other.id<>fixture.id AND historical_slot.id IN (other.game_slot_id,other.slot_id)) THEN
+            blocked='Another game now occupies the historical slot. Choose an empty slot in the schedule.';
         END IF;
     WHEN 'score' THEN
         SELECT jsonb_build_object('score_home',s.score_home,'score_away',s.score_away,
@@ -125,7 +143,7 @@ CREATE FUNCTION public.apply_league_record_restore(p_organization_id uuid,p_sour
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $function$
 DECLARE
     actor uuid=auth.uid(); prior public.league_restore_receipts%ROWTYPE; reviewed jsonb;
-    target_id uuid; related uuid; subject_kind text; target jsonb; result jsonb; new_revision bigint;
+    target_id uuid; related uuid; subject_kind text; target jsonb; result jsonb; new_revision bigint; previous_event bigint;
 BEGIN
     IF actor IS NULL OR NOT public.is_org_admin(p_organization_id) THEN
         RAISE EXCEPTION 'Organization administration access required' USING ERRCODE='42501';
@@ -141,6 +159,9 @@ BEGIN
             RAISE EXCEPTION 'This operation already belongs to another restore' USING ERRCODE='22023';
         END IF;
         RETURN prior.result;
+    END IF;
+    IF NOT pg_try_advisory_xact_lock(hashtextextended('league-history:'||p_organization_id::text,0)) THEN
+        RAISE EXCEPTION 'Another administrator is saving this league. Refresh your restore preview.' USING ERRCODE='40001';
     END IF;
     SELECT record_id,related_id,kind INTO STRICT target_id,related,subject_kind FROM public.league_record_versions
       WHERE organization_id=p_organization_id AND revision=p_source_revision;
@@ -160,7 +181,7 @@ BEGIN
         PERFORM 1 FROM public.players WHERE organization_id=p_organization_id AND players.id=related FOR UPDATE;
         PERFORM 1 FROM public.team_players WHERE organization_id=p_organization_id AND player_id=related ORDER BY team_id FOR UPDATE;
     END IF;
-    PERFORM revision FROM public.league_revision_counters WHERE organization_id=p_organization_id FOR UPDATE;
+    SELECT coalesce(max(revision),0) INTO previous_event FROM public.league_record_versions WHERE organization_id=p_organization_id;
     reviewed=public.preview_league_record_restore(p_organization_id,p_source_revision,p_side);
     IF (reviewed->>'baseRevision')::bigint<>p_expected_revision THEN
         RAISE EXCEPTION 'The organization changed after your preview. Review the current values and confirm again.' USING ERRCODE='40001';
@@ -183,11 +204,12 @@ BEGIN
             PERFORM public.admin_update_player((reviewed->>'relatedId')::uuid,jsonb_build_object('team_id',target->'team_id'));
         ELSE RAISE EXCEPTION 'Review the fixture in its season' USING ERRCODE='22023';
     END CASE;
-    SELECT revision INTO STRICT new_revision FROM public.league_revision_counters WHERE organization_id=p_organization_id;
-    IF new_revision<=p_expected_revision THEN RAISE EXCEPTION 'The restore did not produce a new version' USING ERRCODE='40001'; END IF;
+    SELECT max(revision) INTO new_revision FROM public.league_record_versions
+      WHERE organization_id=p_organization_id AND transaction_id=pg_current_xact_id() AND command_at=statement_timestamp() AND revision>previous_event;
+    IF new_revision IS NULL THEN RAISE EXCEPTION 'The restore did not produce a new version' USING ERRCODE='40001'; END IF;
     UPDATE public.league_record_versions SET source='restore',source_revision=p_source_revision
       WHERE organization_id=p_organization_id AND transaction_id=pg_current_xact_id() AND command_at=statement_timestamp()
-        AND actor_id=actor AND revision>p_expected_revision AND revision<=new_revision;
+        AND actor_id=actor AND revision>previous_event AND revision<=new_revision;
     result=jsonb_build_object('recordId',target_id,'revision',new_revision::text,'sourceRevision',p_source_revision::text,'operationId',p_operation_id);
     PERFORM public.record_audit_event(p_organization_id,'league.version_restored','league_record_versions',target_id,
         result||jsonb_build_object('side',p_side,'kind',reviewed->>'kind','before',reviewed->'before','after',target));

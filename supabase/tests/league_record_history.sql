@@ -2,7 +2,7 @@
 BEGIN;
 \set squadlogic_fixture_include 1
 \ir _fixtures.sql
-SELECT plan(26);
+SELECT plan(28);
 
 \set orga 'a1111111-1111-1111-1111-111111111111'
 \set orgb 'b2222222-2222-2222-2222-222222222222'
@@ -43,6 +43,7 @@ SELECT ok(EXISTS(SELECT 1 FROM public.league_record_versions WHERE kind='score' 
 
 SELECT set_config('request.jwt.claim.sub',:'alice',true);
 SET LOCAL ROLE authenticated;
+SELECT revision AS before_rename FROM public.league_revision_counters WHERE organization_id=:'orga' \gset
 SELECT public.admin_update_team(:'ateam','{"name":"Renamed synthetic team"}'::jsonb);
 SELECT ok(EXISTS(SELECT 1 FROM public.league_record_versions WHERE organization_id=:'orga' AND record_id=:'ateam' AND actor_id=:'alice' AND previous_value->>'name'='A-Team' AND current_value->>'name'='Renamed synthetic team'),'normal rename RPC records actor and exact before and after values');
 SELECT is((SELECT count(*) FROM public.league_record_versions WHERE organization_id=:'orgb'),0::bigint,'org A cannot read org B history');
@@ -62,7 +63,7 @@ RESET ROLE;
 UPDATE public.teams SET notes='sample operational note' WHERE id=:'ateam';
 SELECT is((SELECT count(*) FROM public.league_record_versions WHERE organization_id=:'orga' AND kind='team' AND record_id=:'ateam'),2::bigint,'excluded and unchanged fields cause no revision churn');
 SELECT ok(NOT EXISTS(SELECT 1 FROM public.league_record_versions WHERE kind='team' AND (current_value ?| ARRAY['notes','custom_attributes','calendar_token'] OR previous_value ?| ARRAY['notes','custom_attributes','calendar_token'])),'team history stores only its approved fields');
-SELECT is((SELECT max(revision) FROM public.league_record_versions WHERE organization_id=:'orga'),(SELECT revision FROM public.league_revision_counters WHERE organization_id=:'orga'),'the org cursor includes the last visible version');
+SELECT is((SELECT revision FROM public.league_revision_counters WHERE organization_id=:'orga'),:before_rename::bigint+1,'the explicit rename advances this organization’s review watermark once');
 DO $command$ BEGIN
     PERFORM public.admin_update_team('aaaaaaaa-0000-0000-0000-000000000001','{"name":"Intermediate name"}');
     PERFORM public.admin_update_team('aaaaaaaa-0000-0000-0000-000000000001','{"name":"Reviewed final name"}');
@@ -74,5 +75,20 @@ DO $command$ BEGIN
     PERFORM public.admin_update_team('aaaaaaaa-0000-0000-0000-000000000001','{"name":"Reviewed final name"}');
 END $command$;
 SELECT is((SELECT count(*) FROM public.league_record_versions WHERE record_id=:'ateam' AND kind='team'),3::bigint,'a command returning to the original value adds no visible version');
+RESET ROLE;
+SELECT gen_random_uuid() departed_team,gen_random_uuid() departed_player \gset
+INSERT INTO public.teams(id,organization_id,division_id,name) VALUES(:'departed_team',:'orga',:'division','Historical Falcons');
+INSERT INTO public.players(id,organization_id,division_id,first_name,last_name) VALUES(:'departed_player',:'orga',:'division','River','North');
+INSERT INTO public.team_players(team_id,player_id,organization_id) VALUES(:'departed_team',:'departed_player',:'orga');
+SET LOCAL ROLE authenticated;
+SELECT public.admin_delete_team(:'departed_team');
+SELECT is((SELECT previous_labels->>'team_id' FROM public.league_record_versions WHERE kind='membership' AND record_id=:'departed_team'
+ AND related_id=:'departed_player' AND current_value IS NULL),'Historical Falcons','the ordinary team deletion preserves the departing roster’s name');
+RESET ROLE;
+INSERT INTO public.team_players(team_id,player_id,organization_id) VALUES(:'ateam',:'departed_player',:'orga');
+SET LOCAL ROLE authenticated;
+SELECT public.admin_delete_players(ARRAY[:'departed_player'::uuid]);
+SELECT is((SELECT previous_labels->>'player_id' FROM public.league_record_versions WHERE kind='membership' AND record_id=:'ateam'
+ AND related_id=:'departed_player' AND current_value IS NULL),'River North','a player deletion preserves the departed player’s roster label');
 SELECT * FROM finish();
 ROLLBACK;

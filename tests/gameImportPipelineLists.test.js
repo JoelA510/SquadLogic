@@ -155,6 +155,10 @@ const CODE_REGISTRY = {
     class: 'ready',
     why: "PR 6: the Import panel's tab list holds games, and hands the tab to ScheduleImportPanel (its own steps: mapping, preview, confirm)",
   },
+  'frontend/src/components/ColumnMapper.jsx': {
+    class: 'not-a-list',
+    why: 'type-specific mapping guidance for evaluations; game imports have their own schedule mapper',
+  },
   'frontend/src/contexts/ImportContext.jsx': {
     class: 'ready',
     why: 'PR 6: names games to leave a games job to its own panel (the context has no apply for one, and a waiting games job must not take the screen over after a reload)',

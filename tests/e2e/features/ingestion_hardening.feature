@@ -8,6 +8,14 @@ Feature: Ingestion Hardening for CSV Imports
     And I have navigated to the Data Import page
     And a valid GotSport player CSV file exists
 
+  Scenario: A registration mapper explains which columns reach the import
+    When I upload a player CSV with an unmatched first name header
+    Then the player mapper explains which registration columns are kept
+
+  Scenario: The administrator can recover after the same unsupported upload twice
+    When I choose an unsupported registration file twice
+    Then the latest rejection is announced and I can choose a CSV
+
   Scenario: Validating required fields during import
     Given I upload the GotSport player CSV file
     When the file is missing a required column such as 'first_name' or 'last_name'
@@ -24,7 +32,10 @@ Feature: Ingestion Hardening for CSV Imports
   Scenario: Materializing reciprocal buddy requests during player import
     Given I upload a GotSport player CSV file with reciprocal buddy requests
     When I apply the player CSV import
-    Then the player import should materialize reciprocal buddy pairs
+    Then the import result heading has keyboard focus
+    And the player import should materialize reciprocal buddy pairs
+    When I reload the page
+    Then the restored completed import shows full progress
 
   Scenario: Continuing from an applied player import keeps it for teaming
     Given the season has no team run yet

@@ -6,6 +6,10 @@ authors = ["SquadLogic"]
 edition = "2021"
 publish = false
 
+[workspace]
+members = ["installer-profile"]
+default-members = ["."]
+
 [build-dependencies]
 tauri-build = { version = "=2.7.1", features = [] }
 

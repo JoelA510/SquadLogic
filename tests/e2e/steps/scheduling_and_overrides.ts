@@ -1246,15 +1246,13 @@ When('I drag a game to a new time slot to resolve the conflict', async ({ page }
   await gameCard.waitFor({ state: 'visible', timeout: 10000 });
   await targetZone.waitFor({ state: 'visible', timeout: 10000 });
 
-  // 1. Hover over the game card to position the pointer
-  await gameCard.hover();
-  // 2. Press down to activate PointerSensor
+  const handle = gameCard.getByRole('button', { name: /^Drag / });
+  await handle.hover();
+  const box = await handle.boundingBox();
+  if (!box) throw new Error('The game drag handle is outside the schedule.');
   await page.mouse.down();
-  // 3. Small move to exceed the 5px distance activation constraint
-  await page.mouse.move(10, 10);
-  // 4. Hover over the target drop zone
+  await page.mouse.move(box.x + box.width / 2 + 8, box.y + box.height / 2, { steps: 4 });
   await targetZone.hover();
-  // 5. Release to complete the drop
   await page.mouse.up();
 });
 
@@ -1384,38 +1382,34 @@ Given('I am on the Practice Scheduling page', async ({ page }) => {
   ).toBeVisible({ timeout: 15000 });
 });
 
-When(
-  'I click the {string} icon on for {string}',
-  async ({ page }, _iconName: string, teamName: string) => {
-    const editBtn = page.getByRole('button', { name: /Enter Manual Override/i }).first();
-    if (await editBtn.isVisible().catch(() => false)) {
-      await editBtn.click();
-    }
-
-    // Wait for the table to load, then target the specific row
-    const row = page.locator('tr').filter({ hasText: teamName }).first();
-    await row.waitFor({ state: 'visible', timeout: 10000 });
-
-    // Target the specific button inside that row
-    await row.locator('button').first().click({ force: true });
+When('I mark the practice for {string} as a manual choice', async ({ page }, teamName: string) => {
+  const editBtn = page.getByRole('button', { name: /Enter Manual Override/i }).first();
+  if (await editBtn.isVisible().catch(() => false)) {
+    await editBtn.click();
   }
-);
+
+  const mark = page.getByRole('button', { name: `Manual choice: ${teamName}`, exact: true });
+  await expect(mark).toHaveAttribute('aria-pressed', 'false');
+  await mark.click();
+});
 
 Then(
-  'the assignment for {string} should show a {string} status',
-  async ({ page }, teamName: string, _status: string) => {
-    const row = page.locator('tr').filter({ hasText: teamName }).first();
-
-    // PracticeAssignmentList.jsx: the lock toggle is pressed when the assignment is locked.
-    await expect(row.locator('button[aria-pressed="true"]').first()).toBeVisible({ timeout: 5000 });
+  'the practice for {string} should show a staged manual choice',
+  async ({ page }, teamName: string) => {
+    const mark = page.getByRole('button', { name: `Manual choice: ${teamName}`, exact: true });
+    await expect(mark).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      page.getByText('Manual-choice mark staged. Apply the schedule to persist it.')
+    ).toBeVisible();
   }
 );
 
-Then('the lock state should be persisted to the database', async ({ page }) => {
-  // Since we removed the DB check, we verify the UI state remains stable after a brief wait
-  await page.waitForTimeout(1000);
-  const row = page.locator('tr').filter({ hasText: 'Team A' }).first();
-  await expect(row.locator('button[aria-pressed="true"]').first()).toBeVisible();
+When('I apply the manual choice', async ({ page }) => {
+  await page.getByRole('button', { name: 'Apply Schedule', exact: true }).click();
+});
+
+Then('the practice schedule should report a successful apply', async ({ page }) => {
+  await expect(page.getByRole('heading', { name: 'Practice Schedule Applied' })).toBeVisible();
 });
 
 // ── The override prompt (docs/PLAN_GRID_OVERRIDE_PROMPT.md, ruling 2) ──────
@@ -1566,13 +1560,9 @@ Given('{string} has a locked practice assignment', async ({ page }, teamName: st
     await editBtn.click();
   }
 
-  // If it's not locked yet (the toggle not pressed), click the toggle to lock it
-  const lockBtn = row.locator('button').first();
-  const isLocked = (await lockBtn.getAttribute('aria-pressed')) === 'true';
-  if (!isLocked) {
-    await lockBtn.click({ force: true });
-    await expect(row.locator('button[aria-pressed="true"]').first()).toBeVisible();
-  }
+  const mark = row.getByRole('button', { name: `Manual choice: ${teamName}`, exact: true });
+  if ((await mark.getAttribute('aria-pressed')) === 'false') await mark.click();
+  await expect(mark).toHaveAttribute('aria-pressed', 'true');
 });
 
 // Operator ruling 2 (8.6 PR 3b plan §3): every assigned practice is locked,

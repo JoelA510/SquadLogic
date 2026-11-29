@@ -413,6 +413,7 @@ const scenarioState = new WeakMap<
   {
     teams?: number;
     teamNames?: string[];
+    rename?: { id: string; previous: string; renamed: string };
     auditBefore?: Set<string>;
     validationBodies?: string[];
   }
@@ -803,6 +804,41 @@ When('I rename a synced team using the Teams page', async ({ page }) => {
   await expect(page.getByText(/Team review applied\./)).toBeVisible();
   expect(await savedTeam(renamed)).toEqual({ id, name: renamed });
   stateOf(page).teamNames = [renamed, ...names.slice(1)];
+  stateOf(page).rename = { id, previous, renamed };
+});
+
+Then('I review and restore both names from team history', async ({ page }) => {
+  const rename = stateOf(page).rename;
+  if (!rename) throw new Error('Expected the team whose name was changed');
+  const { id, previous, renamed } = rename;
+  await page.goto('/team/' + id);
+  await expect(page.getByRole('heading', { name: renamed, exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: /^Roster/ }).click();
+  await page.getByRole('button', { name: 'View roster history' }).click();
+  const change = page
+    .locator('ol > li')
+    .filter({ has: page.getByText('name · ' + previous + ' → ' + renamed, { exact: true }) });
+  for (const [side, current, proposed] of [
+    ['before', renamed, previous],
+    ['after', previous, renamed],
+  ]) {
+    // Both choices refer to the original edit, even after a new restore revision appears.
+    const version = change.filter({ hasNotText: 'restored from revision' });
+    await expect(version).toHaveCount(1);
+    await version.getByRole('button', { name: new RegExp('Review ' + side + ' revision') }).click();
+    const dialog = page.getByRole('dialog', { name: 'Review version restore' });
+    await expect(
+      dialog.getByText('name · ' + current + ' → ' + proposed, { exact: true })
+    ).toBeVisible();
+    const confirm = dialog.getByRole('button', { name: 'Confirm restore' });
+    await expect(confirm).toBeDisabled();
+    await dialog.getByRole('checkbox').check();
+    await confirm.click();
+    await expect(page.getByText(/^Restored in revision [1-9][0-9]*\.$/)).toBeVisible();
+    await expect(page.getByRole('heading', { name: proposed, exact: true })).toBeVisible();
+  }
+  await page.reload();
+  await expect(page.getByRole('heading', { name: renamed, exact: true })).toBeVisible();
 });
 
 async function expectWeekOneShortage(page: Page) {
@@ -845,6 +881,35 @@ When('I auto-generate the practice schedule and apply it', async ({ page }) => {
   });
   await expect(review.getByRole('alert')).toHaveCount(0);
 });
+
+Then(
+  'changing a saved practice between manual and automatic survives a reload',
+  async ({ page }) => {
+    await page.goto('/schedule/practice');
+    const edit = page.getByRole('button', { name: 'Enter Manual Override' });
+    const grid = page.getByRole('region', { name: 'Practice assignments' });
+    await edit.click();
+    const automatic = grid.getByRole('button', { name: /^Manual choice:/, pressed: false }).first();
+    await expect(automatic).toBeVisible();
+    const label = await automatic.getAttribute('aria-label');
+    if (!label) throw new Error('The saved practice has no manual-choice control name.');
+    const mark = grid.getByRole('button', { name: label, exact: true });
+    await expect(mark).toHaveCount(1);
+    for (const next of [true, false]) {
+      await expect(mark).toHaveAttribute('aria-pressed', String(!next));
+      await mark.click();
+      await expect(mark).toHaveAttribute('aria-pressed', String(next));
+      const review = page.getByRole('region', { name: 'Practice schedule review' });
+      await review.getByRole('button', { name: 'Apply Schedule' }).click();
+      await expect(review.getByRole('heading', { name: 'Practice Schedule Applied' })).toBeVisible({
+        timeout: BACKEND_TIMEOUT,
+      });
+      await page.reload();
+      await edit.click();
+      await expect(mark).toHaveAttribute('aria-pressed', String(next));
+    }
+  }
+);
 
 /** Rows of a CSV, honouring quoted cells, quotes and newlines inside them (formatCsv's escaping). */
 function csvRows(text: string): string[][] {

@@ -40,11 +40,7 @@ export function handleGamePersistence({ snapshot, overrides, now }) {
 export async function persistGameSnapshotTransactional(params) {
   const { snapshot, runMetadata = {} } = params;
   const { runId: snapshotRunId } = normalizeSnapshot(snapshot);
-  const effectiveRunMetadata = {
-    ...runMetadata,
-    runId: runMetadata.runId ?? snapshotRunId,
-    startedAt: runMetadata.startedAt ?? runMetadata.completedAt,
-  };
+  const effectiveRunMetadata = { ...runMetadata, runId: runMetadata.runId ?? snapshotRunId };
 
   return persistSnapshotTransactional({
     ...params,

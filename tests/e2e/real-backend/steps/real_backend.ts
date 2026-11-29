@@ -875,7 +875,25 @@ When('I auto-generate the practice schedule and apply it', async ({ page }) => {
   await expect(review.getByText(/\d+ assignments are staged for persistence\./)).toBeVisible({
     timeout: BACKEND_TIMEOUT,
   });
-  await review.getByRole('button', { name: 'Apply Schedule' }).click();
+  const [saved] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname.endsWith('/functions/v1/practice-persistence') &&
+        response.request().method() === 'POST'
+    ),
+    review.getByRole('button', { name: 'Apply Schedule' }).click(),
+  ]);
+  const { runId } = await saved.json();
+  expect(typeof runId).toBe('string');
+  const { apikey, authorization } = await saved.request().allHeaders();
+  const read = await fetch(
+    `${stackUrl()}/rest/v1/scheduler_runs?id=eq.${encodeURIComponent(runId)}&select=started_at,completed_at`,
+    { headers: { apikey, authorization } }
+  );
+  expect(read.status).toBe(200);
+  const runs = await read.json();
+  expect(runs).toHaveLength(1);
+  expect(Date.parse(runs[0].started_at)).toBeLessThanOrEqual(Date.parse(runs[0].completed_at));
   await expect(review.getByRole('heading', { name: 'Practice Schedule Applied' })).toBeVisible({
     timeout: BACKEND_TIMEOUT,
   });

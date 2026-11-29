@@ -37,12 +37,26 @@ pub(super) struct Project {
     pub client_id: Uuid,
 }
 
+/// The organization roles the deployment treats as administrators. This is the desktop's copy
+/// of the database's `is_org_admin()` role list, which admits `admin`, `tenant_admin` and
+/// `staff` (migration 20261020030000; owner decision 2026-10-20 "Staff should be treated like
+/// an admin"). The Edge Functions' `verifyOrgAdmin` and the frontend's `ADMIN_ROLES` hold the
+/// same list, and `tests/adminRolesParity.test.js` reads all four sources and holds them equal.
+/// Every other role, and a membership in any other organization, is refused.
+pub(super) const ADMIN_ROLES: [&str; 3] = ["admin", "staff", "tenant_admin"];
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Membership {
     pub organization_id: Uuid,
     pub name: String,
     pub role: String,
+}
+impl Membership {
+    /// True when this membership authorizes organization administration of `organization`.
+    pub fn administers(&self, organization: Uuid) -> bool {
+        self.organization_id == organization && ADMIN_ROLES.contains(&self.role.as_str())
+    }
 }
 
 #[derive(Clone)]

@@ -26,9 +26,16 @@ pub(super) struct View<'a> {
     pub role: &'a str,
     pub remembered: bool,
     pub connected: bool,
+    /// Whether this profile can sign this connection in again without the deployment's website:
+    /// a remembered token in the profile vault, or a refresh grant still held for the unlocked
+    /// profile. The in-memory grant is never written to the vault, so it is gone once the
+    /// profile locks or the process exits, and this reports false again.
+    pub renewable: bool,
 }
 impl Saved {
-    pub fn view(&self, connected: bool) -> View<'_> {
+    /// `held` is true when the open profile still has a refresh grant for this connection in
+    /// memory, whether or not its access token has expired.
+    pub fn view(&self, connected: bool, held: bool) -> View<'_> {
         View {
             connection_id: self.id,
             api_origin: &self.project.deployment.api_origin,
@@ -38,6 +45,7 @@ impl Saved {
             role: &self.org.role,
             remembered: self.refresh.is_some(),
             connected,
+            renewable: self.refresh.is_some() || held,
         }
     }
 }

@@ -48,11 +48,11 @@ pub(super) struct Record {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Version {
     pub lineage: Uuid,
-    revision: String,
-    actor_id: Uuid,
-    actor_name: String,
-    changed_at: String,
-    origin: String,
+    pub revision: String,
+    pub actor_id: Uuid,
+    pub actor_name: String,
+    pub changed_at: String,
+    pub origin: String,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -82,6 +82,30 @@ pub(super) struct Snapshot {
     pub actors: BTreeMap<Uuid, String>,
     pub versions: Vec<Version>,
     pub records: Vec<Record>,
+}
+impl Snapshot {
+    /// The deployment's own record of who last changed each record, by lineage. `collect`
+    /// already refused any version whose revision exceeds the pinned snapshot revision, whose
+    /// origin is not the server, or whose lineage is outside the page it arrived with, so each
+    /// entry here is a verified server actor. A lineage may carry several revisions; the
+    /// highest is the last change, and the organization's revision counter is monotonic, so an
+    /// older entry listed later never displaces it.
+    pub fn last_changes(&self) -> BTreeMap<String, (String, String)> {
+        let mut latest: BTreeMap<String, (i64, &Version)> = BTreeMap::new();
+        for v in &self.versions {
+            let Ok(number) = revision(&v.revision) else {
+                continue;
+            };
+            let key = v.lineage.to_string();
+            if latest.get(&key).is_none_or(|(prior, _)| *prior < number) {
+                latest.insert(key, (number, v));
+            }
+        }
+        latest
+            .into_iter()
+            .map(|(id, (_, v))| (id, (v.actor_name.clone(), v.changed_at.clone())))
+            .collect()
+    }
 }
 pub(super) fn revision(s: &str) -> Result<i64, String> {
     let parsed = s.parse::<i64>().map_err(|_| SNAPSHOT)?;

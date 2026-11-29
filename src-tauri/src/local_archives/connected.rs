@@ -60,6 +60,13 @@ pub(crate) struct Candidate {
     baseline: BTreeMap<String, Content>,
     pub details: Value,
 }
+/// `last_changes` is the deployment's own last-change metadata by record lineage, as
+/// `(editor name, changed at)`. It is authoritative for an incoming row: the organization
+/// recorded it against the signed-in account that made the change, while the archive's own
+/// history records are only what the snapshot happened to carry. A lineage the deployment did
+/// not record keeps the attribution derived from the archive, and the destination's current
+/// editor (`previousActor` / `previousAt`) is local and never replaced.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn preview(
     db: &mut Connection,
     profile: &str,
@@ -70,6 +77,7 @@ pub(crate) fn preview(
     actors: &BTreeMap<Uuid, String>,
     common: &BTreeMap<Uuid, Option<Value>>,
     attachments: BTreeMap<String, String>,
+    last_changes: &BTreeMap<String, (String, String)>,
 ) -> Result<Candidate> {
     let records = rows
         .into_iter()
@@ -147,6 +155,23 @@ pub(crate) fn preview(
             if baseline.contains_key(&r.lineage) && !present.contains(r.lineage.as_str()) {
                 changes.as_array_mut().ok_or(INVALID)?.push(json!({"id":r.lineage,"kind":r.content.kind(),"label":r.content.label(),"action":"remove","conflict":true,"fields":[],"blockedReason":"The server no longer returns this previously synchronized record. A supported typed removal is required before the local record can be changed."}));
             }
+        }
+    }
+    for row in changes.as_array_mut().ok_or(INVALID)? {
+        let Some(lineage) = row["id"].as_str().map(str::to_owned) else {
+            return Err(INVALID.into());
+        };
+        match last_changes.get(&lineage) {
+            Some((actor, at)) => {
+                row["actor"] = json!(actor);
+                row["at"] = json!(at);
+                row["actorOrigin"] = json!("server");
+            }
+            // An origin label the snapshot's own history supplied, not a verified server actor.
+            None if !row["actor"].is_null() || !row["at"].is_null() => {
+                row["actorOrigin"] = json!("archive")
+            }
+            None => (),
         }
     }
     let id = Uuid::new_v4().to_string();

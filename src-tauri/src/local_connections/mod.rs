@@ -123,9 +123,13 @@ pub(crate) fn run(
             let visible = all
                 .iter()
                 .map(|row| {
+                    let held = work.grants.contains_key(&row.id);
                     let signed = work.validated.contains(&row.id)
                         && work.grants.get(&row.id).is_some_and(|g| g.expires > now);
-                    row.view(signed)
+                    // A temporary sign-in whose access token has expired is still renewable
+                    // while the profile stays unlocked: `credential` falls back to the grant
+                    // held here, so Reconnect has something to use.
+                    row.view(signed, held)
                 })
                 .collect::<Vec<_>>();
             Ok(json!({"connections":visible}))
@@ -258,7 +262,7 @@ fn poll(vault: &LocalVault, session: &str, id: Uuid, provider: &Provider) -> Rep
     let outcome=vault.with_deployment(session,|db,state|{
         let a=active(state,id)?;
         match &a.stage{
-            Stage::Done{connection_id,..}=>Ok(Decision::Reply(json!({"status":"connected","connection":store::find(db,*connection_id)?.view(true)}))),
+            Stage::Done{connection_id,..}=>Ok(Decision::Reply(json!({"status":"connected","connection":store::find(db,*connection_id)?.view(true,true)}))),
             Stage::Choosing(grant)=>Ok(Decision::Choosing(a.project.clone(),grant.clone())),
             Stage::Waiting(listener)=>match listener.poll(){
                 None=>Ok(Decision::Reply(json!({"status":"waiting","attemptId":id}))),
@@ -310,7 +314,7 @@ fn select(
                 organization_id,
                 remember: was,
             } if *organization_id == org && *was == remember => Ok(Decision::Reply(
-                json!({"connection":store::find(db,*connection_id)?.view(true)}),
+                json!({"connection":store::find(db,*connection_id)?.view(true,true)}),
             )),
             _ => Err(GONE.into()),
         }
@@ -341,7 +345,7 @@ fn select(
         };
         state.grants.insert(row.id, grant);
         state.validated.insert(row.id);
-        Ok(json!({"connection":row.view(true)}))
+        Ok(json!({"connection":row.view(true,true)}))
     })
 }
 
@@ -401,6 +405,6 @@ fn resume(vault: &LocalVault, session: &str, id: Uuid, provider: &Provider) -> R
         )?;
         state.grants.insert(id, grant);
         state.validated.insert(id);
-        Ok(json!({"connection":next.view(true)}))
+        Ok(json!({"connection":next.view(true,true)}))
     })
 }

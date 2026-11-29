@@ -239,7 +239,11 @@ export default function DesktopConnections({
                 <h3>{row.organizationName}</h3>
                 <p>
                   {row.apiOrigin} Â· {row.role} Â· {row.connected ? 'Connected' : 'Offline'} Â·{' '}
-                  {row.remembered ? 'Remembered on this profile' : 'This session'}
+                  {row.remembered
+                    ? 'Remembered on this profile'
+                    : row.renewable
+                      ? 'This session Â· sign-in can be renewed until this profile locks'
+                      : 'This session'}
                 </p>
                 {confirmation === row.connectionId ? (
                   <>
@@ -263,7 +267,7 @@ export default function DesktopConnections({
                   </>
                 ) : (
                   <div className="local-actions">
-                    {(row.connected || row.remembered) && (
+                    {(row.connected || row.renewable) && (
                       <Button
                         variant="secondary"
                         disabled={action.busy}
@@ -295,7 +299,7 @@ export default function DesktopConnections({
                         Open organization in browser
                       </Button>
                     )}
-                    {(row.connected || row.remembered) && (
+                    {(row.connected || row.renewable) && (
                       <Button
                         variant="ghost"
                         disabled={action.busy}

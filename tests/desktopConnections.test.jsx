@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import DesktopConnections from '../frontend/src/components/desktop/DesktopConnections.jsx';
 import { createDesktopConnectionClient } from '../frontend/src/lib/desktopConnectionClient.js';
@@ -13,6 +13,7 @@ const row = {
   role: 'admin',
   remembered: true,
   connected: true,
+  renewable: true,
   apiOrigin: 'https://fixture.example',
   authOrigin: 'https://league.example',
 };
@@ -132,6 +133,38 @@ describe('organization connections', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel sign-in' }));
     expect(await screen.findByText('Sign-in canceled.')).toBeVisible();
     expect(invoke.mock.calls.at(-1)[1].request).toEqual({ type: 'cancel', attemptId });
+  });
+  it('reconnects a temporary sign-in the unlocked profile can still renew, and stops once it cannot', async () => {
+    // A session-only sign-in whose access token expired: not remembered, not connected, but the
+    // profile still holds its refresh grant, so the native layer reports it as renewable.
+    const expired = { ...row, connected: false, remembered: false, renewable: true };
+    const invoke = vi.fn(async (_, { request }) => {
+      if (request.type === 'list') return { connections: [expired] };
+      if (request.type === 'resume') return { connection: { ...expired, connected: true } };
+      throw Error('Unexpected command');
+    });
+    view(invoke);
+    expect(
+      await screen.findByText(/sign-in can be renewed until this profile locks/)
+    ).toBeVisible();
+    // Nothing is remembered, so there is no saved sign-in to forget.
+    expect(screen.queryByRole('button', { name: 'Forget sign-in' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
+    expect(await screen.findByText('Organization connection resumed.')).toBeVisible();
+    expect(invoke.mock.calls.map((c) => c[1].request)).toContainEqual({
+      type: 'resume',
+      connectionId,
+    });
+    // The grant is held in memory only: after a lock or a process exit the same row comes back
+    // with nothing to renew, and Reconnect is gone.
+    const locked = vi.fn(async (_, { request }) => {
+      if (request.type === 'list') return { connections: [{ ...expired, renewable: false }] };
+      throw Error('Unexpected command');
+    });
+    cleanup();
+    view(locked);
+    expect((await screen.findAllByText(/This session/)).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Reconnect' })).toBeNull();
   });
   it('binds reconnect to the chosen connection and distinguishes local disconnect from provider revocation', async () => {
     const invoke = vi

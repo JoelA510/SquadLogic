@@ -24,6 +24,7 @@ const CLOSED: &str =
     "SYNC_OPERATION: This review is no longer pending for the selected connection.";
 const PERMISSION: &str =
     "SYNC_PERMISSION: This account must be an administrator of the selected organization.";
+const APPLIED:&str="SYNC_APPLIED: The deployment applied this transfer. Resume the operation to save its confirmed receipt.";
 const STALE:&str="SYNC_STALE: The local league has changed since this review. Cancel it and review the current changes.";
 type ContentMap = BTreeMap<Uuid, Option<Value>>;
 
@@ -101,12 +102,24 @@ struct Transport<'a> {
 }
 impl<'a> Transport<'a> {
     fn new(vault: &'a LocalVault, session: &'a str, id: Uuid) -> Result<Self, String> {
-        let provider = Provider::new()?;
+        Self::with(Provider::new()?, vault, session, id)
+    }
+    /// Every upload and download guard runs through here: a transport exists only for an account
+    /// the deployment reports as an administrator of this connection's own organization, by the
+    /// role list `is_org_admin()` enforces server-side (`protocol::ADMIN_ROLES`). A saved role in
+    /// the local store never authorizes anything; the membership is read from the deployment on
+    /// each attempt.
+    fn with(
+        provider: Provider,
+        vault: &'a LocalVault,
+        session: &'a str,
+        id: Uuid,
+    ) -> Result<Self, String> {
         let (row, grant) = credential(vault, session, id, &provider)?;
         if !provider
             .memberships(&row.project, &grant)?
             .iter()
-            .any(|m| m.organization_id == row.org.organization_id && m.role == "admin")
+            .any(|m| m.administers(row.org.organization_id))
         {
             return Err(PERMISSION.into());
         }
@@ -323,17 +336,32 @@ fn cancel_push(t: &Transport, league: Uuid, op: Uuid) -> Reply {
     if i.stage == "canceled" {
         return Ok(json!({"status":"canceled"}));
     }
-    if !matches!(i.stage.as_str(), "prepared" | "review") {
+    // An applied operation is not a cancelable one: its receipt is the only correct outcome.
+    if matches!(i.stage.as_str(), "acknowledged" | "done") {
+        return Err(APPLIED.into());
+    }
+    // "confirming" is the one genuinely ambiguous stage: the confirmation may have reached the
+    // deployment and been answered by a reply this desktop never saw, so only resuming the
+    // original operation can decide it. "stale" is not ambiguous — the deployment refused the
+    // transaction before it wrote anything (`confirm_push`), so this review is safely cancelable.
+    if !matches!(i.stage.as_str(), "prepared" | "review" | "stale") {
         return Err("SYNC_PENDING: Confirmation may already have reached the server. Resume the original operation before canceling.".into());
     }
-    if i.stage == "review" {
+    if matches!(i.stage.as_str(), "review" | "stale") {
         let p = i.preview.as_ref().ok_or(CLOSED)?;
         let receipt = t.call(
             Rpc::Cancel,
             json!({"p_organization_id":scope.org,"p_preview_id":uuid(&p["previewId"])?,"p_operation_id":op}),
-        )?;
-        if receipt["status"] != "canceled" {
-            return Err(BAD.into());
+        );
+        match receipt {
+            Ok(receipt) if receipt["status"] != "canceled" => return Err(BAD.into()),
+            Ok(_) => (),
+            // Best-effort only, and only for a stale review: the deployment has already ended it,
+            // so closing its row is housekeeping and every error here is deliberately swallowed
+            // rather than leaving the administrator unable to review the current changes. A live
+            // ("review") cancellation still has to be confirmed by the deployment.
+            Err(_) if i.stage == "stale" => (),
+            Err(message) => return Err(message),
         }
     }
     t.vault
@@ -350,6 +378,8 @@ fn preview_pull(t: &Transport, league: Option<Uuid>) -> Reply {
     if refs.values().map(|f| f.byte_length).sum::<usize>() > 128 * 1024 * 1024 {
         return Err("SYNC_SIZE: This review includes more than 128 MiB of facility attachments. Use an encrypted league file.".into());
     }
+    // The deployment's verified last-change metadata, read before the snapshot is consumed.
+    let last_changes = snap.last_changes();
     let mut blobs = BTreeMap::new();
     for (sha, file) in refs {
         t.check()?;
@@ -378,13 +408,13 @@ fn preview_pull(t: &Transport, league: Option<Uuid>) -> Reply {
                 &snap.actors,
                 &baseline,
                 blobs,
+                &last_changes,
             )?;
             let id = Uuid::parse_str(stage.id()).map_err(|_| BAD)?;
             let mut details = stage.details.clone();
             details["snapshotId"] = json!(snap.snapshot_id);
             details["organizationId"] = json!(snap.organization_id);
             details["remoteRevision"] = json!(snap.revision);
-            details["versions"] = serde_json::to_value(&snap.versions).map_err(|_| BAD)?;
             let records = snap
                 .records
                 .into_iter()
@@ -588,7 +618,10 @@ fn confirm_push(t: &Transport, league: Uuid, op: Uuid, requested: Vec<Uuid>) -> 
         let applied=t.call(Rpc::Apply,json!({"p_organization_id":s.org,"p_operation_id":op,"p_preview_id":uuid(&review["previewId"])?,"p_overrides":overrides}));
         let raw = match applied {
             Err(message) if message.starts_with("SYNC_STALE:") => {
-                // An authoritative stale transaction rejection made no change. A fresh review is safe.
+                // An authoritative stale transaction rejection made no change (every 40001 the
+                // apply function raises happens before it writes), so a fresh review is safe and
+                // `cancel_push` accepts this stage. The local league keeps every edit: only the
+                // reviewed operation ends, and the next review is a new operation.
                 t.vault
                     .with_league_sync(t.session, Some(league), |db, _, _| {
                         checkpoint::advance(db, &s, op, "confirming", "stale", None, None, None)
@@ -646,7 +679,9 @@ fn confirm_push(t: &Transport, league: Uuid, op: Uuid, requested: Vec<Uuid>) -> 
         }else{
             let rows=next.into_iter().map(|(id,c)|json!({"lineage":id,"content":c})).collect();
             let actors=local.actors.iter().map(|(id,name)|Ok((Uuid::parse_str(id).map_err(|_|BAD)?,name.clone()))).collect::<Result<_,String>>()?;
-            let stage=connected::preview(db,profile,Some(league),family,sync::revision(revision)?,rows,&actors,&submitted,local.attachments)?;
+            // Reconciling this computer's own acknowledged upload: the deployment returned no
+            // version metadata with the receipt, so these rows keep their archive attribution.
+            let stage=connected::preview(db,profile,Some(league),family,sync::revision(revision)?,rows,&actors,&submitted,local.attachments,&BTreeMap::new())?;
             if required_rows(&stage.details)?.iter().any(|r|r["conflict"]==true||!r["blockedReason"].is_null()){return Err("SYNC_RECONCILE: The server confirmed this transfer, but a local change prevents reconciliation. Keep the saved operation and review the affected local records before retrying.".into())}
             let audit=Uuid::new_v4();
             stage.confirm(db,profile,audit,&BTreeSet::new(),None,|db,_|{

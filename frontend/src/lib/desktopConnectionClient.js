@@ -13,6 +13,10 @@ const connection = z.object({
   role: text,
   remembered: z.boolean(),
   connected: z.boolean(),
+  // Whether this profile can sign in again without the deployment's website: a remembered
+  // token, or a refresh grant the unlocked profile still holds in memory. The native shell and
+  // these assets ship in one installer, so the field is required rather than defaulted.
+  renewable: z.boolean(),
 });
 const poll = z.discriminatedUnion('status', [
   z.object({ status: z.literal('waiting') }),

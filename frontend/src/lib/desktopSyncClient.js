@@ -14,8 +14,12 @@ const row = z.object({
     z.object({ field: text, before: z.json(), incoming: z.json(), conflict: z.boolean() })
   ),
   blockedReason: text.nullish(),
+  // Who last changed this record where it came from, and when. `actorOrigin` says whether that
+  // is the deployment's own record of a signed-in administrator ('server') or a label the
+  // transferred archive carried ('archive'); `previousActor` / `previousAt` stay local.
   actor: text.nullish(),
   at: text.nullish(),
+  actorOrigin: z.enum(['server', 'archive']).nullish(),
   previousActor: text.nullish(),
   previousAt: text.nullish(),
 });

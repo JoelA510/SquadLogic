@@ -426,3 +426,106 @@ fn discovery_names_the_document_to_repair_on_a_misconfigured_site() {
         server.join().unwrap();
     }
 }
+
+/// A temporary sign-in stays renewable while its profile is unlocked, so Reconnect has a grant
+/// to use, and renewing it never writes the token to the profile vault.
+#[test]
+fn an_expired_session_sign_in_stays_renewable_until_the_profile_locks() {
+    let folder = Fixture::new();
+    let vault = LocalVault::new(folder.0.clone());
+    let unlocked = vault.create("Synthetic One".into(), None, None).unwrap();
+    let project = Project {
+        deployment: Deployment {
+            api_origin: "https://project.example".into(),
+            auth_origin: "https://league.example".into(),
+            public_key: "sb_publishable_fixture".into(),
+        },
+        client_id: Uuid::new_v4(),
+    };
+    let user = Uuid::new_v4();
+    let org = Membership {
+        organization_id: Uuid::new_v4(),
+        name: "Amber".into(),
+        role: "staff".into(),
+    };
+    // A session-only selection: nothing is remembered in the profile vault.
+    let id = vault
+        .with_deployment(&unlocked.session, |db, state| {
+            let saved = store::save(db, &project, user, &org, None)?;
+            state.grants.insert(
+                saved.id,
+                Grant {
+                    user,
+                    access: Zeroizing::new("fixture-access".into()),
+                    refresh: Zeroizing::new("fixture-refresh".into()),
+                    expires: seconds()? + 150,
+                },
+            );
+            state.validated.insert(saved.id);
+            Ok(saved.id)
+        })
+        .unwrap();
+    let listed = |session: &str| {
+        run(&vault, &Operations::default(), session, Action::List, |_| {
+            panic!("listing connections opened a browser")
+        })
+        .unwrap()["connections"][0]
+            .clone()
+    };
+    let signed_in = listed(&unlocked.session);
+    assert_eq!(signed_in["connected"], true);
+    assert_eq!(signed_in["remembered"], false);
+    assert_eq!(signed_in["renewable"], true);
+
+    // The access token expires with the profile still unlocked. The connection is no longer
+    // signed in, but its refresh grant is still held, so it remains renewable.
+    vault
+        .with_deployment(&unlocked.session, |_, state| {
+            let grant = state.grants.get_mut(&id).unwrap();
+            grant.expires = seconds()? - 1;
+            Ok(())
+        })
+        .unwrap();
+    let expired = listed(&unlocked.session);
+    assert_eq!(expired["connected"], false);
+    assert_eq!(expired["remembered"], false);
+    assert_eq!(expired["renewable"], true);
+
+    // Working offline deliberately drops the grant: there is nothing left to renew.
+    run(
+        &vault,
+        &Operations::default(),
+        &unlocked.session,
+        Action::Disconnect { connection_id: id },
+        |_| panic!("disconnect opened a browser"),
+    )
+    .unwrap();
+    let dropped = listed(&unlocked.session);
+    assert_eq!(dropped["renewable"], false);
+    assert_eq!(dropped["connected"], false);
+
+    // The grant lived only in the unlocked profile's session: a lock and a fresh unlock leave
+    // nothing renewable, and the vault never held the refresh token.
+    vault.lock(&unlocked.session).unwrap();
+    let again = vault.unlock(unlocked.profile.id.clone(), None).unwrap();
+    let reopened = listed(&again.session);
+    assert_eq!(reopened["renewable"], false);
+    vault
+        .with_deployment(&again.session, |db, _| {
+            assert!(store::find(db, id)?.refresh.is_none());
+            Ok(())
+        })
+        .unwrap();
+    // A remembered sign-in is renewable from the vault alone, with no grant in memory.
+    vault
+        .with_deployment(&again.session, |db, _| {
+            store::save(db, &project, user, &org, Some("remembered-refresh"))?;
+            Ok(())
+        })
+        .unwrap();
+    let remembered = listed(&again.session);
+    assert_eq!(remembered["remembered"], true);
+    assert_eq!(remembered["renewable"], true);
+    assert_eq!(remembered["connected"], false);
+    assert!(!remembered.to_string().contains("remembered-refresh"));
+}

@@ -91,25 +91,38 @@ export default function DesktopLeagueSync({
     setOperation(crypto.randomUUID());
     setAttempt((v) => v + 1);
   }
+  async function beginReview(kind, op) {
+    setNotice('');
+    setReadError('');
+    const data =
+      kind === 'push'
+        ? await client.previewPush(dest, league.id, op)
+        : await client.previewPull(dest, kind === 'pull' ? league.id : null);
+    if (data.status === 'unchanged') {
+      setNotice('There are no local changes to send to ' + dest.organizationName + '.');
+      reset();
+      return;
+    }
+    setFlow(kind);
+    setOperation(op);
+    setReview(reviewModel(data, kind === 'push' ? localName : dest.organizationName));
+    setChosen([]);
+    setStep('review');
+  }
   function start(kind, pending = null) {
+    void action.run(() => beginReview(kind, pending?.operationId || operation));
+  }
+  /**
+   * The deployment refused this confirmation because the organization or the review moved on.
+   * It wrote nothing, so the reviewed operation can be closed and the current changes reviewed
+   * again. Every local edit stays: only the operation is replaced.
+   */
+  function refreshStale() {
     void action.run(async () => {
-      setNotice('');
-      setReadError('');
-      const op = pending?.operationId || operation;
-      const data =
-        kind === 'push'
-          ? await client.previewPush(dest, league.id, op)
-          : await client.previewPull(dest, kind === 'pull' ? league.id : null);
-      if (data.status === 'unchanged') {
-        setNotice('There are no local changes to send to ' + dest.organizationName + '.');
-        reset();
-        return;
-      }
-      setFlow(kind);
-      setOperation(op);
-      setReview(reviewModel(data, kind === 'push' ? localName : dest.organizationName));
-      setChosen([]);
-      setStep('review');
+      await client.cancel(dest, 'push', league.id, operation, review?.previewId);
+      setReview(null);
+      setAttempt((value) => value + 1);
+      await beginReview('push', crypto.randomUUID());
     });
   }
   async function finish(kind, op, overrides) {
@@ -147,6 +160,9 @@ export default function DesktopLeagueSync({
     });
   }
   const pending = status?.pending;
+  // Only an outbound confirmation the deployment refused as stale is refreshable here: the
+  // native layer accepts a cancellation for it, and the next review is a new operation.
+  const stale = flow === 'push' && action.error.startsWith('SYNC_STALE:');
   return (
     <Modal
       open
@@ -176,6 +192,11 @@ export default function DesktopLeagueSync({
           </>
         )}
         {action.error && <p role="alert">{action.error}</p>}
+        {stale && (
+          <Button variant="secondary" disabled={action.busy} onClick={refreshStale}>
+            Review the current changes
+          </Button>
+        )}
         {rows === null && !readError && <p role="status">Reading this profile’s connections…</p>}
         {review ? (
           <DesktopArchiveReview
@@ -256,9 +277,13 @@ export default function DesktopLeagueSync({
                         <Button
                           disabled={action.busy}
                           onClick={() =>
-                            void action.run(() =>
-                              finish('push', pending.operationId, pending.overrides || [])
-                            )
+                            void action.run(() => {
+                              // Record which operation this confirmation belongs to, so a stale
+                              // refusal can close that operation rather than a fresh ID.
+                              setFlow('push');
+                              setOperation(pending.operationId);
+                              return finish('push', pending.operationId, pending.overrides || []);
+                            })
                           }
                         >
                           Resume confirmed transfer

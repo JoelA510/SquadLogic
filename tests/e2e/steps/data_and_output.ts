@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises';
 import { createBdd } from 'playwright-bdd';
 import { expect, type Page } from '@playwright/test';
 import { waitForMockClient } from './mockReady.js';
@@ -100,6 +101,54 @@ Then('present an interface to manually correct the malformed row', async ({ page
   await expect(page.getByRole('button', { name: 'Upload Another File' }).first()).toBeVisible({
     timeout: 10000,
   });
+});
+
+When('I upload a player CSV with an unmatched first name header', async ({ page }) => {
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'players-for-mapping.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      'Roster Given,Last Name,Date of Birth,Unrecognized Note\nRobin,Example,2016-04-02,synthetic note'
+    ),
+  });
+});
+
+Then('the player mapper explains which registration columns are kept', async ({ page }) => {
+  await expect(page.getByRole('heading', { name: 'Map your columns' })).toBeVisible();
+  const help = page.getByText(/supported registration columns/i);
+  await expect(help).toContainText('custom fields defined in Settings');
+  await expect(help).toContainText('Other columns are discarded.');
+});
+
+When('I choose an unsupported registration file twice', async ({ page, $testInfo }) => {
+  const input = page.getByLabel('browse files');
+  const file = $testInfo.outputPath('unsupported.txt');
+  await writeFile(file, 'example');
+  await input.setInputFiles(file);
+  const alert = page.getByRole('alert').filter({ hasText: 'Please upload a valid CSV file.' });
+  await expect(alert).toBeVisible();
+  const previous = await alert.elementHandle();
+  await input.setInputFiles(file);
+  await expect.poll(() => previous.evaluate((node) => node.isConnected)).toBe(false);
+});
+
+Then('the latest rejection is announced and I can choose a CSV', async ({ page }) => {
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'Please upload a valid CSV file.' })
+  ).toBeVisible();
+  await expect(page.getByLabel('browse files')).toBeEnabled();
+});
+
+Then('the import result heading has keyboard focus', async ({ page }) => {
+  await expect(page.getByRole('heading', { name: 'Import Applied', exact: true })).toBeFocused();
+});
+
+Then('the restored completed import shows full progress', async ({ page }) => {
+  const result = page.locator('section').filter({
+    has: page.getByRole('heading', { name: 'Import Applied', exact: true }),
+  });
+  await expect(result.getByText('Applied', { exact: true })).toBeVisible();
+  await expect(result.getByText('100%', { exact: true })).toBeVisible();
 });
 
 Given('I upload a GotSport player CSV file with reciprocal buddy requests', async ({ page }) => {

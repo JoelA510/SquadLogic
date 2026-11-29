@@ -88,6 +88,51 @@ describe('ImportPanel', () => {
     });
   });
 
+  it('alerts on each rejected file selection, including the same error twice', () => {
+    render(<ImportPanel onImport={vi.fn()} />);
+    const input = screen.getByLabelText('browse files');
+    const bad = new File(['untouched'], 'unsupported.txt', { type: 'text/plain' });
+    fireEvent.change(input, { target: { files: [bad] } });
+    const first = screen.getByRole('alert');
+    expect(first).toHaveTextContent('Please upload a valid CSV file.');
+    fireEvent.change(input, { target: { files: [bad] } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Please upload a valid CSV file.');
+    expect(first).not.toBeInTheDocument();
+  });
+
+  it('moves focus to the new import outcome without stealing focus on rerender', () => {
+    const onImport = vi.fn();
+    const { rerender } = render(<ImportPanel onImport={onImport} />);
+    for (const [status, title] of [
+      ['ready_to_apply', 'Import Ready to Apply'],
+      ['completed_with_warnings', 'Import Applied with Warnings'],
+    ]) {
+      mocks.importState.importStatus = status;
+      rerender(<ImportPanel onImport={onImport} />);
+      expect(screen.getByRole('heading', { name: title })).toHaveFocus();
+    }
+    const next = screen.getByRole('button', { name: 'Continue' });
+    next.focus();
+    rerender(<ImportPanel onImport={onImport} />);
+    expect(next).toHaveFocus();
+  });
+
+  it('retains focus in another control when a background import finishes', () => {
+    const content = () => (
+      <>
+        <button type="button">Outside the import</button>
+        <ImportPanel onImport={vi.fn()} />
+      </>
+    );
+    const { rerender } = render(content());
+    const outside = screen.getByRole('button', { name: 'Outside the import' });
+    outside.focus();
+    mocks.importState.importStatus = 'completed';
+    rerender(content());
+    expect(screen.getByRole('heading', { name: 'Import Applied' })).toBeVisible();
+    expect(outside).toHaveFocus();
+  });
+
   it('exposes smart mapping confidence tooltips to keyboard focus', async () => {
     render(<ImportPanel onImport={vi.fn()} />);
 

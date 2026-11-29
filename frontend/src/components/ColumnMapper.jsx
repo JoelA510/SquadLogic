@@ -138,8 +138,8 @@ function buildInitialMapping(importType, rawHeaders, autoMatches) {
 
 /**
  * Apply a confirmed mapping to a parsed row. Returns a new row keyed by
- * canonical field names, preserving any original columns that weren't
- * mapped (they may be custom fields the org schema picks up).
+ * canonical field names. Original columns are retained here for downstream
+ * header normalization and import-specific filtering.
  */
 export function applyMapping(row, mapping) {
   const out = { ...row };
@@ -188,6 +188,7 @@ export default function ColumnMapper({
   onCancel,
 }) {
   const defs = FIELD_DEFS[importType];
+  const isRegistration = importType === 'players' || importType === 'coaches';
   const [mapping, setMapping] = useState(() =>
     buildInitialMapping(importType, rawHeaders, autoMatches)
   );
@@ -444,12 +445,16 @@ export default function ColumnMapper({
         </div>
       </div>
 
-      <div className="px-4 py-2 text-[11px] text-text-muted bg-bg-surface/50 border-t border-border-subtle flex items-center gap-1.5">
-        <Info size={12} />
-        <span>
-          Unmapped columns are preserved and may be picked up as custom fields by your org schema.
-        </span>
-      </div>
+      {(isRegistration || importType === 'evaluations') && (
+        <div className="px-4 py-2 text-[11px] text-text-muted bg-bg-surface/50 border-t border-border-subtle flex items-center gap-1.5">
+          <Info size={12} aria-hidden="true" />
+          <span>
+            {isRegistration
+              ? 'SquadLogic imports supported registration columns and eligible custom fields defined in Settings. Other columns are discarded.'
+              : 'Only the columns you map here are used for evaluations.'}
+          </span>
+        </div>
+      )}
     </div>
   );
 }

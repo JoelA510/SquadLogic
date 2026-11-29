@@ -86,6 +86,16 @@ describe('ImportContext Realtime: only the active job moves the panel', () => {
     localStorage.clear();
   });
 
+  it.each(['completed', 'completed_with_warnings'])(
+    'restores %s with all processing finished',
+    async (status) => {
+      localStorage.setItem('importStatus', status);
+      const { result } = renderHook(() => useImport(), { wrapper });
+      await waitFor(() => expect(result.current.importStatus).toBe(status));
+      expect(result.current.progress).toBe(100);
+    }
+  );
+
   it('a late UPDATE for the previous job leaves a reset panel alone', async () => {
     // A reload after a completed import: the panel remembers "completed".
     localStorage.setItem('importStatus', 'completed');
@@ -108,11 +118,13 @@ describe('ImportContext Realtime: only the active job moves the panel', () => {
     mocks.activeJobs = [{ id: 'running-job', status: 'processing', progress_percent: 40 }];
     const { result } = renderHook(() => useImport(), { wrapper });
     await waitFor(() => expect(result.current.importStatus).toBe('importing'));
+    expect(result.current.progress).toBe(40);
 
     deliver({ id: 'some-other-job', status: 'failed' });
     expect(result.current.importStatus).toBe('importing');
 
     deliver({ id: 'running-job', status: 'completed_with_warnings' });
     expect(result.current.importStatus).toBe('completed_with_warnings');
+    expect(result.current.progress).toBe(100);
   });
 });

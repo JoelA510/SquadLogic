@@ -24,6 +24,21 @@ const assignment = {
 };
 
 describe('PracticeAssignmentList', () => {
+  it('opens history for a saved practice and keeps unconfirmed placements out of the list of histories', () => {
+    const onViewHistory = vi.fn();
+    render(
+      <PracticeAssignmentList
+        assignments={[assignment, { ...assignment, id: 'staged' }]}
+        savedIds={new Set([assignment.id])}
+        onViewHistory={onViewHistory}
+      />
+    );
+    const open = screen.getByRole('button', {
+      name: /view practice history for blue tigers at main field monday 17:30/i,
+    });
+    fireEvent.click(open);
+    expect(onViewHistory).toHaveBeenCalledWith(assignment.id, 'Blue Tigers');
+  });
   it('labels unlocked lock controls and toggles them to manual source', () => {
     const onToggleLock = vi.fn();
 

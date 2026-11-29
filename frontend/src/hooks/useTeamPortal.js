@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabaseClient.js';
 import { logger } from '../lib/logger.js';
 import { fetchAllPages } from '../lib/pagedFetch.js';
@@ -94,72 +94,86 @@ export function useTeamPortal(teamId) {
   // Q5: the practices still show, and the page says their changes are unread.
   const [practiceChangesUnread, setPracticeChangesUnread] = useState(false);
 
-  const fetchData = useCallback(async () => {
-    if (!teamId) return;
+  const activeRequest = useRef(null);
+  const fetchData = useCallback(
+    async ({ background = false } = {}) => {
+      const request = Symbol();
+      activeRequest.current = request;
+      if (!teamId) return;
 
-    try {
-      setLoading(true);
+      try {
+        if (!background) setLoading(true);
+        setError(null);
 
-      // 1. Fetch Team Details
-      const { data: teamData, error: teamError } = await supabase
-        .from('teams')
-        .select(PORTAL_TEAM_SELECT)
-        .eq('id', teamId)
-        .single();
+        // 1. Fetch Team Details
+        const { data: teamData, error: teamError } = await supabase
+          .from('teams')
+          .select(PORTAL_TEAM_SELECT)
+          .eq('id', teamId)
+          .single();
 
-      if (teamError) throw teamError;
-      setTeam(teamData);
+        if (request !== activeRequest.current) return;
+        if (teamError) throw teamError;
+        setTeam(teamData);
 
-      // 2. Fetch Roster. Through the server-side read (20261021010000, without
-      // the guardian since 20261024010000): names, jersey number
-      // and balance fields for an admin, and no contact details (20261025010000). A caller it does not
-      // admit gets 42501: the roster tab says so, and the rest of the page
-      // (the schedule) still loads, as it reads tables every member can.
-      const { data: rosterRows, error: rosterError } = await supabase.rpc('get_team_roster', {
-        p_team_id: teamId,
-      });
-
-      if (rosterError) {
-        logger.warn('[useTeamPortal] roster not loaded', {
-          teamId,
-          code: rosterError.code,
-          message: rosterError.message,
+        // 2. Fetch Roster. Through the server-side read (20261021010000, without
+        // the guardian since 20261024010000): names, jersey number
+        // and balance fields for an admin, and no contact details (20261025010000). A caller it does not
+        // admit gets 42501: the roster tab says so, and the rest of the page
+        // (the schedule) still loads, as it reads tables every member can.
+        const { data: rosterRows, error: rosterError } = await supabase.rpc('get_team_roster', {
+          p_team_id: teamId,
         });
-        setRosterUnavailable(rosterError.code === '42501' ? 'refused' : 'failed');
-      } else {
-        setRosterUnavailable(null);
-      }
 
-      // Deduplicate roster by player ID to prevent React key collisions
-      const uniqueRoster = [];
-      const seenIds = new Set();
-      (rosterRows || []).forEach((row) => {
-        if (row?.player_id && !seenIds.has(row.player_id)) {
-          seenIds.add(row.player_id);
-          uniqueRoster.push({ ...row, id: row.player_id });
+        if (request !== activeRequest.current) return;
+        if (rosterError) {
+          logger.warn('[useTeamPortal] roster not loaded', {
+            teamId,
+            code: rosterError.code,
+            message: rosterError.message,
+          });
+          setRosterUnavailable(rosterError.code === '42501' ? 'refused' : 'failed');
+        } else {
+          setRosterUnavailable(null);
         }
-      });
 
-      setRoster(uniqueRoster);
+        // Deduplicate roster by player ID to prevent React key collisions
+        const uniqueRoster = [];
+        const seenIds = new Set();
+        (rosterRows || []).forEach((row) => {
+          if (row?.player_id && !seenIds.has(row.player_id)) {
+            seenIds.add(row.player_id);
+            uniqueRoster.push({ ...row, id: row.player_id });
+          }
+        });
 
-      // 3-5. The team's games and practices (with its saved practice
-      // exceptions), on the team's own season clock.
-      const { events: allEvents, practiceChangesUnread: changesUnread } = await fetchTeamEvents(
-        teamId,
-        teamData?.division?.season?.timezone ?? null
-      );
-      setPracticeChangesUnread(changesUnread);
-      setEvents(allEvents);
-    } catch (err) {
-      logger.error('Error fetching Team Portal data:', err);
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [teamId]);
+        setRoster(uniqueRoster);
+
+        // 3-5. The team's games and practices (with its saved practice
+        // exceptions), on the team's own season clock.
+        const { events: allEvents, practiceChangesUnread: changesUnread } = await fetchTeamEvents(
+          teamId,
+          teamData?.division?.season?.timezone ?? null
+        );
+        if (request !== activeRequest.current) return;
+        setPracticeChangesUnread(changesUnread);
+        setEvents(allEvents);
+      } catch (err) {
+        if (request !== activeRequest.current) return;
+        logger.error('Error fetching Team Portal data:', err);
+        setError(err.message);
+      } finally {
+        if (request === activeRequest.current) setLoading(false);
+      }
+    },
+    [teamId]
+  );
 
   useEffect(() => {
     fetchData();
+    return () => {
+      activeRequest.current = null;
+    };
   }, [fetchData]);
 
   return {

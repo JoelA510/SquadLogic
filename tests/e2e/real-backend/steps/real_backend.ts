@@ -413,6 +413,7 @@ const scenarioState = new WeakMap<
   {
     teams?: number;
     teamNames?: string[];
+    rename?: { id: string; previous: string; renamed: string };
     auditBefore?: Set<string>;
     validationBodies?: string[];
   }
@@ -803,6 +804,41 @@ When('I rename a synced team using the Teams page', async ({ page }) => {
   await expect(page.getByText(/Team review applied\./)).toBeVisible();
   expect(await savedTeam(renamed)).toEqual({ id, name: renamed });
   stateOf(page).teamNames = [renamed, ...names.slice(1)];
+  stateOf(page).rename = { id, previous, renamed };
+});
+
+Then('I review and restore both names from team history', async ({ page }) => {
+  const rename = stateOf(page).rename;
+  if (!rename) throw new Error('Expected the team whose name was changed');
+  const { id, previous, renamed } = rename;
+  await page.goto('/team/' + id);
+  await expect(page.getByRole('heading', { name: renamed, exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: /^Roster/ }).click();
+  await page.getByRole('button', { name: 'View roster history' }).click();
+  const change = page
+    .locator('ol > li')
+    .filter({ has: page.getByText('name · ' + previous + ' → ' + renamed, { exact: true }) });
+  for (const [side, current, proposed] of [
+    ['before', renamed, previous],
+    ['after', previous, renamed],
+  ]) {
+    // Both choices refer to the original edit, even after a new restore revision appears.
+    const version = change.filter({ hasNotText: 'restored from revision' });
+    await expect(version).toHaveCount(1);
+    await version.getByRole('button', { name: new RegExp('Review ' + side + ' revision') }).click();
+    const dialog = page.getByRole('dialog', { name: 'Review version restore' });
+    await expect(
+      dialog.getByText('name · ' + current + ' → ' + proposed, { exact: true })
+    ).toBeVisible();
+    const confirm = dialog.getByRole('button', { name: 'Confirm restore' });
+    await expect(confirm).toBeDisabled();
+    await dialog.getByRole('checkbox').check();
+    await confirm.click();
+    await expect(page.getByText(/^Restored in revision [1-9][0-9]*\.$/)).toBeVisible();
+    await expect(page.getByRole('heading', { name: proposed, exact: true })).toBeVisible();
+  }
+  await page.reload();
+  await expect(page.getByRole('heading', { name: renamed, exact: true })).toBeVisible();
 });
 
 async function expectWeekOneShortage(page: Page) {

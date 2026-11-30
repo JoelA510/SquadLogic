@@ -274,6 +274,23 @@ impl Provider {
         }
         Ok(())
     }
+
+    /// Asks the deployment to remove the facility documents nothing points at
+    /// any more: an upload whose review ended without attaching it, and a
+    /// document a permit released. The deployment keeps its own record until
+    /// each object is gone, so a call that fails loses nothing.
+    pub(super) fn reclaim_permits(
+        &self,
+        project: &Project,
+        access: &str,
+        org: Uuid,
+    ) -> Result<(), String> {
+        let response = self
+            .permit_request(project, access, reqwest::Method::DELETE, org)
+            .send()
+            .map_err(|_| UNAVAILABLE)?;
+        permit_response(response).map(|_| ())
+    }
     pub fn new() -> Result<Self, String> {
         Self::with_transport(false)
     }

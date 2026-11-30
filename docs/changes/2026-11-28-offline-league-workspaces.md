@@ -81,6 +81,8 @@ On an existing organization, compare game publication separately from the score.
 
 A download carries each facility permit with the venues and fields it covers and its current document. The organization verifies each current document before the download and serves its bytes only while it is still the permit's current one. An upload sends permits and their current documents the same way: the organization stores the bytes during the review, reads them back, and attaches only what it verified. The organization keeps one current document for each permit; earlier documents stay in the local league and its exports, and the review names them before an upload.
 
+After a confirmed upload, the desktop asks the organization to remove the facility documents nothing points at any more: a document the upload replaced, the document of a removed permit, and an upload whose review ended without attaching it. The organization keeps its record of each until the stored file is gone, so a removal that fails is retried after the next upload. This tidying never changes the outcome of the upload itself.
+
 On an existing organization, an administrator can also send a venue's or field's name, a game slot's capacity, a practice slot's time, a field section's last date, a practice series' dates and lock, a coach's corrected name and a division's roster limits. Each is applied by the ordinary operation for that record and recorded in its audit history.
 
 ## Delivery and acceptance

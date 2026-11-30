@@ -4,7 +4,7 @@
 BEGIN;
 \set squadlogic_fixture_include 1
 \ir _fixtures.sql
-SELECT plan(14);
+SELECT plan(19);
 \set alice '11111111-1111-1111-1111-111111111111'
 \set bob '22222222-2222-2222-2222-222222222222'
 SELECT gen_random_uuid() org,gen_random_uuid() season,gen_random_uuid() park,gen_random_uuid() lineage,
@@ -82,13 +82,33 @@ SELECT set_config('request.jwt.claim.sub',:'alice',true);
 SELECT set_config('request.jwt.claim.sub',:'bob',true);
 SELECT is(public.desktop_reclaim_staged_permit_objects(:'org',:'operation')->'objectPaths','[]'::jsonb,
   'a document of a pending review is not reclaimed');
+SELECT ok(NOT public.desktop_permit_object_releasable(:'org',:'reservation'::jsonb->>'objectPath',:'alice'),
+  'nor may another administrator remove it while that review is pending');
 RESET ROLE;
 DELETE FROM public.desktop_sync_reviews WHERE organization_id=:'org' AND operation_id=:'operation';
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub',:'alice',true);
 SELECT is(public.desktop_reclaim_staged_permit_objects(:'org',NULL),
   jsonb_build_object('organizationId',:'org','objectPaths',jsonb_build_array(:'reservation'::jsonb->>'objectPath')),
-  'once its review is gone the document is reclaimed, once');
+  'once its review is gone the document is handed back for removal');
+-- 20261207150000: the record outlives the object, so a removal that did not
+-- happen is offered again, and any administrator may carry it out.
+SELECT is(public.desktop_reclaim_staged_permit_objects(:'org',NULL)->'objectPaths',
+  jsonb_build_array(:'reservation'::jsonb->>'objectPath'),
+  'and is handed back again for as long as Storage still holds it');
+SELECT set_config('request.jwt.claim.sub',:'bob',true);
+SELECT ok(public.desktop_permit_object_releasable(:'org',:'reservation'::jsonb->>'objectPath',:'alice'),
+  'another administrator may remove the abandoned upload');
+RESET ROLE;
+SET LOCAL storage.allow_delete_query = 'true';
+DELETE FROM storage.objects WHERE bucket_id='facility-permits' AND name=:'reservation'::jsonb->>'objectPath';
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub',:'bob',true);
+SELECT is(public.desktop_reclaim_staged_permit_objects(:'org',NULL)->'objectPaths','[]'::jsonb,
+  'once the object is gone there is nothing left to hand back');
+RESET ROLE;
+SELECT is((SELECT count(*) FROM public.desktop_staged_permit_files WHERE organization_id=:'org'),0::bigint,
+  'and its record is forgotten');
 
 SELECT finish();
 ROLLBACK;

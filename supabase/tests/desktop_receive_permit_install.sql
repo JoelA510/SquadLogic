@@ -6,7 +6,7 @@
 BEGIN;
 \set squadlogic_fixture_include 1
 \ir _fixtures.sql
-SELECT plan(14);
+SELECT plan(16);
 \set alice '11111111-1111-1111-1111-111111111111'
 \set bob '22222222-2222-2222-2222-222222222222'
 SELECT gen_random_uuid() org,gen_random_uuid() season,gen_random_uuid() park,gen_random_uuid() permit_lineage,
@@ -109,7 +109,15 @@ SELECT is((SELECT jsonb_build_array(file_path,file_name) FROM public.facility_pe
   'the replacement becomes the permit''s current document');
 SELECT is(public.desktop_reclaim_staged_permit_objects(:'org',NULL)->'objectPaths',
   jsonb_build_array(:'first_place'::jsonb->>'objectPath'),
-  'and the document it superseded is handed back for removal, once');
+  'and the document it superseded is handed back for removal');
+-- 20261207150000: the caller removes it, and only then is it forgotten.
+RESET ROLE;
+SET LOCAL storage.allow_delete_query = 'true';
+DELETE FROM storage.objects WHERE bucket_id='facility-permits' AND name=:'first_place'::jsonb->>'objectPath';
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub',:'alice',true);
+SELECT is(public.desktop_reclaim_staged_permit_objects(:'org',NULL)->'objectPaths','[]'::jsonb,
+  'once removed it is not handed back again');
 
 -- ── A removal takes the permit and releases its document ──────────────────
 SELECT public.desktop_begin_organization_snapshot(:'org') before_remove \gset
@@ -122,6 +130,9 @@ SELECT is((SELECT count(*) FROM public.facility_permits WHERE organization_id=:'
 SELECT is(public.desktop_reclaim_staged_permit_objects(:'org',NULL)->'objectPaths',
   jsonb_build_array(:'next_place'::jsonb->>'objectPath'),
   'and its last document is released for removal too');
+RESET ROLE;
+SELECT is((SELECT count(*) FROM public.desktop_detached_permit_objects WHERE organization_id=:'org'),1::bigint,
+  'with its record kept until that removal has happened');
 
 SELECT finish();
 ROLLBACK;

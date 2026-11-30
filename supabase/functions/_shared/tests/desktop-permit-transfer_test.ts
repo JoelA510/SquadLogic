@@ -315,3 +315,70 @@ Deno.test('without its own credential the deployment stages nothing', async () =
   assertEquals(result.status, 503);
   assertEquals(calls, 0);
 });
+const cleanup = () => new Request(endpoint, { method: 'DELETE', headers: credentials });
+Deno.test(
+  'cleanup removes what the database offers as the caller and reports what is left',
+  async () => {
+    const other = [org, permit, '55555555-5555-4555-8555-555555555555.png'].join('/');
+    const answers = [[other, path], [other]];
+    const removals: unknown[] = [];
+    const result = await handlePermitTransfer(cleanup(), config, (url, options) => {
+      const location = String(url);
+      const headers = new Headers(options?.headers);
+      assertEquals(headers.get('Authorization'), credentials.Authorization);
+      assertEquals(headers.get('apikey'), config.key);
+      assertEquals(options?.redirect, 'error');
+      if (location.endsWith('/rest/v1/rpc/desktop_reclaim_staged_permit_objects')) {
+        assertEquals(JSON.parse(String(options?.body)), { p_organization_id: org });
+        return Promise.resolve(
+          Response.json({ organizationId: org, objectPaths: answers.shift() })
+        );
+      }
+      assertEquals(location, api + '/storage/v1/object/facility-permits');
+      assertEquals(options?.method, 'DELETE');
+      removals.push(JSON.parse(String(options?.body)));
+      return Promise.resolve(Response.json([]));
+    });
+    assertEquals(result.status, 200);
+    assertEquals(await result.json(), { organizationId: org, removed: 1, remaining: 1 });
+    assertEquals(removals, [{ prefixes: [other, path] }]);
+    assertEquals(answers.length, 0);
+  }
+);
+Deno.test('cleanup with nothing offered makes no Storage request', async () => {
+  let storage = 0;
+  const result = await handlePermitTransfer(cleanup(), config, (url) => {
+    if (String(url).includes('/storage/')) storage++;
+    return Promise.resolve(Response.json({ organizationId: org, objectPaths: [] }));
+  });
+  assertEquals(await result.json(), { organizationId: org, removed: 0, remaining: 0 });
+  assertEquals(storage, 0);
+});
+Deno.test('cleanup removes nothing outside this organization or the document shape', async () => {
+  for (const offered of [
+    [['99999999-9999-4999-8999-999999999999', permit, object + '.pdf'].join('/')],
+    [org + '/' + permit],
+    [[org, permit, object + '.exe'].join('/')],
+    'not-a-list',
+  ]) {
+    let storage = 0;
+    const result = await handlePermitTransfer(cleanup(), config, (url) => {
+      if (String(url).includes('/storage/')) storage++;
+      return Promise.resolve(Response.json({ organizationId: org, objectPaths: offered }));
+    });
+    assertEquals(result.status, 502);
+    assertEquals(storage, 0);
+  }
+});
+Deno.test('cleanup without a session or without administration access is refused', async () => {
+  const anonymous = await handlePermitTransfer(
+    new Request(endpoint, { method: 'DELETE', headers: { Authorization: 'Bearer ' + config.key } }),
+    config,
+    () => Promise.reject(new Error('unreachable'))
+  );
+  assertEquals(anonymous.status, 401);
+  const member = await handlePermitTransfer(cleanup(), config, () =>
+    Promise.resolve(Response.json({ code: '42501' }, { status: 403 }))
+  );
+  assertEquals(member.status, 403);
+});

@@ -783,7 +783,7 @@ fn confirm_push(
     }
     let receipt = i.receipt.as_ref().ok_or(CLOSED)?;
     let canonical = valid_ack(receipt, &s, &i, &selected)?;
-    t.vault.with_league_sync(t.session,Some(league),|db,profile,_|{
+    let settled = t.vault.with_league_sync(t.session,Some(league),|db,profile,_|{
         let raw=&i.request["rpc"];
         let family=uuid(&raw["p_family_id"])?;
         let revision=receipt["revision"].as_str().ok_or(BAD)?;
@@ -824,7 +824,16 @@ fn confirm_push(
             })?;
         }
         Ok(receipt.clone())
-    })
+    })?;
+    // The upload is confirmed and reconciled. Whatever it superseded, and any
+    // upload an earlier review abandoned, is now removed from the deployment.
+    // This is tidying only: the deployment keeps its record of each document
+    // until it is gone, so a failure here is retried after the next upload and
+    // never undoes a confirmed one.
+    let _ = t
+        .provider
+        .reclaim_permits(&t.row.project, &t.grant.access, s.org);
+    Ok(settled)
 }
 // Server changes apply where the local value still matches the submitted version.
 // Edits made on this computer after submission retain their current value.

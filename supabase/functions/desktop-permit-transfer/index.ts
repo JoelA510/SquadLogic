@@ -3,8 +3,8 @@
  *
  * The facility documents of an organization, for the desktop: it prepares the
  * digests of the documents its permits have attached now, serves the bytes of
- * one a reviewed download names, and takes in the current document a reviewed
- * upload sends.
+ * one a reviewed download names, takes in the current document a reviewed
+ * upload sends, and removes the documents nothing points at any more.
  *
  * Served through `withFailureLogging`, like every other function here, so an
  * unhandled failure is attributable. The telemetry records the organization

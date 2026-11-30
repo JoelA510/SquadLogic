@@ -63,6 +63,9 @@ const ALLOWED = new Set([
   // changes and removes permits through the ordinary permit writers, and the bucket's rules admit
   // the document a pending review reserved. It refuses no import, scheduling run, publish or export.
   'supabase/migrations/20261207130000_receive_current_permits.sql',
+  // Tidying away the documents no permit has attached: it reads permits only to leave an attached
+  // document alone. It refuses no import, scheduling run, publish or export.
+  'supabase/migrations/20261207150000_reclaim_permit_objects.sql',
 ]);
 
 // What reads a permit: the tables, the RPC, the hooks and the core helpers. In JavaScript the tables

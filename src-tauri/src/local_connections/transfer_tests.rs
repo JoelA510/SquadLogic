@@ -47,6 +47,9 @@ struct Server {
     /// any remain it refuses a snapshot with SLP01, as the hosted RPC does.
     unverified_permits: usize,
     permit_preparations: usize,
+    /// How many times a confirmed upload asked for superseded and abandoned
+    /// facility documents to be removed.
+    permit_cleanups: usize,
 }
 impl Server {
     /// The facility-document preparation endpoint: it verifies at most four
@@ -202,7 +205,14 @@ impl FixtureServer {
                         r.read_exact(&mut bytes).unwrap();
                         drop(r);
                         let mut state = server.lock().unwrap();
-                        let (status, body) = if prepare {
+                        let (status, body) = if prepare && method == "DELETE" {
+                            assert!(bytes.is_empty());
+                            state.permit_cleanups += 1;
+                            (
+                                "200 OK",
+                                json!({"organizationId":state.org,"removed":0,"remaining":0}),
+                            )
+                        } else if prepare {
                             assert!(bytes.is_empty());
                             state.prepare()
                         } else if method == "GET" {
@@ -387,6 +397,8 @@ fn saved_operation_resumes_same_selection_after_reopen_and_second_device_field_i
     assert_eq!(saved["pendingCount"], 0);
     let server = external.state.lock().unwrap();
     assert_eq!((server.previews, server.apply_calls), (1, 2));
+    // The confirmed upload asked the deployment to tidy its facility documents.
+    assert!(server.permit_cleanups >= 1);
 }
 
 #[test]

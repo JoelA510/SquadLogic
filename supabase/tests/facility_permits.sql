@@ -413,7 +413,10 @@ SELECT is(
           -- document, so the projection, the current-document reader and the two administrator RPCs
           -- that record and serve a verified document read the permit tables. None refuses an
           -- import, scheduling run, publish or export.
-          'desktop_core_projection', 'desktop_current_permit_files', 'desktop_read_snapshot_permit',
+          'desktop_core_projection', 'desktop_current_permit_files',
+          -- 20261207150000: the bucket's question of whether a document may be tidied away also
+          -- admits a staged one no permit has attached. It reads a path and refuses nothing.
+          'desktop_permit_object_releasable', 'desktop_read_snapshot_permit',
           'desktop_reclaim_staged_permit_objects', 'desktop_record_permit_digest',
           'desktop_reserve_permit_object', 'facility_permit_json',
           'get_facility_permits', 'rollback_game_import_job'],

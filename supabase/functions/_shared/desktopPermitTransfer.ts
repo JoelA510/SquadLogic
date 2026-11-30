@@ -159,7 +159,7 @@ export async function handlePermitTransfer(
   const result = (status: number, body: unknown) => Response.json(body, { status, headers });
   const params = new URL(request.url).searchParams;
   const org = params.get('organizationId') ?? '';
-  if (!['POST', 'GET', 'PUT'].includes(request.method)) {
+  if (!['POST', 'GET', 'PUT', 'DELETE'].includes(request.method)) {
     return result(405, { error: 'Unsupported facility document operation.' });
   }
   // Refused before anything else is read from the request. A caller with no
@@ -240,6 +240,54 @@ export async function handlePermitTransfer(
         organizationId: org,
         verified: batch.length,
         complete: batch.length < 4,
+      });
+    }
+    if (request.method === 'DELETE') {
+      // The documents nothing points at any more: a staged one whose review
+      // ended without attaching it, and one a permit released. The database
+      // keeps its record of each until the object is gone, so this removes
+      // what it is given and asks again, and whatever a failure leaves behind
+      // is offered the next time. Every step runs as the caller.
+      const unwanted = async () => {
+        const answer = checked(
+          await (await rpc('desktop_reclaim_staged_permit_objects', {})).json()
+        );
+        const paths = answer.objectPaths;
+        if (!Array.isArray(paths) || paths.length > 100) {
+          throw new TransferError(502, 'Unexpected facility document cleanup.');
+        }
+        // Only a document of this organization, in the shape the bucket
+        // stores, is ever named to Storage. Anything else is left alone
+        // rather than allowed to stop the rest from being removed.
+        return paths.filter((path): path is string => {
+          const parts = typeof path === 'string' ? path.split('/') : [];
+          return (
+            parts.length === 3 &&
+            parts[0] === org &&
+            uuid.test(parts[1]) &&
+            /^[0-9a-f-]+\.(pdf|png|jpe?g)$/.test(parts[2]) &&
+            uuid.test(parts[2].split('.')[0])
+          );
+        });
+      };
+      const offered = await unwanted();
+      if (offered.length === 0)
+        return result(200, { organizationId: org, removed: 0, remaining: 0 });
+      const removal = await checkedResponse(
+        await send(config.api + '/storage/v1/object/facility-permits', {
+          method: 'DELETE',
+          redirect: 'error',
+          headers: { ...credentials, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prefixes: offered }),
+        })
+      );
+      await removal.body?.cancel();
+      const left = await unwanted();
+      const still = offered.filter((path) => left.includes(path)).length;
+      return result(200, {
+        organizationId: org,
+        removed: offered.length - still,
+        remaining: left.length,
       });
     }
     if (request.method === 'PUT') {

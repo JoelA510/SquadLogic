@@ -263,9 +263,16 @@ BEGIN
         RAISE EXCEPTION 'That document''s recorded type, size or name is unusable' USING ERRCODE = '22023'; END IF;
     -- The identity this permit has here: the one it already has, or a new one
     -- reserved now and kept for the apply.
-    SELECT local_id INTO reserved FROM public.desktop_record_lineages
-      WHERE organization_id = p_organization_id AND relation_name = 'facility_permits'
-        AND lineage = (proposal ->> 'lineage')::uuid;
+    -- A permit made in Field Management is its own identity and has no stored
+    -- mapping, so the permit is looked for first and the mapping second.
+    SELECT fp.id INTO reserved FROM public.facility_permits fp
+      WHERE fp.organization_id = p_organization_id
+        AND public.desktop_record_lineage(p_organization_id, 'facility_permits', fp.id) = (proposal ->> 'lineage')::uuid;
+    IF reserved IS NULL THEN
+        SELECT local_id INTO reserved FROM public.desktop_record_lineages
+          WHERE organization_id = p_organization_id AND relation_name = 'facility_permits'
+            AND lineage = (proposal ->> 'lineage')::uuid;
+    END IF;
     IF reserved IS NULL THEN
         reserved = gen_random_uuid();
         INSERT INTO public.desktop_record_lineages(organization_id, relation_name, local_id, lineage)
@@ -589,9 +596,16 @@ DO $change$ DECLARE fn regprocedure='public.desktop_apply_organization_changes(u
   -- A received permit is created at the identity its document was reserved
   -- against, kept up to date through the ordinary writer, and removed by it.
   stmt=replace(stmt,$part$            ELSIF decision->>'kind'='player' AND decision->>'action'='update' THEN$part$,$part$            ELSIF decision->>'kind'='permit' AND decision->>'action' IN ('add','update') THEN
-                SELECT m.local_id INTO remote_id FROM public.desktop_record_lineages m
-                  WHERE m.organization_id=p_organization_id AND m.relation_name='facility_permits'
-                    AND m.lineage=(decision->>'id')::uuid;
+                -- The permit this organization holds under that identity, however it came to
+                -- hold it: one made in Field Management has no stored mapping and is its own
+                -- identity. Failing that, the identity its document was reserved against.
+                SELECT fp.id INTO remote_id FROM public.facility_permits fp WHERE fp.organization_id=p_organization_id
+                  AND public.desktop_record_lineage(p_organization_id,'facility_permits',fp.id)=(decision->>'id')::uuid;
+                IF remote_id IS NULL THEN
+                    SELECT m.local_id INTO remote_id FROM public.desktop_record_lineages m
+                      WHERE m.organization_id=p_organization_id AND m.relation_name='facility_permits'
+                        AND m.lineage=(decision->>'id')::uuid;
+                END IF;
                 IF remote_id IS NULL THEN
                     remote_id=gen_random_uuid();
                     INSERT INTO public.desktop_record_lineages(organization_id,relation_name,local_id,lineage)

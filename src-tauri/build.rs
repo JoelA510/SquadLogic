@@ -13,6 +13,8 @@ fn main() {
         "local_save_report",
         "local_league_history",
         "local_publication_baseline",
+        "local_deployment_connection",
+        "local_league_sync",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("SquadLogic desktop build configuration is invalid");

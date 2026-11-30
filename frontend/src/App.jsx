@@ -24,6 +24,7 @@ import DashboardLayout from './layouts/DashboardLayout.jsx';
 // Lazy load pages
 const Login = lazy(() => import('./components/Login.jsx'));
 const DesktopAuthorizePage = lazy(() => import('./pages/DesktopAuthorizePage.jsx'));
+const DesktopAccessPage = lazy(() => import('./pages/DesktopAccessPage.jsx'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage.jsx'));
 const ImportPage = lazy(() => import('./pages/ImportPage.jsx'));
 const TeamAnalysisPage = lazy(() => import('./pages/TeamAnalysisPage.jsx'));
@@ -79,6 +80,23 @@ function AppContent() {
 
   if (loading) {
     return <LoadingScreen />;
+  }
+
+  if (/^\/desktop\/access\/?$/.test(location.pathname)) {
+    const account = new URLSearchParams(location.hash.slice(1)).get('account');
+    return (
+      <Suspense fallback={<LoadingScreen />}>
+        {session && !session.user.is_anonymous ? (
+          <DesktopAccessPage
+            key={session.user.id + location.hash}
+            session={session}
+            account={account}
+          />
+        ) : (
+          <Login />
+        )}
+      </Suspense>
+    );
   }
 
   if (/^\/desktop\/authorize\/?$/.test(location.pathname)) {

@@ -152,7 +152,10 @@ In Supabase Authentication, enable the OAuth server and set the authorization pa
 `/desktop/authorize` on this site's origin. Register **SquadLogic Desktop** as a **public** OAuth
 client with the single callback `http://127.0.0.1:47963/desktop/callback`. This callback belongs
 in the OAuth client's own redirect URI list. The system browser handles consent. The desktop
-uses a one-time authorization code with S256 PKCE. Leave dynamic registration off.
+uses a one-time authorization code with S256 PKCE and requests the `email` scope. It uses
+the access token to verify the signed-in account and its organization memberships. Checking
+**Remember this sign-in** saves the refresh token for that local profile. Leave dynamic
+registration off.
 [Configure a Supabase OAuth public client](https://supabase.com/docs/guides/auth/oauth-server/getting-started)
 
 The bundled `frontend/public/.well-known/squadlogic-desktop.json` identifies the official service.
@@ -177,7 +180,7 @@ Set `SQUADLOGIC_PROJECT_URL`, `SQUADLOGIC_PROJECT_PUBLIC_KEY` and `SQUADLOGIC_AU
 current shell and run `node scripts/desktop/check-personal-deployment.mjs` from this release.
 The check verifies the address and requests `desktop_sync_capabilities()` at that API origin.
 This release requires exactly desktop protocol 1, cloud snapshot envelope 1 and typed archive
-schema 5, which carries native league, schedule, history and facility-attachment records.
+schema 16, which carries native league, schedule, history and facility-attachment records.
 Other versions stop at setup before sign-in or transfer. The checker also requires
 `organization_snapshot`, `reviewed_apply` and `version_restore`. A 404 calls for checking the release,
 migrations and Data API schema cache. A 401 or 403 calls for checking the public key and the
@@ -193,6 +196,14 @@ member of a different organization give the operator two independent checks of a
 the exact approved authentication return URL required by your release, the account-confirmation
 flow and `/auth/reset-password`. Configure the site's CAPTCHA keys and outbound mail provider
 before testing invite and recovery links. [Supabase redirect configuration](https://supabase.com/docs/guides/auth/redirect-urls)
+
+## Manage desktop access
+
+**Forget sign-in** in SquadLogic Desktop removes the saved sign-in for the selected local
+profile. To revoke this account’s desktop access across devices, choose **Manage desktop
+access in browser**. Sign in to the deployment website using the same account, review the
+scope, and confirm. The website checks the grant again after revocation. Other accounts
+keep their grants, and existing offline copies stay on their devices.
 
 ## Transfer one league
 

@@ -8,6 +8,8 @@ use uuid::Uuid;
 mod evaluations;
 pub(super) mod facilities;
 mod generated_games;
+mod generated_practices;
+mod generated_teams;
 pub(super) mod historical_games;
 pub(crate) mod history;
 pub(super) mod registrations;

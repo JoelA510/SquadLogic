@@ -93,6 +93,7 @@ struct Active {
     db: Connection,
     _lease: File,
     preview: Option<crate::local_archives::Staged>,
+    deployment: crate::local_connections::Session,
     permit: Option<crate::local_permits::Staged>,
     activity: Option<crate::local_archives::activity::Staged>,
 }
@@ -231,6 +232,23 @@ fn protect_key(input: &[u8], entropy: &[u8], encrypt: bool) -> Result<Zeroizing<
 }
 
 fn open_database(path: &Path, key: &[u8], id: &str, create: bool) -> Result<Connection, String> {
+    open_workspace_database(path, key, id, create, Some(id))
+}
+fn open_shared_database(
+    path: &Path,
+    key: &[u8],
+    league: &str,
+    create: bool,
+) -> Result<Connection, String> {
+    open_workspace_database(path, key, league, create, None)
+}
+fn open_workspace_database(
+    path: &Path,
+    key: &[u8],
+    id: &str,
+    create: bool,
+    legacy_profile: Option<&str>,
+) -> Result<Connection, String> {
     if !create {
         safe_entry(path, false)?;
     }
@@ -275,6 +293,7 @@ fn open_database(path: &Path, key: &[u8], id: &str, create: bool) -> Result<Conn
     crate::local_domain::migrate(&mut db)?;
     crate::local_archives::migrate(&mut db)?;
     crate::local_permits::migrate(&mut db)?;
+    crate::local_connections::initialize_league_checkpoints(&mut db, legacy_profile)?;
     Ok(db)
 }
 
@@ -435,6 +454,7 @@ impl LocalVault {
         let session = Uuid::new_v4().to_string();
         if let Some(current) = active.as_mut().filter(|item| item.profile_id == id) {
             let (profile, _key) = authenticate()?;
+            current.deployment = Default::default();
             current.preview = None;
             current.session = Zeroizing::new(session.clone());
             return Ok(Unlocked { profile, session });
@@ -467,6 +487,7 @@ impl LocalVault {
             db,
             _lease: lease,
             preview: None,
+            deployment: Default::default(),
             permit: None,
             activity: None,
         });
@@ -637,6 +658,73 @@ impl LocalVault {
                     &mut current.permit,
                 )
             },
+        )
+    }
+
+    pub(crate) fn with_deployment<T>(
+        &self,
+        session: &str,
+        action: impl FnOnce(
+            &mut Connection,
+            &mut crate::local_connections::Session,
+        ) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut guard = self.guard()?;
+        let current = guard
+            .as_mut()
+            .filter(|s| s.session.as_str() == session)
+            .ok_or(LOCKED)?;
+        crate::local_connections::init(&current.db)?;
+        action(&mut current.db, &mut current.deployment)
+    }
+
+    pub(crate) fn with_sync<T>(
+        &self,
+        session: &str,
+        action: impl FnOnce(
+            &mut Connection,
+            &str,
+            &mut crate::local_connections::Session,
+        ) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut guard = self.guard()?;
+        let current = guard
+            .as_mut()
+            .filter(|p| p.session.as_str() == session)
+            .ok_or(LOCKED)?;
+        crate::local_connections::init(&current.db)?;
+        action(
+            &mut current.db,
+            &current.profile_id,
+            &mut current.deployment,
+        )
+    }
+
+    pub(crate) fn with_league_sync<T>(
+        &self,
+        session: &str,
+        league: Option<uuid::Uuid>,
+        action: impl FnOnce(
+            &mut Connection,
+            &str,
+            &mut crate::local_connections::Session,
+        ) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let Some(league) = league else {
+            return self.with_sync(session, action);
+        };
+        let mut guard = self.guard()?;
+        let active = guard
+            .as_mut()
+            .filter(|p| p.session.as_str() == session)
+            .ok_or(LOCKED)?;
+        let actor = &active.profile_id;
+        sharing::route(
+            &self.root,
+            &mut active.db,
+            actor,
+            &league.to_string(),
+            |db| action(db, actor, &mut active.deployment),
         )
     }
 

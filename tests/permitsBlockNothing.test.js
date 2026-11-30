@@ -59,6 +59,10 @@ const ALLOWED = new Set([
   // about the bytes being readable, not about a permit being missing, expiring or expired.
   'supabase/migrations/20261207100000_desktop_permit_projection.sql',
   'supabase/migrations/20261207110000_current_permit_files.sql',
+  // Receiving a permit and its current document from a desktop league: the reviewed apply installs,
+  // changes and removes permits through the ordinary permit writers, and the bucket's rules admit
+  // the document a pending review reserved. It refuses no import, scheduling run, publish or export.
+  'supabase/migrations/20261207130000_receive_current_permits.sql',
 ]);
 
 // What reads a permit: the tables, the RPC, the hooks and the core helpers. In JavaScript the tables

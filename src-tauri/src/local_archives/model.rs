@@ -192,6 +192,32 @@ impl ScheduleRules {
 }
 
 impl Content {
+    /// The same change, however it says which facility documents its holder
+    /// keeps. A shared organization receives only the document a permit has
+    /// attached now (owner's decision, 2026-11-29), so a history record that
+    /// travelled through one names the digests whose bytes it does not hold,
+    /// while the league that sent it still has them. Those two copies record
+    /// the same change, and this comparison is symmetric between them.
+    ///
+    /// Nothing else is forgiven: a current permit's own file, a permit
+    /// identity, and a document's name, size or digest each still differ when
+    /// they differ.
+    pub(super) fn equivalent(&self, other: &Self) -> bool {
+        self == other
+            || matches!((self, other), (Self::History { .. }, Self::History { .. }))
+                && self.without_availability() == other.without_availability()
+    }
+    /// This record with any statement about document availability removed, so
+    /// both copies of one change reduce to the same value.
+    fn without_availability(&self) -> Self {
+        let mut copy = self.clone();
+        if let Self::History { changes, .. } = &mut copy {
+            if let Some(object) = changes.as_object_mut() {
+                object.remove("offlineDocuments");
+            }
+        }
+        copy
+    }
     pub(super) fn exception_lineage(&self) -> Option<String> {
         match self {
             Self::Schedule {

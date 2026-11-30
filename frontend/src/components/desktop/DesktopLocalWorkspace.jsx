@@ -1,4 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
+import { KeyRound, Link2, Lock, Trophy } from 'lucide-react';
 import { createLocalLeagueClient } from '../../lib/localLeagueClient.js';
 import { createLocalLeagueSharingClient } from '../../lib/localLeagueSharingClient.js';
 import { createLocalFacilityClient } from '../../lib/localFacilityClient.js';
@@ -14,6 +16,12 @@ import { createLocalPublicationClient } from '../../lib/localPublicationClient.j
 import { createLocalPracticePreferenceClient } from '../../lib/localPracticePreferenceClient.js';
 import { createLocalPracticeOccurrenceClient } from '../../lib/localPracticeOccurrenceClient.js';
 import Button from '../ui/Button.jsx';
+import Badge from '../ui/Badge.jsx';
+import { initialsOf } from '../ui/Avatar.jsx';
+import TopBarView from '../chrome/TopBarView.jsx';
+import DesktopBuildInfo from '../chrome/DesktopBuildInfo.jsx';
+import { useTheme } from '../../contexts/ThemeContext.jsx';
+import { DESKTOP_START_PATH } from '../../constants/desktopNavigation.js';
 import DesktopLeaguePicker from './DesktopLeaguePicker.jsx';
 import DesktopLeagueSeason from './DesktopLeagueSeason.jsx';
 import DesktopProfileSettings from './DesktopProfileSettings.jsx';
@@ -22,7 +30,24 @@ import { createDesktopConnectionClient } from '../../lib/desktopConnectionClient
 import { createDesktopSyncClient } from '../../lib/desktopSyncClient.js';
 import DesktopLeagueSync from './DesktopLeagueSync.jsx';
 
-export default function DesktopLocalWorkspace({ profile, session, lock, changeLock }) {
+const COLLAPSE_KEY = 'sl-nav-collapsed';
+
+/**
+ * The unlocked local profile: the web workspace's shell around the league list or one open
+ * league. The router lives in memory: the desktop window has no address bar, and a league always
+ * opens at its first section.
+ */
+export default function DesktopLocalWorkspace(props) {
+  return (
+    <MemoryRouter initialEntries={[DESKTOP_START_PATH]}>
+      <Workspace {...props} />
+    </MemoryRouter>
+  );
+}
+
+function Workspace({ profile, session, lock, changeLock }) {
+  const navigate = useNavigate();
+  const { themeMode, toggleThemeMode } = useTheme();
   const client = useMemo(() => createLocalLeagueClient(session), [session]);
   const sharingClient = useMemo(() => createLocalLeagueSharingClient(session), [session]);
   const publicationClient = useMemo(() => createLocalPublicationClient(session), [session]);
@@ -43,40 +68,109 @@ export default function DesktopLocalWorkspace({ profile, session, lock, changeLo
   const [generation, setGeneration] = useState(0);
   const [showConnections, setShowConnections] = useState(false);
   const [leagueId, setLeagueId] = useState(null);
+  const [leagueName, setLeagueName] = useState('');
   const [settings, setSettings] = useState(false);
   const [notice, setNotice] = useState('');
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSE_KEY) === '1');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  useEffect(() => {
+    localStorage.setItem(COLLAPSE_KEY, collapsed ? '1' : '0');
+  }, [collapsed]);
+
+  // Stable: the open league reads again whenever this identity changes.
+  const nameLeague = useCallback((league) => setLeagueName(league.displayName || league.name), []);
+  const startSync = useCallback((league, connection) => setSync({ league, connection }), []);
+
+  function openLeague(id) {
+    setLeagueName('');
+    setLeagueId(id);
+    navigate(DESKTOP_START_PATH, { replace: true });
+  }
+  function closeLeague() {
+    setMobileNavOpen(false);
+    setLeagueId(null);
+    setLeagueName('');
+  }
+  const noticeBanner = notice ? (
+    <p className="local-notice" role="status">
+      {notice}
+    </p>
+  ) : null;
+
   return (
-    <>
-      <header className="local-bar">
-        <span className="local-brand">SquadLogic</span>
-        <span>{profile.name} · Local profile</span>
-        <Button variant="secondary" size="sm" onClick={() => setShowConnections(true)}>
-          Organization connections
-        </Button>
-        {!leagueId && (
-          <Button variant="secondary" size="sm" onClick={() => setSync({ league: null })}>
-            Sync a league
-          </Button>
-        )}
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            setNotice('');
-            setSettings(true);
-          }}
-        >
-          Profile settings
-        </Button>
-        <Button variant="secondary" size="sm" onClick={lock}>
-          Lock profile
-        </Button>
-      </header>
-      {notice && (
-        <p className="local-bar" role="status">
-          {notice}
-        </p>
-      )}
+    <div
+      className={
+        'app' + (leagueId ? '' : ' local-no-nav') + (leagueId && collapsed ? ' nav-collapsed' : '')
+      }
+    >
+      <TopBarView
+        navToggle={Boolean(leagueId)}
+        onToggleNav={() => setMobileNavOpen((open) => !open)}
+        mobileNavOpen={mobileNavOpen}
+        onHome={() => navigate(DESKTOP_START_PATH)}
+        brandNote={<DesktopBuildInfo />}
+        switchers={
+          leagueId
+            ? [
+                {
+                  label: 'League',
+                  icon: Trophy,
+                  value: leagueName || 'Opening league',
+                  items: [{ id: 'all', label: 'All local leagues', onSelect: closeLeague }],
+                },
+              ]
+            : []
+        }
+        actions={
+          !leagueId && (
+            <Button variant="secondary" size="sm" onClick={() => setSync({ league: null })}>
+              Sync a league
+            </Button>
+          )
+        }
+        themeMode={themeMode}
+        onToggleTheme={toggleThemeMode}
+        account={{
+          name: profile.name,
+          initials: initialsOf(profile.name) || '?',
+          header: (
+            <span style={{ textTransform: 'none', letterSpacing: 0 }}>
+              <span style={{ display: 'block', fontWeight: 700, fontSize: 13 }}>
+                {profile.name}
+              </span>
+              <span style={{ display: 'inline-block', marginTop: 6 }}>
+                <Badge tone="info" dot>
+                  Local profile
+                </Badge>
+              </span>
+            </span>
+          ),
+          items: [
+            {
+              id: 'connections',
+              label: 'Organization connections',
+              icon: Link2,
+              onSelect: () => setShowConnections(true),
+            },
+            {
+              id: 'profile-settings',
+              label: 'Profile settings',
+              icon: KeyRound,
+              onSelect: () => {
+                setNotice('');
+                setSettings(true);
+              },
+            },
+            {
+              id: 'lock',
+              label: 'Lock profile',
+              icon: Lock,
+              separatorAbove: true,
+              onSelect: lock,
+            },
+          ],
+        }}
+      />
       {settings && (
         <DesktopProfileSettings
           profile={profile}
@@ -112,7 +206,7 @@ export default function DesktopLocalWorkspace({ profile, session, lock, changeLo
           }}
           onSaved={(id, message) => {
             setSync(null);
-            setLeagueId(id);
+            openLeague(id);
             setGeneration((n) => n + 1);
             setNotice(message);
           }}
@@ -121,7 +215,13 @@ export default function DesktopLocalWorkspace({ profile, session, lock, changeLo
       {leagueId ? (
         <DesktopLeagueSeason
           key={leagueId + '-' + generation}
-          onSync={(league, connection) => setSync({ league, connection })}
+          onSync={startSync}
+          onLeague={nameLeague}
+          banner={noticeBanner}
+          navCollapsed={collapsed}
+          onToggleNavCollapsed={() => setCollapsed((value) => !value)}
+          navMobileOpen={mobileNavOpen}
+          onNavMobileClose={() => setMobileNavOpen(false)}
           connections={connections}
           syncClient={syncClient}
           client={client}
@@ -140,16 +240,18 @@ export default function DesktopLocalWorkspace({ profile, session, lock, changeLo
           archive={archive}
           profile={profile}
           leagueId={leagueId}
-          onClose={() => setLeagueId(null)}
         />
       ) : (
-        <DesktopLeaguePicker
-          client={client}
-          archive={archive}
-          profile={profile}
-          onOpen={setLeagueId}
-        />
+        <div className="main local-scroll">
+          {noticeBanner}
+          <DesktopLeaguePicker
+            client={client}
+            archive={archive}
+            profile={profile}
+            onOpen={openLeague}
+          />
+        </div>
       )}
-    </>
+    </div>
   );
 }

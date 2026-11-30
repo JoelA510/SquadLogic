@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import DesktopLeagueSeason from '../frontend/src/components/desktop/DesktopLeagueSeason.jsx';
 import DesktopFacilities from '../frontend/src/components/desktop/DesktopFacilities.jsx';
 import DesktopSeasonSettings from '../frontend/src/components/desktop/DesktopSeasonSettings.jsx';
@@ -216,15 +217,16 @@ describe('local season administration', () => {
         .mockResolvedValue({ revision: 5, id: 'slot' }),
     };
     render(
-      <DesktopLeagueSeason
-        client={client}
-        facilityClient={facilitiesClient}
-        leagueId={league.id}
-        profile={{ name: 'Robin' }}
-        onClose={vi.fn()}
-      />
+      <MemoryRouter initialEntries={['/teams']}>
+        <DesktopLeagueSeason
+          client={client}
+          facilityClient={facilitiesClient}
+          leagueId={league.id}
+          profile={{ name: 'Robin' }}
+        />
+      </MemoryRouter>
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Fields and availability' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'Fields and availability' }));
     expect(await screen.findByText('Lighting unknown')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /Edit game slot North/ }));
     const dlg = screen.getByRole('dialog');

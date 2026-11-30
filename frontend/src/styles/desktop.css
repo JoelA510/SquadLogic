@@ -7,8 +7,7 @@
 }
 
 .local-main,
-.local-footer,
-.local-bar {
+.local-footer {
   width: min(76rem, 100%);
   margin-inline: auto;
   padding: var(--space-6);
@@ -24,7 +23,6 @@
 .local-narrow {
   max-width: 46rem;
 }
-.local-bar,
 .local-row,
 .local-actions,
 .local-footer {
@@ -33,18 +31,26 @@
   align-items: center;
   gap: var(--space-3);
 }
-.local-brand {
-  font-weight: 750;
-  margin-right: auto;
-}
-.local-bar,
-.local-footer {
-  border-block-end: 1px solid var(--color-border-subtle);
-}
 .local-footer {
   border-block-start: 1px solid var(--color-border-subtle);
-  border-block-end: 0;
   color: var(--color-text-secondary);
+}
+/* The unlocked profile uses the web workspace's grid (.app in chrome.css). With no league open
+   there is no drawer, so the grid has one column. */
+.app.local-no-nav {
+  grid-template-columns: 1fr;
+  grid-template-areas: 'topbar' 'main';
+}
+.local-scroll {
+  overflow-y: auto;
+}
+.local-notice {
+  margin-block-end: var(--space-4);
+}
+.local-scroll > .local-notice {
+  width: min(76rem, 100%);
+  margin-inline: auto;
+  padding: var(--space-4) var(--space-6) 0;
 }
 .local-footer a {
   color: var(--color-text-accent);
@@ -109,13 +115,11 @@
   color: var(--color-text-secondary);
 }
 .local-season-caption {
-  margin-block-end: var(--space-6);
   color: var(--color-text-secondary);
 }
 @media (max-width: 40rem) {
   .local-main,
   .local-footer,
-  .local-bar,
   .local-panel {
     padding: var(--space-4);
   }

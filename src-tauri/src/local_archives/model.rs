@@ -748,7 +748,12 @@ pub(super) fn validate_graph<'a>(
                 }) {
                     return Err(INVALID.into());
                 }
-                kind(field, "field") && matches!(label.as_str(), "Full" | "Half A" | "Half B")
+                // A hosted organization spells the two halves 'A' and 'B',
+                // while this desktop writes 'Half A' and 'Half B'. A section
+                // keeps the label it was saved with, so neither spelling is
+                // renamed into the other or merged with it.
+                kind(field, "field")
+                    && matches!(label.as_str(), "Full" | "Half A" | "Half B" | "A" | "B")
             }
             Content::RemovedFixture {
                 season,

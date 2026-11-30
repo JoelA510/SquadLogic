@@ -668,6 +668,10 @@ SELECT is(
         -- 20261207050000: a received publication's team and field identifiers translated for comparison with the
         -- destination's own schedule: a read gated by is_org_member (false once a demo has expired), so allowed.
         'desktop_publication_comparison_ids',
+        -- 20261207120000: the three ordinary field operations a later edit needs — a venue's name, a
+        -- practice slot's window and a game slot's capacity: admin RPCs gated by is_org_admin, so
+        -- allowed; the reviewers under them are internal and are not on this list.
+        'admin_update_game_slot_capacity', 'admin_update_location', 'admin_update_practice_slot',
         'get_season_availability_exclusions', 'desktop_sync_capabilities'
       ])),
     NULL,
@@ -736,6 +740,10 @@ SELECT is(
         -- 20261207050000: a received publication's team and field identifiers translated for comparison with the
         -- destination's own schedule: a read gated by is_org_member (false once a demo has expired), so allowed.
         'desktop_publication_comparison_ids',
+        -- 20261207120000: the three ordinary field operations a later edit needs — a venue's name, a
+        -- practice slot's window and a game slot's capacity: admin RPCs gated by is_org_admin, so
+        -- allowed; the reviewers under them are internal and are not on this list.
+        'admin_update_game_slot_capacity', 'admin_update_location', 'admin_update_practice_slot',
         'desktop_cancel_organization_changes', 'get_season_availability_exclusions', 'desktop_sync_capabilities'
       ]) n WHERE n NOT IN (SELECT name FROM t_client_fns)),
     NULL,

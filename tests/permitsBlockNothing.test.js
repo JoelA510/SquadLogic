@@ -51,6 +51,14 @@ const ALLOWED = new Set([
   'supabase/migrations/20261201010000_carried_game_scores.sql',
   // Snapshots track permit edits and report whether the offline format can carry them.
   'supabase/migrations/20261205010000_desktop_league_snapshots.sql',
+  // The desktop transfer's own two: the first projects each permit and its venue and field scopes
+  // into a snapshot and names what the format cannot carry; the second reads the current document
+  // of a permit, caches an administrator's digest of it and serves those bytes. Neither refuses an
+  // import, scheduling run, publish or export. The one refusal either adds (SLP01) holds back a
+  // desktop *download* until the organization has verified its current documents' digests, which is
+  // about the bytes being readable, not about a permit being missing, expiring or expired.
+  'supabase/migrations/20261207100000_desktop_permit_projection.sql',
+  'supabase/migrations/20261207110000_current_permit_files.sql',
 ]);
 
 // What reads a permit: the tables, the RPC, the hooks and the core helpers. In JavaScript the tables

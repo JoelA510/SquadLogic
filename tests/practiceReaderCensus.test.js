@@ -147,6 +147,18 @@ const REGISTRY = {
     class: 'writer',
     why: 'imports reviewed series and their original effective date ranges into the practice calendar',
   },
+  'sql:admin_update_practice_series': {
+    class: 'writer',
+    why:
+      '20261207140000: the narrow editor of one saved series’ date range and lock; reads the row and its ' +
+      'weekly slot to refuse a range outside the slot’s availability, and never changes slot, team or weekday',
+  },
+  'sql:desktop_apply_practice_sync': {
+    class: 'writer',
+    why:
+      '20261207140000: resolves a reviewed practice series by its portable identity and hands the patch to ' +
+      'admin_update_practice_series; makes no dates of its own',
+  },
   'sql:persist_practice_schedule': { class: 'writer', why: 'X10: the practice writer (v3)' },
   'sql:apply_practice_import_job': {
     class: 'writer',

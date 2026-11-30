@@ -79,6 +79,10 @@ The first shared transfer covers registration portfolios, rosters, venues, field
 
 On an existing organization, compare game publication separately from the score. An explicit override can change publication while retaining the selected score and both administrators’ history. A later score or schedule change requires a new preview. Accepting a new field closure writes its actual ground, dates and times to Field Management. Later closure edits compare the date, time, reason and note independently. Keep the originating season and any seasonal sharing when receiving a closure.
 
+A download carries each facility permit with the venues and fields it covers and its current document. The organization verifies each current document before the download and serves its bytes only while it is still the permit's current one. An upload sends permits and their current documents the same way: the organization stores the bytes during the review, reads them back, and attaches only what it verified. The organization keeps one current document for each permit; earlier documents stay in the local league and its exports, and the review names them before an upload.
+
+On an existing organization, an administrator can also send a venue's or field's name, a game slot's capacity, a practice slot's time, a field section's last date, a practice series' dates and lock, a coach's corrected name and a division's roster limits. Each is applied by the ordinary operation for that record and recorded in its audit history.
+
 ## Delivery and acceptance
 
 Each milestone has a failing control before its implementation. Test names below describe planned additions to the existing unit, real-backend and installed Windows suites.

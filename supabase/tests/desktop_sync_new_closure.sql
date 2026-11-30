@@ -1,14 +1,17 @@
 BEGIN;
 \set squadlogic_fixture_include 1
 \ir _fixtures.sql
-SELECT plan(8);
+SELECT plan(10);
 \set alice '11111111-1111-1111-1111-111111111111'
 SELECT gen_random_uuid() org,gen_random_uuid() season,gen_random_uuid() park,gen_random_uuid() park_lineage,
-       gen_random_uuid() actor,gen_random_uuid() op,gen_random_uuid() history,gen_random_uuid() closure \gset
+       gen_random_uuid() actor,gen_random_uuid() op,gen_random_uuid() history,gen_random_uuid() closure,
+       gen_random_uuid() later,gen_random_uuid() ended,gen_random_uuid() shared,gen_random_uuid() shared_op \gset
 INSERT INTO public.organizations(id,name,slug) VALUES(:'org','Field review','field-review-spec');
 INSERT INTO public.organization_members(organization_id,profile_id,role) VALUES(:'org',:'alice','admin');
 INSERT INTO public.season_settings(id,organization_id,name,status,season_year,season_start,season_end,timezone)
-  VALUES(:'season',:'org','Summer','active',2027,'2027-08-01','2027-11-22','UTC');
+  VALUES(:'season',:'org','Summer','active',2027,'2027-08-01','2027-11-22','UTC'),
+        (:'later',:'org','Winter','draft',2027,'2027-09-01','2027-12-20','UTC'),
+        (:'ended',:'org','Spring','completed',2027,'2027-02-01','2027-05-30','UTC');
 INSERT INTO public.locations(id,organization_id,name) VALUES(:'park',:'org','League park');
 INSERT INTO public.desktop_record_lineages(organization_id,relation_name,local_id,lineage) VALUES(:'org','locations',:'park',:'park_lineage');
 SET LOCAL ROLE authenticated;
@@ -42,5 +45,18 @@ SELECT ok(:'missing'::jsonb#>>'{changes,0,blockedReason}' IS NOT NULL,'a new clo
 SELECT public.desktop_preview_organization_changes(:'org',gen_random_uuid(),:'org',(:'reopened'::jsonb->>'revision')::bigint,
  jsonb_build_array(pg_temp.addition(gen_random_uuid(),jsonb_set(:'event','{changes,after,id}',to_jsonb(:'absent'::text))))) orphan \gset
 SELECT ok(:'orphan'::jsonb#>>'{changes,0,blockedReason}' IS NOT NULL,'a history item for an absent closure remains unaccepted');
+-- ── Seasonal sharing travels with a new closure; a completed season takes none ──
+SELECT (SELECT jsonb_agg(x ORDER BY x) FROM unnest(ARRAY[:'season'::uuid,:'later'::uuid]) x) AS both \gset
+SELECT jsonb_set(jsonb_set(jsonb_set(jsonb_set(:'facility','{data,id}',to_jsonb(:'shared'::text)),'{data,blackoutFrom}','"2027-10-02"'),'{data,blackoutUntil}','"2027-10-02"'),
+  '{sharing}',jsonb_build_object('mode','selected','seasonIds',:'both'::jsonb)) AS shared_image \gset
+SELECT public.desktop_preview_organization_changes(:'org',:'shared_op',:'org',(:'reopened'::jsonb->>'revision')::bigint,
+ jsonb_build_array(pg_temp.addition(:'shared',:'shared_image'))) shared_review \gset
+SELECT public.desktop_apply_organization_changes(:'org',(:'shared_review'::jsonb->>'previewId')::uuid,:'shared_op','{}');
+SELECT public.desktop_begin_organization_snapshot(:'org') again \gset
+SELECT is((SELECT r->'content' FROM jsonb_array_elements(public.desktop_read_organization_snapshot(:'org',(:'again'::jsonb->>'snapshotId')::uuid,NULL,100)->'records') r
+  WHERE r->>'lineage'=:'shared'),:'shared_image'::jsonb,'a closure shared with selected seasons is received with exactly those seasons');
+SELECT public.desktop_preview_organization_changes(:'org',gen_random_uuid(),:'org',(:'again'::jsonb->>'revision')::bigint,
+ jsonb_build_array(pg_temp.addition(gen_random_uuid(),jsonb_set(:'facility','{season}',to_jsonb(:'ended'::text))))) late \gset
+SELECT ok(:'late'::jsonb#>>'{changes,0,blockedReason}' IS NOT NULL,'a completed season takes no new closure');
 SELECT * FROM finish();
 ROLLBACK;

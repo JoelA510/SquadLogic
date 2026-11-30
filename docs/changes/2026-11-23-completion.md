@@ -400,7 +400,7 @@ The [approved Windows plan](2026-11-28-windows-desktop.md) uses Tauri, WebView2 
 
 ### C18. Offline desktop screens (plan first)
 
-The owner approved [the desktop screens plan](2026-11-30-desktop-ui-parity.md) on November 30, 2026. It puts the offline desktop screens inside the web workspace's shell, makes imports and exports clearer, and adds team sizing guidance, balance warnings, division rename and in-place fixes for unplaced players. That file holds the items, their order and a progress log; an agent continuing the work starts there. Three of its items change persistence or teaming rules and each needs the owner's go-ahead under rule 14.
+The owner approved [the desktop screens plan](2026-11-30-desktop-ui-parity.md) on November 30, 2026. It puts the offline desktop screens inside the web workspace's shell, makes imports and exports clearer, and adds team sizing guidance, balance warnings, division rename, in-place fixes for unplaced players and a field import with a sample template. That file holds the items, their order and a progress log; an agent continuing the work starts there. Four of its items change persistence, teaming rules or import matching and each needs the owner's go-ahead under rule 14.
 
 ## Production baseline (read 2026-11-23)
 

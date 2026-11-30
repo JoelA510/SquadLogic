@@ -33,6 +33,7 @@ _Read_ means a file was read at `c4dd1bf4`. _Executed_ means a command was run a
 - **A division cannot be renamed** anywhere: no desktop action, no hosted function. Desktop tables reference a division by id. The name is used by re-import (which creates a missing name), generated team names, the gender parse, season rollover and schedule file import. The hosted `admin_upsert_division_settings` finds a division by name.
 - **Local roster limits** are JSON on `local_divisions.roster_limits` (`minRosterSize`, `maxRosterSize`, `targetTeamSize`; Rust `division_rules.rs`, `deny_unknown_fields`). There is no play format locally; hosted has `divisions.play_format`.
 - **Imports.** `DesktopRegistrationImport.jsx` and `DesktopPeopleImport.jsx` use a bare file input; the second has no help text. `DesktopLeagueFiles.jsx` (export and update from a league file) is always on screen rather than a section. The web drop area lives inside `components/ImportPanel.jsx` and is not a reusable component.
+- **Fields have no file import on the desktop.** They are entered by hand in `DesktopFacilities.jsx`. The local model is `local_locations` (with `lighting_available`), `local_fields` (surface, size, `supports_halves`, active, priority), `local_practice_slots` and `local_game_slots` (`src-tauri/src/local_domain/facilities.sql`, `facilities.rs`). No goal or equipment value was found in the local field record. The hosted import has `fields` and `field_availability` types in `ImportPanel.jsx`, and `utils/telemetryUtils.js` already maps `lights` and `goal_equipment` headers. Neither side offers a sample file.
 - **Accessibility.** `eslint-plugin-jsx-a11y` covers the desktop code. No axe scan does: the Playwright accessibility feature has no desktop scenario and none of the `tests/desktop*.test.jsx` files use axe.
 
 ## Approach
@@ -47,8 +48,9 @@ Owner, 2026-11-30:
 2. A division rename syncs to the hosted side (D6 includes a hosted migration).
 3. The team-size warning shows at a difference of two or more players between the largest and smallest team.
 4. No global search bar on the desktop in this round.
+5. Added by the owner the same day: a field import with a sample template is in scope (D10).
 
-Standing rule that applies: AGENTS.md rule 14. D5, D6 and D7 change persistence or teaming rules. Each needs the owner's go-ahead on its design before its build starts, even though this plan is approved.
+Standing rule that applies: AGENTS.md rule 14. D5, D6, D7 and D10 change persistence, teaming rules or import matching. Each needs the owner's go-ahead on its design before its build starts, even though this plan is approved.
 
 ## Progress
 
@@ -64,8 +66,9 @@ Standing rule that applies: AGENTS.md rule 14. D5, D6 and D7 change persistence 
 | D7 | Include one player despite the age range | (c), rule 14 | not started | | |
 | D8 | Home | (a) | not started | | |
 | D9 | Accessibility scans, installer, installed check | (a) | not started | | |
+| D10 | Field and availability import with a sample template | (c), rule 14 | not started | | |
 
-Order is D1, then D2 to D4 in any order, then D5 to D7, then D8 and D9. D2 to D8 each depend on D1. At most two open at once and at most one holding a migration.
+Order is D1, then D2 to D4 in any order, then D10 and D5 to D7, then D8 and D9. D2 to D8 and D10 each depend on D1, and D10 uses D2's file picker. D9 is last. At most two open at once and at most one holding a migration.
 
 ## Items
 
@@ -146,9 +149,24 @@ Done means: Home answers "what is left to do" without a hosted request.
 Tasks: an axe scan for every desktop route in both themes, wired so a new route without a scan fails (as `tests/accessibilityRoutes.test.js` does for the web); keyboard pass; rebuild the private installer; run the installed lifecycle and the retained-data upgrade check.
 Done means: scans green, the installer hash and installed receipt recorded in the completion plan, and the pilot upgraded with its data intact after the owner's go-ahead.
 
+### D10. Field and availability import with a sample template (rule 14)
+
+One file describes every venue and field and when each can be used, so an administrator does not type them in one by one.
+
+Tasks:
+
+- A sample template the app can save to disk without a network, as CSV and as an Excel workbook, with a few synthetic rows and a short guide to each column. Offer the same file from the hosted field import.
+- One row per field per day of the week. Columns: venue, field, day, start time, end time, use (practice, game or both), venue has lights, equipment (game equipment or practice only), surface, size, whether the field can be split into halves, and an optional division.
+- A row whose equipment is practice only never produces a game slot, whatever its use column says, and the review says so.
+- Import through the three steps from D2. The review shows venues, fields and slots to add, change and leave alone, and every row it cannot read with the reason. Re-importing the same file changes nothing.
+- Read the header names the hosted import already accepts (`telemetryUtils.js`) so one file works on both sides. Verify that against the hosted `fields` and `field_availability` imports before promising it in the guide.
+- Design note first, for the owner: where equipment is stored locally (no such value exists today, so this is a local persistence change and must travel through the league file and organization sync), and how the import treats a slot that already has a booked practice, a dated change or a lighting arrangement. The existing rules refuse to disturb those; the import must too.
+
+Tests: the template itself imports cleanly and round-trips; a test per column and per refusal; times that cross midnight or end before they start are refused; Rust tests that booked slots are preserved; a league file from the previous build still opens.
+Done means: from an empty league, saving the template, filling it in and importing it yields the venues, fields, and practice and game slots it describes, with lights and equipment recorded, and nothing a file says can remove a booked practice or a scheduled game.
+
 ## Not in this plan
 
-- A field or venue file import on the desktop (fields are entered by hand today).
 - Running hosted pages against local data, or a shared local and hosted adapter.
 - A global search bar on the desktop.
 - Merging or splitting divisions. Rename plus an explicit gender setting covers the case that prompted this.
@@ -160,3 +178,4 @@ Done means: scans green, the installer hash and installed receipt recorded in th
 ## Log
 
 - 2026-11-30. Plan drawn up from a read of `c4dd1bf4` and approved by the owner. Nothing built. Next: D1.
+- 2026-11-30. Owner added the field import (D10) before any build started.

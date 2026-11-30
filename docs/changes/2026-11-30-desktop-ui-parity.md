@@ -1,0 +1,162 @@
+# Bring the offline desktop screens up to the web workspace
+
+Kind: PLAN (an order of work; no code, migration or test is written by this change).
+Drawn up: 2026-11-30 against `origin/main` `c4dd1bf4` (#806). Owner: the repository owner.
+Status: **APPROVED 2026-11-30** by the owner, with the four defaults under "Decisions". This is item C18 in [the completion plan](2026-11-23-completion.md).
+
+## How to use this file
+
+This file is the handover. Any agent can pick the work up from it without the conversation that produced it.
+
+1. Read AGENTS.md, then "Rules for the run" in [the completion plan](2026-11-23-completion.md). Both bind this work.
+2. Read "Progress" below. Start at the first row that is not `done`. If a row is `in progress`, read "Log" for where it stopped and open its pull request before writing anything.
+3. Each item gives its evidence, its tasks, the tests that prove it and what done means. Line numbers move: search by name.
+4. Every pull request for this work updates, in the same change: the item's row in "Progress", a dated line in "Log", and the C18 row in the completion plan's status table.
+5. Write to "Log" whenever you stop, including mid-item: what is finished, what is half done, the branch, and the next step. Label each claim _read_, _executed_ or _fully validated_ and say plainly what was not run.
+6. Something worth doing that is not listed here goes in the pull request description under "Found, not done", not into the code.
+7. This repository is public. No real player, coach or league data, and no league or organization name, goes into this file, a test, a commit or a pull request. Reproduce with synthetic data.
+
+## Labels
+
+_Read_ means a file was read at `c4dd1bf4`. _Executed_ means a command was run and its output seen. _Fully validated_ means the behaviour was seen on an installed build. Everything in "What is there today" is _read_; nothing in this plan has been executed.
+
+## What is there today
+
+- **The offline desktop build is a separate front end.** `vite.config.js` swaps the entry to `frontend/src/desktopMain.jsx` when `SQUADLOGIC_DESKTOP_LOCAL_WORKSPACE` is set. The chain is `DesktopProfileGate` → `DesktopLocalWorkspace` → `DesktopLeaguePicker` or `DesktopLeagueSeason`. `frontend/src/components/desktop/` holds 38 files, about 9,500 lines, styled by `frontend/src/styles/desktop.css` (122 lines).
+- **Its navigation is a row of buttons.** `DesktopLeagueSeason.jsx` switches sections with `useState`; there is no router. The theme toggle in `desktopMain.jsx` does not persist.
+- **It reuses little of the web workspace:** `ui/Button`, `ui/Modal` and a few teaming components. It does not use `SideNav`, `TopBar`, `Page`, `PageHeader`, `ThemeContext`, `ToastHost`, `Tabs` or `Badge`.
+- **The web pages cannot run offline as they are.** 23 pages and 36 hooks import `lib/supabaseClient.js` directly. The desktop has its own data layer (`lib/local*.js`, `lib/desktop*.js`, through `lib/desktopNative.js` to Rust commands). No shared adapter exists.
+- **Team sizing help exists and the desktop does not call it.** `packages/core/src/rosterSizing.js` has `assessTeamCount` (recommended team count, fit range, smallest and largest team, warnings), `parsePlayableCount` and `calculateMaxRosterSize` (twice the on-field count, minus two). The hosted `TeamingConfiguration.jsx` shows "Recommended: N teams"; the max-roster functions are called only by tests. The desktop defaults the team count to 2 (`DesktopRosterEditor.jsx`).
+- **Balance is shown only on the hosted side:** `BalanceBoard.jsx` over `teamBalanceMetrics` in `balanceSignals.js`, and `TeamSizeOutcomeList`. The desktop shows a player count per team.
+- **An unplaced player is listed with a reason and no action.** `prepareLocalTeams` in `lib/localLeagueTeaming.js` returns `unplaced` with reason codes; `PlacementReviewList` renders them. A player with no division is filtered out before generation and appears nowhere.
+- **Eligibility** is `min_age`, `max_age`, `gender_policy` and a birthdate range on `local_divisions`, edited in `DesktopSeasonSettings.jsx` and judged by `applyPlayUpEligibility` in `packages/core/src/playUp.js`. With no `gender_policy`, gender is parsed from the division name. The only per-player exception is the play-up flag.
+- **A division cannot be renamed** anywhere: no desktop action, no hosted function. Desktop tables reference a division by id. The name is used by re-import (which creates a missing name), generated team names, the gender parse, season rollover and schedule file import. The hosted `admin_upsert_division_settings` finds a division by name.
+- **Local roster limits** are JSON on `local_divisions.roster_limits` (`minRosterSize`, `maxRosterSize`, `targetTeamSize`; Rust `division_rules.rs`, `deny_unknown_fields`). There is no play format locally; hosted has `divisions.play_format`.
+- **Imports.** `DesktopRegistrationImport.jsx` and `DesktopPeopleImport.jsx` use a bare file input; the second has no help text. `DesktopLeagueFiles.jsx` (export and update from a league file) is always on screen rather than a section. The web drop area lives inside `components/ImportPanel.jsx` and is not a reusable component.
+- **Accessibility.** `eslint-plugin-jsx-a11y` covers the desktop code. No axe scan does: the Playwright accessibility feature has no desktop scenario and none of the `tests/desktop*.test.jsx` files use axe.
+
+## Approach
+
+Put the desktop screens inside the web workspace's shell and rebuild each one from the web's components, tokens and classes (AGENTS.md sections 6 and 9, `docs/ui/`). The local data layer and every Rust command stay as they are unless an item says otherwise. Web pages are not ported to local data. Where a hosted component already takes its data as props, the desktop reuses it rather than copying it.
+
+## Decisions
+
+Owner, 2026-11-30:
+
+1. An unplaced player who is outside a division's age range is fixed first by widening the range in place (D4). The per-player exception (D7) follows.
+2. A division rename syncs to the hosted side (D6 includes a hosted migration).
+3. The team-size warning shows at a difference of two or more players between the largest and smallest team.
+4. No global search bar on the desktop in this round.
+
+Standing rule that applies: AGENTS.md rule 14. D5, D6 and D7 change persistence or teaming rules. Each needs the owner's go-ahead on its design before its build starts, even though this plan is approved.
+
+## Progress
+
+| Item | What | Class | Status | Pull request | Date |
+| ---- | ---- | ----- | ------ | ------------ | ---- |
+| D0 | This plan and the C18 row | docs | in review | this change | 2026-11-30 |
+| D1 | Shell: sidebar, top bar, routes, theme | (a) | not started | | |
+| D2 | Import, export and league file screens | (a) | not started | | |
+| D3 | Team sizing: summary, recommendation, balance, warnings | (a) | not started | | |
+| D4 | Actions on unplaced players | (a) | not started | | |
+| D5 | Play format and the max-roster guideline | (c), rule 14 | not started | | |
+| D6 | Rename a division | (c), rule 14 | not started | | |
+| D7 | Include one player despite the age range | (c), rule 14 | not started | | |
+| D8 | Home | (a) | not started | | |
+| D9 | Accessibility scans, installer, installed check | (a) | not started | | |
+
+Order is D1, then D2 to D4 in any order, then D5 to D7, then D8 and D9. D2 to D8 each depend on D1. At most two open at once and at most one holding a migration.
+
+## Items
+
+### D1. Shell
+
+Tasks:
+
+- Add a route per section inside the desktop entry (a memory or hash router; the build has no server) and render the sections inside `DashboardLayout`'s chrome: `SideNav` fed by a desktop navigation list beside `constants/navigation.js`, `TopBar` with the league and season pickers and the theme toggle, `Page` and `PageHeader` on every section.
+- Sidebar: **Home**; **People** (Players, Coaches and evaluations, Teams and rosters); **Scheduling** (Practices, Games, Fields and availability); **Data** (Import, Reports and exports, League file); **Administration** (Organization sync, Local league access, Operation history, Season settings).
+- Use `ThemeContext` so the theme persists; remove the footer toggle. Move Organization connections, Profile settings and Lock profile into the top bar's account menu. Mount `ToastHost`.
+- Move each existing section's content in unchanged. Restyling the content is D2 to D4.
+- Delete what `desktop.css` no longer needs.
+
+Tests: the existing `tests/desktop*.test.jsx` pass with updated queries; a new test walks every sidebar entry by keyboard and asserts `aria-current`; an axe scan of the shell in both themes.
+Done means: every former tab is reachable from the sidebar, the theme survives a restart, and no hosted request is made (the installed smoke's `isolatedLeagueRequests` stays 0).
+Stop if: `SideNav` or `TopBar` cannot be used without importing the Supabase client. Then extract the presentational part first, as its own change.
+
+### D2. Import, export and league file
+
+Tasks:
+
+- Extract the drop area from `ImportPanel.jsx` into `components/ui/` (a visible button, a drop target, accepted formats, keyboard and screen-reader support) and use it in the web import and in every desktop file choice: registrations, coaches and evaluations, schedule file, league file.
+- Give every import the same three steps (choose file, review changes, apply) with text saying what the file is, which formats are accepted, and that nothing changes until it is confirmed. Add the missing help text to the coach and evaluation import.
+- One **Import** page listing each import with its purpose. **Reports and exports** as cards that say what each file contains and who it is for.
+- **League file** as its own page, described as a backup or a way to move a league to another PC, with the passphrase explained. Rename "Update from league file" to wording that says it merges a file into this league; the owner picks the words in review.
+
+Tests: the existing import and archive tests pass; a test for the new component (keyboard, drop, rejected type); axe scans of the three pages.
+Done means: no bare file input remains in the desktop build.
+
+### D3. Team sizing
+
+Tasks:
+
+- A division summary on Teams and rosters: players, eligible players, players per team (smallest and largest) at the chosen team count, from `assessTeamCount`. It updates as the team count or roster limits change, before anything is saved.
+- "Recommended: N teams" with "Use N", replacing the default of 2. Reuse `TeamingConfiguration`'s presentation where it takes props.
+- A table of all divisions: players, recommended teams, saved teams, players per team, status.
+- After generation, the balance board (`BalanceBoard`, `TeamSizeOutcomeList`) and warnings: largest minus smallest team is two or more; a team over the maximum or under the minimum; rating or experience spread, using the hosted thresholds.
+
+Tests: unit tests for the summary's numbers against `assessTeamCount`; a component test that changing the team count changes the summary without saving; a warning test per condition.
+Done means: an administrator sees the recommended count and per-team size before generating, and every warning names the division and the numbers.
+
+### D4. Actions on unplaced players
+
+Tasks:
+
+- List players with no division beside the unplaced ones (today they are dropped silently), with "Assign a division".
+- Per reason, an action in the row: outside the age range, "Widen <division> to include age N (K players)", which saves the division's range through the existing settings action; not enough room, "Add a team" or "Raise the maximum to N".
+- Each action shows what will change and regenerates the preview. Nothing is saved to rosters until the administrator saves teams.
+
+Tests: one per action, including that widening a range affects exactly the players named.
+Done means: the case of players younger than a division's minimum is resolved without leaving Teams and rosters. No schema change.
+
+### D5. Play format and the max-roster guideline (rule 14)
+
+Tasks: add a play format per division locally (extend the roster-limits JSON or add a column; decide in the design note), carry it through archive and transfer validation (`validate_portable_limits`) and organization sync to hosted `play_format`; derive defaults by age with `deriveDivisionRosterConfigs`; show the guideline beside the maximum and warn when the maximum exceeds it.
+Tests: Rust tests for old and new shapes (an archive written before this change still opens); sync round trip; the warning.
+Done means: a league file from the previous build opens, and the guideline shows for every division with a format.
+
+### D6. Rename a division (rule 14)
+
+Tasks: a local rename action; a dialog that also sets boys, girls or coed explicitly; remember the label the division was imported under so re-import maps to it instead of recreating it (local migration); offer to rename generated team names; a hosted function and migration so sync carries a rename instead of creating a second division. Find out first why a mixed-gender age group can land in one gendered division at import (`localLeagueRegistrations.js`), using a synthetic file, and fix the cause if it is a defect.
+Tests: rename then re-import; rename then sync both ways; rollover; schedule file import; pgTAP for the hosted function with its revert and smoke scripts.
+Done means: a renamed division keeps its players, teams and games locally and on the hosted side, and re-import does not bring the old name back.
+
+### D7. Include one player despite the age range (rule 14)
+
+Tasks: a per-player exception stored locally and on the hosted side, honoured by `applyPlayUpEligibility`, shown wherever the player is listed, removable; an "Include in <division>" action in the D4 list.
+Tests: core tests for the exception; local and hosted persistence; sync; regeneration keeps the player placed.
+Done means: an included player stays placed across regeneration and sync, and the exception is visible and reversible.
+
+### D8. Home
+
+Tasks: cards (players, teams, practice slots, games scheduled), the setup checklist (`components/setup/SetupChecklist.jsx` fed from local data), a needs-attention list (unplaced players, warnings from D3) and recent activity from the operation history.
+Done means: Home answers "what is left to do" without a hosted request.
+
+### D9. Accessibility, installer, installed check
+
+Tasks: an axe scan for every desktop route in both themes, wired so a new route without a scan fails (as `tests/accessibilityRoutes.test.js` does for the web); keyboard pass; rebuild the private installer; run the installed lifecycle and the retained-data upgrade check.
+Done means: scans green, the installer hash and installed receipt recorded in the completion plan, and the pilot upgraded with its data intact after the owner's go-ahead.
+
+## Not in this plan
+
+- A field or venue file import on the desktop (fields are entered by hand today).
+- Running hosted pages against local data, or a shared local and hosted adapter.
+- A global search bar on the desktop.
+- Merging or splitting divisions. Rename plus an explicit gender setting covers the case that prompted this.
+
+## Open questions
+
+- Why a mixed-gender age group landed in one gendered division in an owner test. The importer should split by each player's gender unless the file names the division. To be answered in D6 with a synthetic file.
+
+## Log
+
+- 2026-11-30. Plan drawn up from a read of `c4dd1bf4` and approved by the owner. Nothing built. Next: D1.

@@ -4235,8 +4235,12 @@ fn a_deleted_permit_and_two_permits_sharing_a_document_name_are_each_identified(
     let shared = connected::shared_view(&rows).unwrap();
     // Nothing is attached now, so every recorded document stays behind, each
     // against its own permit and issuer.
+    // The review lists documents permit by permit, and the two permits here
+    // have random identities, so the lists are compared without their order.
+    let mut found = digests(&shared.documents);
+    found.sort();
     assert_eq!(
-        digests(&shared.documents),
+        found,
         vec![
             "c".repeat(64),
             "d".repeat(64),
@@ -4244,12 +4248,13 @@ fn a_deleted_permit_and_two_permits_sharing_a_document_name_are_each_identified(
             "f".repeat(64)
         ]
     );
-    let by_name: Vec<_> = shared
+    let mut by_name: Vec<_> = shared
         .documents
         .iter()
         .filter(|d| d["name"] == json!("Replaced.pdf"))
         .map(|d| d["issuer"].as_str().unwrap())
         .collect();
+    by_name.sort();
     assert_eq!(by_name, vec!["City of Riverside", "Oak Park District"]);
     assert!(shared
         .documents

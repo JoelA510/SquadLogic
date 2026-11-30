@@ -151,8 +151,10 @@ SELECT throws_ok($$INSERT INTO storage.objects (bucket_id, name) VALUES ('facili
     '42501', NULL, 'a demo organization''s admin cannot upload');
 
 -- ── 3. Reads ──────────────────────────────────────────────────────────────
-SELECT is((SELECT count(*)::int FROM storage.objects WHERE bucket_id = 'facility-permits' AND name LIKE 'a1111111-%'), 6,
-          'an admin reads every Org A object: the four seeded and the two they uploaded, replaced and orphaned files included');
+-- 20261207130000: a document is read while a permit has it attached. A replaced or orphaned
+-- file, and one uploaded but not yet attached, is no longer readable; it can still be removed.
+SELECT is((SELECT count(*)::int FROM storage.objects WHERE bucket_id = 'facility-permits' AND name LIKE 'a1111111-%'), 2,
+          'an admin reads the Org A objects a permit has attached now, and not a replaced, orphaned or unattached file');
 SET LOCAL "request.jwt.claims" TO '{"sub":"e1000000-0000-4000-8000-000000000002"}';
 SELECT is((SELECT array_agg(right(name, 40) ORDER BY name) FROM storage.objects WHERE bucket_id = 'facility-permits'),
           NULL, 'Cora, the current coach of the team playing at Pitch 1, reads no file');
@@ -181,8 +183,8 @@ SELECT is((SELECT array_agg(cmd || ' ' || array_to_string(roles, ',') ORDER BY c
              FROM pg_policies
             WHERE schemaname = 'storage' AND tablename = 'objects'
               AND (policyname LIKE 'facility-permits%' OR qual LIKE '%''facility-permits''%' OR with_check LIKE '%''facility-permits''%')),
-          ARRAY['DELETE authenticated', 'INSERT authenticated', 'SELECT authenticated'],
-          'the policies are a DELETE, an INSERT and a SELECT for authenticated, with no UPDATE or ALL');
+          ARRAY['DELETE authenticated', 'INSERT authenticated', 'SELECT authenticated', 'UPDATE authenticated'],
+          'the policies are a DELETE, an INSERT, a SELECT and the staged-document UPDATE for authenticated, with no ALL');
 SELECT is((SELECT array_agg(
                 cmd || ' ' ||
                 CASE
@@ -191,11 +193,14 @@ SELECT is((SELECT array_agg(
                     WHEN coalesce(qual, with_check) LIKE '%is_org_admin(((storage.foldername(name))[1])::uuid)%'
                          AND coalesce(qual, with_check) LIKE '%is_demo_org(%' THEN 'admin, not a demo'
                     WHEN coalesce(qual, with_check) LIKE '%is_org_admin(((storage.foldername(name))[1])::uuid)%' THEN 'admin'
+                    -- 20261207130000: an administrator's own pending reservation, asked through its helper.
+                    WHEN cmd = 'UPDATE' AND qual LIKE '%desktop_permit_object_stageable(name)%'
+                         AND with_check LIKE '%desktop_permit_object_stageable(name)%' THEN 'own pending reservation'
                     ELSE 'neither: ' || coalesce(qual, with_check)
                 END ORDER BY cmd)
              FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname LIKE 'facility-permits%'),
-          ARRAY['DELETE admin', 'INSERT admin, not a demo', 'SELECT admin'],
-          'an admin removes, uploads (not for a demo) and reads, and no coach arm remains');
+          ARRAY['DELETE admin', 'INSERT admin, not a demo', 'SELECT admin', 'UPDATE own pending reservation'],
+          'an admin removes, uploads (not for a demo) and reads, a pending reservation may be written again, and no coach arm remains');
 
 RESET role;
 SELECT is((SELECT count(*)::int FROM storage.objects WHERE bucket_id = 'facility-permits' AND name LIKE 'd4000000-%'), 0, 'the demo upload that was refused is not there');

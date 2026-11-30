@@ -5,6 +5,7 @@ import DesktopRosterEditor from './DesktopRosterEditor.jsx';
 import DesktopFacilities from './DesktopFacilities.jsx';
 import DesktopSeasonSettings from './DesktopSeasonSettings.jsx';
 import DesktopLeagueFiles from './DesktopLeagueFiles.jsx';
+import DesktopSyncStatus from './DesktopSyncStatus.jsx';
 import DesktopLeagueAccess from './DesktopLeagueAccess.jsx';
 const DesktopSchedule = lazy(() => import('./DesktopSchedule.jsx'));
 const DesktopPeople = lazy(() => import('./DesktopPeople.jsx'));
@@ -29,6 +30,9 @@ export default function DesktopLeagueSeason({
   leagueId,
   profile,
   onClose,
+  onSync = undefined,
+  connections = undefined,
+  syncClient = undefined,
 }) {
   const [snapshot, setSnapshot] = useState(null);
   const [attempt, setAttempt] = useState(0);
@@ -97,7 +101,21 @@ export default function DesktopLeagueSeason({
               season in Season settings.
             </p>
           )}
+          {connections && syncClient && (
+            <DesktopSyncStatus
+              key={snapshot.league.id}
+              league={snapshot.league}
+              connections={connections}
+              client={syncClient}
+              onSync={onSync}
+            />
+          )}
           <nav aria-label="Season administration" className="local-actions">
+            {onSync && (
+              <Button variant="secondary" onClick={() => onSync(snapshot.league)}>
+                Organization sync
+              </Button>
+            )}
             {[
               'Registration and teams',
               ...(peopleClient ? ['Coaches and evaluations'] : []),

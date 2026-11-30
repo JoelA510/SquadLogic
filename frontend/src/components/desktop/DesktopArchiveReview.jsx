@@ -178,8 +178,10 @@ export default function DesktopArchiveReview({
                 )}
                 {(row.actor || row.at) && (
                   <p>
-                    Source editor · {actor(row.actor)}
+                    {row.actorOrigin === 'server' ? 'Organization editor' : 'Source editor'} ·{' '}
+                    {actor(row.actor)}
                     {row.at ? ' · ' + row.at : ''}
+                    {row.actorOrigin === 'archive' ? ' · recorded by the sending copy' : ''}
                   </p>
                 )}
               </details>

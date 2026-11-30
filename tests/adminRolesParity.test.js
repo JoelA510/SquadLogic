@@ -13,11 +13,13 @@ import {
 import { NAV } from '../frontend/src/constants/navigation.js';
 
 /**
- * Staff are admins (owner decision 2026-10-20; migration 20261020030000). Three
+ * Staff are admins (owner decision 2026-10-20; migration 20261020030000). Four
  * places say which organization roles are admin-equivalent: the database's
- * `is_org_admin()`, the Edge Functions' `verifyOrgAdmin`, and the frontend's
- * ADMIN_ROLES. This holds them equal, reading the database's from the latest
- * migration that defines it, not from either JS copy.
+ * `is_org_admin()`, the Edge Functions' `verifyOrgAdmin`, the frontend's
+ * ADMIN_ROLES, and the Windows desktop's own copy in
+ * `src-tauri/src/local_connections/protocol.rs`, which gates every organization
+ * upload and download. This holds them equal, reading the database's from the
+ * latest migration that defines it, not from any JS or Rust copy.
  */
 
 const MIGRATIONS = path.resolve('supabase/migrations');
@@ -31,6 +33,19 @@ function edgeAdminRoles() {
   const match = /export const ADMIN_ROLES[^=]*=\s*Object\.freeze\(\[([^\]]*)\]\)/.exec(src);
   if (!match) throw new Error('no ADMIN_ROLES found in _shared/auth.ts');
   return match[1].split(',').map((r) => r.trim().replace(/^'|'$/g, ''));
+}
+
+const DESKTOP_GUARD = path.resolve('src-tauri/src/local_connections/protocol.rs');
+
+/**
+ * The desktop copy, read from the source: the native crate is Rust, so the constant
+ * cannot be imported here.
+ */
+function desktopAdminRoles() {
+  const src = readFileSync(DESKTOP_GUARD, 'utf8');
+  const match = /pub\(super\) const ADMIN_ROLES: \[&str; \d+\] = \[([^\]]*)\];/.exec(src);
+  if (!match) throw new Error('no ADMIN_ROLES found in local_connections/protocol.rs');
+  return match[1].split(',').map((r) => r.trim().replace(/^"|"$/g, ''));
 }
 
 /** The role list in the latest migration's `is_org_admin` body. */
@@ -48,7 +63,7 @@ function databaseAdminRoles() {
 }
 
 describe('which organization roles are admins', () => {
-  it('is the same list in the database, the Edge Functions and the frontend', () => {
+  it('is the same list in the database, the Edge Functions, the frontend and the desktop', () => {
     const db = databaseAdminRoles().sort();
     expect(db).toEqual(['admin', 'staff', 'tenant_admin']);
     expect(edgeAdminRoles().sort()).toEqual(db);
@@ -56,6 +71,23 @@ describe('which organization roles are admins', () => {
       ".in('role', [...ADMIN_ROLES])"
     );
     expect([...ADMIN_ROLES].sort()).toEqual(db);
+    expect(desktopAdminRoles().sort()).toEqual(db);
+  });
+
+  // A fourth copy of the list is worthless if the desktop's organization transfer guard does not
+  // read it. `Membership::administers` is the one place the role is judged, and the guard that
+  // every upload and download passes through must call it rather than compare a role itself.
+  it('gates every desktop organization transfer on that list and on the same organization', () => {
+    const guard = readFileSync(DESKTOP_GUARD, 'utf8');
+    expect(guard).toContain(
+      'self.organization_id == organization && ADMIN_ROLES.contains(&self.role.as_str())'
+    );
+    const transfer = readFileSync(
+      path.resolve('src-tauri/src/local_connections/transfer.rs'),
+      'utf8'
+    );
+    expect(transfer).toContain('.any(|m| m.administers(row.org.organization_id))');
+    expect(transfer).not.toMatch(/m\.role\s*==/);
   });
 
   it('gives staff every permission an admin has, and nothing less', () => {

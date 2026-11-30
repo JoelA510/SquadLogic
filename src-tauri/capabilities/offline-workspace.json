@@ -16,6 +16,8 @@
     "allow-local-facility-permit-pdf-page",
     "allow-local-save-report",
     "allow-local-league-history",
-    "allow-local-publication-baseline"
+    "allow-local-publication-baseline",
+    "allow-local-deployment-connection",
+    "allow-local-league-sync"
   ]
 }

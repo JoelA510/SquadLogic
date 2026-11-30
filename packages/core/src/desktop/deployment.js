@@ -1,3 +1,4 @@
+const archiveSchemaVersion = 16;
 const requiredCapabilities = ['organization_snapshot', 'reviewed_apply', 'version_restore'];
 
 export function isDesktopDescriptorContentType(contentType) {
@@ -92,10 +93,10 @@ export function parseDesktopCapabilities(value) {
     value?.product !== 'SquadLogic' ||
     value.protocolVersion !== 1 ||
     value.snapshotSchemaVersion !== 1 ||
-    value.archiveSchemaVersion !== 5
+    value.archiveSchemaVersion !== archiveSchemaVersion
   ) {
     throw new Error(
-      'Install a SquadLogic deployment compatible with desktop protocol 1, snapshot envelope 1 and typed archive schema 5.'
+      `Install a SquadLogic deployment compatible with desktop protocol 1, snapshot envelope 1 and typed archive schema ${archiveSchemaVersion}.`
     );
   }
   if (

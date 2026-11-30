@@ -378,6 +378,7 @@ try {
     if ($guard) {
         $archive = Join-Path $userFiles 'Pilot league.squadlogic'
         $proof = Get-Content -Raw -LiteralPath $localReference | ConvertFrom-Json
+        if ($proof.archive.permitSha256 -notmatch '^[0-9a-f]{64}$') { throw 'The initial archive check did not verify its permit attachment.' }
         if ($proof.archive.digest -notmatch '^[a-f0-9]{64}$' -or (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $proof.archive.digest) {
             throw 'The saved archive differs from the file opened by the recipient.'
         }

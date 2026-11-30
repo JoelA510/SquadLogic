@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][int]$ApplicationProcessId,
-    [Parameter(Mandatory)][ValidateSet('Open','Save','SaveReport')][string]$Mode,
+    [Parameter(Mandatory)][ValidateSet('Open','Save','SaveReport','OpenPermit','SavePermit')][string]$Mode,
     [Parameter(Mandatory)][string]$ArchivePath,
     [string]$SuggestedName
 )
@@ -15,6 +15,12 @@ if ($Mode -eq 'SaveReport') {
         throw 'The report test needs the suggested name and matching report extension.'
     }
     $title = 'Save league report'
+} elseif ($Mode -in @('OpenPermit','SavePermit')) {
+    if ($extension -ne '.png') { throw 'Expected a synthetic PNG permit.' }
+    if ($Mode -eq 'SavePermit' -and (!$SuggestedName -or [IO.Path]::GetFileName($SuggestedName) -ne $SuggestedName -or
+        [IO.Path]::GetExtension($SuggestedName) -ne $extension)) { throw 'Expected the original permit filename.' }
+    $title = if ($Mode -eq 'OpenPermit') { 'Choose facility permit attachment' } else { 'Save facility permit attachment' }
+    if ($Mode -eq 'OpenPermit') { $SuggestedName = '' }
 } else {
     if ($extension -ne '.squadlogic') { throw 'The archive test needs a league file.' }
     $title = "$Mode encrypted league archive"

@@ -3099,6 +3099,24 @@ export const mockSupabase = {
       return { data: { ...row, changed }, error: null };
     }
 
+    if (MOCK_CAPABLE_BUILD && name === 'desktop_publication_comparison_ids') {
+      const org = params?.p_organization_id;
+      const member = db.organization_members.some(
+        (row) => row.organization_id === org && row.profile_id === currentUserId
+      );
+      if (!storedSession || !member)
+        return {
+          data: null,
+          error: { code: '42501', message: 'Organization membership required' },
+        };
+      const exists = db.publication_baselines?.some(
+        (row) => row.organization_id === org && row.id === params.p_baseline_id
+      );
+      if (!exists) return { data: null, error: { code: 'P0002', message: 'Unknown publication' } };
+      // Mock publications originate on this deployment. An ordinary publication has no translated IDs.
+      return { data: { teamIds: {}, fieldIds: {} }, error: null };
+    }
+
     if (MOCK_CAPABLE_BUILD && name === 'admin_publish_schedule_baseline') {
       // Mirrors `admin_publish_schedule_baseline` in
       // `20260920000000_publication_baselines.sql` -- **including the

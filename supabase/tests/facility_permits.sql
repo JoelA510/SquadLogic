@@ -402,14 +402,20 @@ SELECT is(
        FROM pg_proc p
       WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f'
         AND p.prosrc ~ 'facility_permit(s|_scopes)'),
-    ARRAY['admin_create_facility_permit', 'admin_delete_facility_permit', 'admin_delete_field',
-          'admin_set_facility_permit_file', 'admin_update_facility_permit', 'desktop_begin_organization_snapshot',
+    ARRAY['admin_adopt_facility_permit', 'admin_create_facility_permit', 'admin_delete_facility_permit', 'admin_delete_field',
+          'admin_set_facility_permit_file', 'admin_update_facility_permit',
+          -- 20261207130000: a reviewed upload installs, replaces or removes a permit through the
+          -- ordinary writers, reserves the place its current document waits in, and reclaims what an
+          -- unfinished transfer left. They write permits; none refuses an import, scheduling run,
+          -- publish or export.
+          'desktop_apply_organization_changes', 'desktop_begin_organization_snapshot',
           -- 20261207100000 and 20261207110000: a desktop download carries each permit and its current
           -- document, so the projection, the current-document reader and the two administrator RPCs
           -- that record and serve a verified document read the permit tables. None refuses an
           -- import, scheduling run, publish or export.
           'desktop_core_projection', 'desktop_current_permit_files', 'desktop_read_snapshot_permit',
-          'desktop_record_permit_digest', 'facility_permit_json',
+          'desktop_reclaim_staged_permit_objects', 'desktop_record_permit_digest',
+          'desktop_reserve_permit_object', 'facility_permit_json',
           'get_facility_permits', 'rollback_game_import_job'],
     'only the named permit operations, desktop snapshot, field deletion and game rollback read permit tables'
 );

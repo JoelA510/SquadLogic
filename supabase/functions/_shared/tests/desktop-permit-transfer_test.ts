@@ -6,7 +6,7 @@ const permit = '22222222-2222-4222-8222-222222222222';
 const object = '33333333-3333-4333-8333-333333333333';
 const snapshot = '44444444-4444-4444-8444-444444444444';
 const api = 'https://deployment.example.test';
-const config = { api, key: 'client-test' };
+const config = { api, key: 'client-test', recorder: 'deployment-test' };
 const credentials = { Authorization: 'Bearer synthetic-session' };
 const bytes = new TextEncoder().encode('%PDF-test\n%%EOF');
 const sha = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) =>
@@ -179,3 +179,139 @@ Deno.test(
     }
   }
 );
+const operation = '55555555-5555-4555-8555-555555555555';
+const reserved = '66666666-6666-4666-8666-666666666666';
+const place = [org, permit, reserved + '.pdf'].join('/');
+const put = (body: BodyInit = bytes, head: HeadersInit = { 'Content-Type': file.mime }) =>
+  new Request(endpoint + '&sha256=' + sha + '&operationId=' + operation, {
+    method: 'PUT',
+    headers: { ...credentials, ...head },
+    body,
+  });
+const reservation = {
+  organizationId: org,
+  operationId: operation,
+  sha256: sha,
+  permitId: permit,
+  objectPath: place,
+  fileName: 'Field.pdf',
+  mime: file.mime,
+  size: bytes.length,
+};
+Deno.test('a sent document waits in the place its reviewed operation reserved', async () => {
+  const calls: string[] = [];
+  let uploaded: Uint8Array<ArrayBuffer> | null = null;
+  const result = await handlePermitTransfer(put(), config, async (url, options) => {
+    const location = String(url);
+    calls.push(location);
+    const headers = new Headers(options?.headers);
+    if (!location.endsWith('/desktop_record_staged_permit_object')) {
+      assertEquals(headers.get('Authorization'), credentials.Authorization);
+    }
+    if (location.endsWith('/desktop_reserve_permit_object')) {
+      assertEquals(JSON.parse(String(options?.body)), {
+        p_organization_id: org,
+        p_operation_id: operation,
+        p_sha256: sha,
+      });
+      return Response.json(reservation);
+    }
+    if (location.includes('/storage/v1/object/authenticated/facility-permits/')) {
+      // The read-back: the deployment hashes what it actually wrote.
+      assertEquals(location.endsWith(place), true);
+      // It reads back exactly what the upload wrote.
+      assert(uploaded !== null);
+      return new Response(uploaded, { headers: { 'Content-Type': file.mime } });
+    }
+    if (location.includes('/storage/v1/object/facility-permits/')) {
+      assertEquals(location.endsWith(place), true);
+      assertEquals(headers.get('x-upsert'), 'true');
+      assertEquals(headers.get('Content-Type'), file.mime);
+      uploaded = new Uint8Array(await new Response(options?.body).arrayBuffer());
+      return Response.json({ Key: place });
+    }
+    assert(location.endsWith('/desktop_record_staged_permit_object'));
+    // The deployment's own credential records what it read; the caller's
+    // session is not what asserts the digest.
+    assertEquals(headers.get('Authorization'), 'Bearer deployment-test');
+    assertEquals(headers.get('apikey'), 'deployment-test');
+    assertEquals(JSON.parse(String(options?.body)), {
+      p_organization_id: org,
+      p_operation_id: operation,
+      p_sha256: sha,
+      p_content_sha256: sha,
+    });
+    return new Response(null, { status: 204 });
+  });
+  assertEquals(result.status, 200);
+  // The receipt the native client checks, field for field.
+  assertEquals(await result.json(), {
+    organizationId: org,
+    operationId: operation,
+    sha256: sha,
+    mime: file.mime,
+    size: bytes.length,
+  });
+  assertEquals(uploaded, bytes);
+  assertEquals(calls.length, 4);
+});
+Deno.test('nothing is stored for bytes, a length or a type the review did not record', async () => {
+  for (const [body, head] of [
+    // The same length and a valid signature: the digest alone differs.
+    [new TextEncoder().encode('%PDF-tesX\n%%EOF'), undefined],
+    [bytes.slice(0, -1), undefined],
+    [new Uint8Array([...bytes, 10]), undefined],
+    [bytes, { 'Content-Type': 'image/png' }],
+  ] as const) {
+    let stored = 0;
+    const result = await handlePermitTransfer(
+      put(body, head ?? { 'Content-Type': file.mime }),
+      config,
+      (url) => {
+        if (String(url).includes('/storage/')) stored++;
+        return Promise.resolve(Response.json(reservation));
+      }
+    );
+    assertEquals(result.status, 409);
+    assertEquals(stored, 0);
+  }
+});
+Deno.test('a document the operation does not carry is refused before any upload', async () => {
+  let stored = 0;
+  const result = await handlePermitTransfer(put(), config, (url) => {
+    if (String(url).includes('/storage/')) stored++;
+    return Promise.resolve(
+      Response.json({ code: '22023', message: 'not carried' }, { status: 400 })
+    );
+  });
+  assertEquals(result.status, 409);
+  assertEquals(stored, 0);
+});
+Deno.test(
+  'a reservation that does not name this organization and permit is not uploaded to',
+  async () => {
+    for (const patch of [
+      { objectPath: [org, reserved, reserved + '.pdf'].join('/') },
+      { permitId: reserved },
+      { size: 10485761 },
+      { mime: 'text/plain' },
+    ]) {
+      let stored = 0;
+      const result = await handlePermitTransfer(put(), config, (url) => {
+        if (String(url).includes('/storage/')) stored++;
+        return Promise.resolve(Response.json({ ...reservation, ...patch }));
+      });
+      assertEquals(result.status, 502);
+      assertEquals(stored, 0);
+    }
+  }
+);
+Deno.test('without its own credential the deployment stages nothing', async () => {
+  let calls = 0;
+  const result = await handlePermitTransfer(put(), { api, key: config.key }, () => {
+    calls++;
+    return Promise.resolve(Response.json(reservation));
+  });
+  assertEquals(result.status, 503);
+  assertEquals(calls, 0);
+});

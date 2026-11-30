@@ -2,7 +2,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const digest = /^[0-9a-f]{64}$/;
 const limit = 10 * 1024 * 1024;
 const types = ['application/pdf', 'image/jpeg', 'image/png'];
-type Settings = { api: string; key: string };
+type Settings = { api: string; key: string; recorder?: string };
 type Transport = typeof fetch;
 type Document = { object_path: string; byte_length: number; mime: string };
 class TransferError extends Error {
@@ -72,6 +72,43 @@ async function checkedResponse(response: Response) {
   await response.body?.cancel();
   throw transferError(response.status);
 }
+// The sender's bytes, read against what the review reserved and no further: a
+// longer body is refused rather than buffered.
+async function receivedBytes(request: Request, mime: string, size: number) {
+  const invalid = () =>
+    new TransferError(409, "This document's bytes are not the ones the review recorded.");
+  const length = request.headers.get('content-length');
+  if (
+    !request.body ||
+    (length !== null && length !== String(size)) ||
+    request.headers.get('content-type')?.split(';')[0].toLowerCase() !== mime
+  ) {
+    await request.body?.cancel();
+    throw invalid();
+  }
+  const bytes = new Uint8Array(size);
+  const reader = request.body.getReader();
+  let pos = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (pos + value.length > bytes.length) {
+        await reader.cancel();
+        throw invalid();
+      }
+      bytes.set(value, pos);
+      pos += value.length;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (pos !== bytes.length || !signatureMatches(bytes, mime)) throw invalid();
+  const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (x) =>
+    x.toString(16).padStart(2, '0')
+  ).join('');
+  return { bytes, hash };
+}
 async function verifiedBytes(response: Response, info: Document) {
   await checkedResponse(response);
   const invalid = () =>
@@ -122,7 +159,7 @@ export async function handlePermitTransfer(
   const result = (status: number, body: unknown) => Response.json(body, { status, headers });
   const params = new URL(request.url).searchParams;
   const org = params.get('organizationId') ?? '';
-  if (!['POST', 'GET'].includes(request.method)) {
+  if (!['POST', 'GET', 'PUT'].includes(request.method)) {
     return result(405, { error: 'Unsupported facility document operation.' });
   }
   // Refused before anything else is read from the request. A caller with no
@@ -203,6 +240,102 @@ export async function handlePermitTransfer(
         organizationId: org,
         verified: batch.length,
         complete: batch.length < 4,
+      });
+    }
+    if (request.method === 'PUT') {
+      const sha = params.get('sha256') ?? '',
+        operation = params.get('operationId') ?? '';
+      if (!digest.test(sha) || !uuid.test(operation)) {
+        await request.body?.cancel();
+        return result(400, { error: "Name the reviewed operation and the document's digest." });
+      }
+      if (!config.recorder) {
+        await request.body?.cancel();
+        return result(503, {
+          error: 'The facility document service needs deployment configuration.',
+        });
+      }
+      // The place this document will occupy, reserved for the permit it belongs
+      // to. Asking again returns the same place, so a retry after a lost reply
+      // uploads the same object.
+      const reservation = checked(
+        await (
+          await rpc('desktop_reserve_permit_object', {
+            p_operation_id: operation,
+            p_sha256: sha,
+          })
+        ).json()
+      );
+      const place = reservation.objectPath;
+      const permit = String(reservation.permitId ?? '');
+      const mime = String(reservation.mime ?? '');
+      const size = Number(reservation.size);
+      const parts = typeof place === 'string' ? place.split('/') : [];
+      if (
+        parts.length !== 3 ||
+        parts[0] !== org ||
+        !uuid.test(permit) ||
+        parts[1] !== permit ||
+        !uuid.test(parts[2].split('.')[0]) ||
+        !types.includes(mime) ||
+        !Number.isSafeInteger(size) ||
+        size < 1 ||
+        size > limit
+      ) {
+        await request.body?.cancel();
+        throw new TransferError(502, 'Unexpected facility document reservation.');
+      }
+      const { bytes, hash } = await receivedBytes(request, mime, size);
+      if (hash !== sha) {
+        throw new TransferError(409, "This document's bytes are not the ones the review recorded.");
+      }
+      // The private bucket, in the folder that permit identity owns. Nothing
+      // points at these bytes until the reviewed apply attaches them.
+      const stored = await checkedResponse(
+        await send(config.api + '/storage/v1/object/facility-permits/' + place, {
+          method: 'POST',
+          redirect: 'error',
+          headers: {
+            ...credentials,
+            'Content-Type': mime,
+            'Cache-Control': 'no-store',
+            'x-upsert': 'true',
+          },
+          body: bytes,
+        })
+      );
+      await stored.body?.cancel();
+      // The digest apply trusts is the one the deployment reads back from the
+      // object it just wrote, through the same reader the download uses.
+      const written = await getFile({ object_path: parts.join('/'), byte_length: size, mime });
+      // What the deployment read is recorded by the deployment itself, with
+      // its own credential, so the digest a reviewed apply trusts is never a
+      // caller's assertion. It names only the organization, the operation and
+      // the digest this administrator's own reservation was made for.
+      const recorded = await checkedResponse(
+        await send(config.api + '/rest/v1/rpc/desktop_record_staged_permit_object', {
+          method: 'POST',
+          redirect: 'error',
+          headers: {
+            Authorization: 'Bearer ' + config.recorder,
+            apikey: config.recorder as string,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            p_organization_id: org,
+            p_operation_id: operation,
+            p_sha256: sha,
+            p_content_sha256: written.hash,
+          }),
+        })
+      );
+      await recorded.body?.cancel();
+      return result(200, {
+        organizationId: org,
+        operationId: operation,
+        sha256: sha,
+        mime,
+        size,
       });
     }
     const snapshot = params.get('snapshotId') ?? '',

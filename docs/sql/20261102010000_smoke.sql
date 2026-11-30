@@ -160,8 +160,10 @@ BEGIN
     SELECT string_agg(policyname || ':' || cmd || ':' || array_to_string(roles, ','), ' ' ORDER BY policyname) INTO v_def
       FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
        AND (policyname LIKE 'facility-permits%' OR qual LIKE '%''facility-permits''%' OR with_check LIKE '%''facility-permits''%');
-    IF v_def IS DISTINCT FROM 'facility-permits org-admin delete:DELETE:authenticated facility-permits org-admin insert:INSERT:authenticated facility-permits select:SELECT:authenticated' THEN
-        RAISE EXCEPTION 'the facility-permits policies are not exactly an admin INSERT and DELETE and a SELECT for authenticated: %', v_def;
+    -- 20261207130000 adds one UPDATE rule, for an administrator's own pending document reservation.
+    IF v_def NOT IN ('facility-permits org-admin delete:DELETE:authenticated facility-permits org-admin insert:INSERT:authenticated facility-permits select:SELECT:authenticated',
+                     'facility-permits org-admin delete:DELETE:authenticated facility-permits org-admin insert:INSERT:authenticated facility-permits select:SELECT:authenticated facility-permits staged update:UPDATE:authenticated') THEN
+        RAISE EXCEPTION 'the facility-permits policies are not exactly an admin INSERT and DELETE, a SELECT and at most the staged-document UPDATE for authenticated: %', v_def;
     END IF;
     IF (SELECT count(*) FROM pg_constraint WHERE conrelid = 'public.facility_permits'::regclass
          AND conname IN ('facility_permits_dates', 'facility_permits_file_together', 'facility_permits_file_path_in_folder',
@@ -306,7 +308,12 @@ BEGIN
     v_res := public.admin_set_facility_permit_file(v_org, v_permit, v_path2, 'smoke.png');
     IF v_res ->> 'previous_path' IS DISTINCT FROM v_path1 THEN RAISE EXCEPTION 'the replace did not return the first path: %', v_res; END IF;
     RESET ROLE;
-    IF pg_temp.visible(v_admin, v_org::text) <> 2 THEN RAISE EXCEPTION 'an admin did not read both objects'; END IF;
+    -- Until 20261207130000 an admin reads both objects; from it, only the one the permit has
+    -- attached now (the replaced one can still be removed, which section 5 goes on to do).
+    IF pg_temp.visible(v_admin, v_org::text) <> (SELECT 2 - count(*)::int FROM pg_policies
+            WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'facility-permits staged update') THEN
+        RAISE EXCEPTION 'an admin did not read the objects the bucket''s rules allow';
+    END IF;
     IF pg_temp.visible(v_cora, v_org::text) <> 0 OR pg_temp.visible(v_quin, v_org::text) <> 0
        OR pg_temp.visible(v_other, v_org::text) <> 0 THEN
         RAISE EXCEPTION 'a non-member, or another organization''s admin, read an object';

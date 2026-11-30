@@ -48,7 +48,7 @@
     "admin_unretire_field(p_organization_id uuid, p_field_id uuid) returns jsonb",
     "admin_unretire_field_subunit(p_organization_id uuid, p_field_subunit_id uuid) returns jsonb",
     "admin_unretire_location(p_organization_id uuid, p_location_id uuid) returns jsonb",
-    "admin_update_coach(p_coach_id uuid, p_changes jsonb) returns coaches",
+    "admin_update_coach(p_coach_id uuid, p_changes jsonb) returns jsonb",
     "admin_update_coach_status(p_organization_id uuid, p_coach_id uuid, p_status text) returns jsonb",
     "admin_update_draft_season(p_season_id uuid, p_patch jsonb) returns jsonb",
     "admin_update_facility_permit(p_organization_id uuid, p_permit_id uuid, p_issuer text, p_permit_number text, p_valid_from date, p_valid_to date, p_notes text, p_location_ids uuid[], p_field_ids uuid[]) returns jsonb",

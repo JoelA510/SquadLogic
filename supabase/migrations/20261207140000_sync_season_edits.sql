@@ -15,8 +15,10 @@ INSERT INTO public.audit_actions(action) VALUES ('coach.updated') ON CONFLICT DO
 -- The hosted app has never had a coach editor: a coach's name could only be corrected by
 -- re-importing the roster file. This is the ordinary narrow writer for that one field, beside
 -- admin_update_coach_status, which keeps the status lifecycle rules to itself.
+-- It answers with the coach's identity and name only: a coach row carries contact columns, and no
+-- writer a signed-in caller may execute returns one (20261025010000).
 CREATE FUNCTION public.admin_update_coach(p_coach_id uuid,p_changes jsonb)
-RETURNS public.coaches LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $fn$
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $fn$
 DECLARE
     v_coach public.coaches%ROWTYPE;
     v_name text;
@@ -44,8 +46,7 @@ BEGIN
         PERFORM public.record_audit_event(v_coach.organization_id,'coach.updated','coach',p_coach_id,
             jsonb_build_object('coach_id',p_coach_id,'previous_full_name',v_coach.full_name,'full_name',v_name));
     END IF;
-    SELECT * INTO v_coach FROM public.coaches WHERE id = p_coach_id;
-    RETURN v_coach;
+    RETURN jsonb_build_object('id',p_coach_id,'full_name',v_name);
 END;
 $fn$;
 COMMENT ON FUNCTION public.admin_update_coach(uuid,jsonb) IS

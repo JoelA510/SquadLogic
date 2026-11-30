@@ -28,6 +28,7 @@
  * **Blind spots, declared.** A reader naming the table through a variable (`.from(TABLE)`) is invisible to the JS scan,
  * as is a SQL function that builds the name at run time. Row-level security policies name the table to decide who may
  * read a row, not to list teams, and are not subjects. Overloaded SQL functions are keyed by name.
+ * A plpgsql variable named `teams` is not a subject either: only `INSERT`/`MERGE INTO` names the table.
  */
 
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -392,8 +393,10 @@ function scanJs() {
 
 const SQL_DEFINITION =
   /\b(CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|(?:MATERIALIZED\s+)?VIEW)|DROP\s+(?:FUNCTION|VIEW))\s+(?:IF\s+EXISTS\s+)?((?:"?\w+"?\s*\.\s*)?"?\w+"?)/gi;
+// `INTO` names this table only after INSERT or MERGE. A bare `SELECT ... INTO teams` assigns a plpgsql
+// variable declared in the function, so matching it reported a function that never reads the table.
 const SQL_TABLE_READ =
-  /(?:FROM|JOIN|UPDATE|INTO|DELETE\s+FROM)\s+(?:ONLY\s+)?(?:public\.)?teams\b/i;
+  /(?:FROM|JOIN|UPDATE|(?:INSERT|MERGE)\s+INTO|DELETE\s+FROM)\s+(?:ONLY\s+)?(?:public\.)?teams\b/i;
 
 /**
  * The latest definition of every SQL function and view, migrations in version order.
@@ -559,6 +562,21 @@ describe('the scanners find each kind of read, and only reads', () => {
     expect(jsTeamReads("const label = plural(n, 'team', 'teams');")).toEqual([]);
   });
 
+  it('separates a plpgsql variable named teams from a write to the table', () => {
+    const variable =
+      'CREATE FUNCTION public.ids() RETURNS jsonb AS $fn$ DECLARE teams jsonb; BEGIN ' +
+      "SELECT jsonb_object_agg(a.key, a.value) INTO teams FROM jsonb_each_text('{}'::jsonb) a; " +
+      'RETURN teams; END $fn$;';
+    expect([
+      ...sqlTeamReaders(latestSqlDefinitions([{ name: '1.sql', sql: variable }])).keys(),
+    ]).toEqual([]);
+    const write =
+      'CREATE FUNCTION public.seed() RETURNS void AS $fn$ BEGIN ' +
+      'INSERT INTO public.teams(id) VALUES (gen_random_uuid()); END $fn$;';
+    expect([
+      ...sqlTeamReaders(latestSqlDefinitions([{ name: '1.sql', sql: write }])).keys(),
+    ]).toEqual(['sql:fn:seed']);
+  });
   it('keeps a later migration block outside the preceding function body', () => {
     const sources = [
       {

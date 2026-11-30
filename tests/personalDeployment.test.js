@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -18,11 +19,17 @@ const healthy = {
   product: 'SquadLogic',
   protocolVersion: 1,
   snapshotSchemaVersion: 1,
-  archiveSchemaVersion: 5,
+  archiveSchemaVersion: 16,
   capabilities: ['organization_snapshot', 'reviewed_apply', 'version_restore'],
 };
 
 describe('personal deployment configuration', () => {
+  it('accepts the archive version written by this Windows release', () => {
+    const model = readFileSync('src-tauri/src/local_archives/model.rs', 'utf8');
+    const version = /const ARCHIVE_SCHEMA_VERSION: u32 = (\d+);/.exec(model);
+    expect(version).not.toBeNull();
+    expect(parseDesktopCapabilities(healthy).archiveSchemaVersion).toBe(Number(version[1]));
+  });
   it('checks the consent descriptor against the selected project and refuses unexpected credential fields', () => {
     const descriptor = { product: 'SquadLogic', clientId, apiOrigin: config.apiOrigin };
     expect(parseDesktopDeploymentDescriptor(descriptor, config.apiOrigin)).toEqual(descriptor);
@@ -92,7 +99,8 @@ describe('personal deployment configuration', () => {
     null,
     { ...healthy, product: 'Other' },
     { ...healthy, protocolVersion: 2 },
-    { ...healthy, archiveSchemaVersion: 2 },
+    { ...healthy, archiveSchemaVersion: 5 },
+    { ...healthy, archiveSchemaVersion: 17 },
     { ...healthy, snapshotSchemaVersion: 2 },
     { ...healthy, snapshotSchemaVersion: undefined },
     { ...healthy, capabilities: ['organization_snapshot'] },

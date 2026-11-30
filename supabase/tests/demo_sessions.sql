@@ -665,6 +665,9 @@ SELECT is(
         -- want a digest, the administrator's digest of one, and the reviewed bytes of one: admin
         -- RPCs gated by is_org_admin, so allowed.
         'desktop_permit_files_to_verify', 'desktop_record_permit_digest', 'desktop_read_snapshot_permit',
+        -- 20261207050000: a received publication's team and field identifiers translated for comparison with the
+        -- destination's own schedule: a read gated by is_org_member (false once a demo has expired), so allowed.
+        'desktop_publication_comparison_ids',
         'get_season_availability_exclusions', 'desktop_sync_capabilities'
       ])),
     NULL,
@@ -730,6 +733,9 @@ SELECT is(
         -- want a digest, the administrator's digest of one, and the reviewed bytes of one: admin
         -- RPCs gated by is_org_admin, so allowed.
         'desktop_permit_files_to_verify', 'desktop_record_permit_digest', 'desktop_read_snapshot_permit',
+        -- 20261207050000: a received publication's team and field identifiers translated for comparison with the
+        -- destination's own schedule: a read gated by is_org_member (false once a demo has expired), so allowed.
+        'desktop_publication_comparison_ids',
         'desktop_cancel_organization_changes', 'get_season_availability_exclusions', 'desktop_sync_capabilities'
       ]) n WHERE n NOT IN (SELECT name FROM t_client_fns)),
     NULL,

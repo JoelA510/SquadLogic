@@ -77,6 +77,8 @@ A signed-in organization administrator can start a consistent download, page thr
 
 The first shared transfer covers registration portfolios, rosters, venues, field sections, season availability, dated practices, games, scores and the supported scheduling reviews. On an existing league, the administrator can review competing edits to the supported records. A hosted season can carry its original registration receipt, evaluation measurements, team and practice reviews, game scheduling runs, fixture sources and published schedule to a new organization. Reopening the receiving league must reproduce the original review contents and timestamps. Its ordinary tables record the administrator who accepted the transfer. For existing players, compare enrollment status and ratings separately. A change after preview requires a fresh comparison. A completed season remains readable.
 
+On an existing organization, compare game publication separately from the score. An explicit override can change publication while retaining the selected score and both administrators’ history. A later score or schedule change requires a new preview. Accepting a new field closure writes its actual ground, dates and times to Field Management. Later closure edits compare the date, time, reason and note independently. Keep the originating season and any seasonal sharing when receiving a closure.
+
 ## Delivery and acceptance
 
 Each milestone has a failing control before its implementation. Test names below describe planned additions to the existing unit, real-backend and installed Windows suites.

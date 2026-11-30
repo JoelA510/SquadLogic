@@ -314,11 +314,16 @@ export async function loadReportsReference(
  * as unchanged when it is not.
  *
  * @param {{ baseline: { baselineVersion: number, label: string, recordedAt: string | null },
- *   snapshot: { rows: ReadonlyArray<Record<string, string>> }, readFindings: ReadonlyArray<{ code: string }> }} read
+ *   snapshot: { rows: ReadonlyArray<Record<string, string>> }, comparisonRows?: ReadonlyArray<Record<string, string>>, readFindings: ReadonlyArray<{ code: string }> }} read
  * @returns {{ ok: true, baseline: { rows: Array<Record<string, string>>, recordedAt: string, version: number,
  *   label: string } } | { ok: false, table: string, message: string }}
  */
-export function changesBaselineFrom({ baseline, snapshot, readFindings }) {
+export function changesBaselineFrom({
+  baseline,
+  snapshot,
+  readFindings,
+  comparisonRows = snapshot.rows,
+}) {
   const table = 'publication_baselines';
   if (
     readFindings.some((finding) => finding.code === PUBLICATION_REASON.SNAPSHOT_DIGEST_MISMATCH)
@@ -332,7 +337,7 @@ export function changesBaselineFrom({ baseline, snapshot, readFindings }) {
   return {
     ok: true,
     baseline: {
-      rows: snapshot.rows.map((entry) => ({ ...entry })),
+      rows: comparisonRows.map((entry) => ({ ...entry })),
       recordedAt: String(baseline.recordedAt),
       version: Number(baseline.baselineVersion),
       label: String(baseline.label),

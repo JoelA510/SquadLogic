@@ -116,7 +116,7 @@ fn read_shared(
         .optional())?
     .ok_or(SCOPE)?;
     let key = keys::unwrap(personal, &envelope, league, &generation, actor)?;
-    let db = open_database(&file(dir, &generation)?, &key, league, false)?;
+    let db = open_shared_database(&file(dir, &generation)?, &key, league, false)?;
     let authorized=sql(db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_authority a JOIN workspace_members m ON m.profile_id=?1 JOIN local_leagues l ON l.id=a.league_id AND l.owner_id=a.owner_id WHERE a.league_id=?2 AND a.owner_id=?3 AND a.generation=?4)",params![actor,league,owner,generation],|r|r.get::<_,bool>(0)))?;
     if !authorized {
         return Err(SCOPE.into());
@@ -486,7 +486,7 @@ fn access(
     let image = File::create_new(&path).map_err(|_| IO)?;
     drop(image);
     let stage = (|| {
-        let mut dest = open_database(&path, &key, league, true)?;
+        let mut dest = open_shared_database(&path, &key, league, true)?;
         transfer::copy(db, &mut dest, league)?;
         let write = sql(dest.transaction())?;
         sql(write.execute(

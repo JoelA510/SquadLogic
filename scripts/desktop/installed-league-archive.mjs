@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { expect } from '@playwright/test';
+import { attachPermit, checkCopiedPermit } from './installed-permit-attachment.mjs';
 
 const run = promisify(execFile);
 const selector = fileURLToPath(new URL('./select-archive-file.ps1', import.meta.url));
@@ -44,8 +45,10 @@ export async function checkLeagueArchive(
   const recipient = 'Archive recipient ' + marker;
   const initial = phase === 'initial';
   const phrase = randomBytes(24).toString('hex');
+  let permitSha256 = source.archive?.permitSha256;
   if (initial) {
     await page.locator('button[data-league-id="' + source.first + '"]').click();
+    permitSha256 = await attachPermit(page, appPid, selectLeagueFile);
     await button('Export league file').click();
     await dialog.getByLabel('Archive passphrase', { exact: true }).fill(phrase);
     await dialog.getByLabel('Confirm archive passphrase', { exact: true }).fill(phrase);
@@ -118,7 +121,10 @@ export async function checkLeagueArchive(
     assert.deepEqual(copied, source.archive.teams);
   }
   await checkGame(page, false);
+  // Archives created by earlier installer qualifications predate the synthetic permit.
+  if (initial || permitSha256 !== undefined)
+    await checkCopiedPermit(page, appPid, selectLeagueFile, permitSha256);
   await button('Local leagues').click();
   await expect(page.locator('button[data-league-id]')).toHaveCount(1);
-  return { digest, leagueId, name, teams: copied };
+  return { digest, leagueId, name, teams: copied, permitSha256 };
 }

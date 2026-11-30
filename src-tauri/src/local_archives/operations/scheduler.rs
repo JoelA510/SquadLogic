@@ -41,6 +41,10 @@ pub struct Scheduler {
     pub not_judged: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game_review: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub practice_review: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_review: Option<serde_json::Value>,
 }
 impl Scheduler {
     pub fn valid(&self, receipt: &Receipt) -> bool {
@@ -69,8 +73,8 @@ impl Scheduler {
                 .is_none_or(|(a, b)| {
                     a <= b
                         || (receipt.source == super::types::Origin::Hosted
-                            && self.scope == "game"
-                            && self.game_review.is_some())
+                            && ((self.scope == "game" && self.game_review.is_some())
+                                || (self.scope == "practice" && self.practice_review.is_some())))
                 })
             && [
                 &self.season_settings_id,
@@ -95,6 +99,13 @@ impl Scheduler {
                 .game_review
                 .as_ref()
                 .is_none_or(|value| self.scope == "game" && super::generated_games::valid(value))
+            && self
+                .team_review
+                .as_ref()
+                .is_none_or(|doc| self.scope == "team" && super::generated_teams::valid(doc))
+            && self.practice_review.as_ref().is_none_or(|doc| {
+                self.scope == "practice" && super::generated_practices::valid(doc)
+            })
             && self.metrics.iter().all(|(key, v)| {
                 matches!(
                     key.as_str(),
@@ -121,6 +132,12 @@ impl Scheduler {
             })
     }
     pub fn map_ids(&mut self, map: &impl Fn(&str) -> String) {
+        if let Some(report) = &mut self.team_review {
+            super::generated_teams::remap(report, map);
+        }
+        if let Some(report) = &mut self.practice_review {
+            super::generated_practices::remap(report, map);
+        }
         if let Some(review) = &mut self.game_review {
             super::generated_games::remap(review, map);
         }
@@ -142,6 +159,12 @@ impl Scheduler {
         }
     }
     pub fn references(&self, mut f: impl FnMut(&str)) {
+        if let Some(report) = &self.team_review {
+            super::generated_teams::references(report, &mut f);
+        }
+        if let Some(report) = &self.practice_review {
+            super::generated_practices::references(report, &mut f);
+        }
         if let Some(review) = &self.game_review {
             super::generated_games::references(review, &mut f);
         }

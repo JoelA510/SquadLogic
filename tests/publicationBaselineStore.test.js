@@ -24,6 +24,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { changesBaselineFrom } from '../frontend/src/utils/scheduleReportsRead.js';
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
 
@@ -280,6 +281,63 @@ describe('publication baselines :: the slice, run end to end', () => {
     expect(report.readFindings.map((finding) => finding.code)).toContain(
       PUBLICATION_REASON.SNAPSHOT_DIGEST_MISMATCH
     );
+  });
+});
+
+describe('received publication comparisons', () => {
+  it('uses the receiving team and field IDs only for comparisons and retains the original digest', async () => {
+    const { result } = await mountHook();
+    const original = rowsFor(GAMES);
+    await act(async () => {
+      await result.current.publishBaseline(publishInput(original));
+    });
+    const [{ id }] = result.current.baselines;
+    const teamIds = Object.fromEntries(
+      [...new Set(original.map((row) => row['Team ID']))].map((value) => [
+        value,
+        crypto.randomUUID(),
+      ])
+    );
+    const fieldIds = Object.fromEntries(
+      [...new Set(original.map((row) => row.Field))].map((value) => [value, crypto.randomUUID()])
+    );
+    const translated = original.map((row) => ({
+      ...row,
+      'Team ID': teamIds[row['Team ID']],
+      Field: fieldIds[row.Field],
+    }));
+    const aliases = vi
+      .spyOn(mockSupabase, 'rpc')
+      .mockResolvedValue({ data: { teamIds, fieldIds }, error: null });
+    try {
+      const clean = await result.current.compareWithBaseline(id, translated);
+      expect(baselineDriftSummary(clean.parity).drifted).toBe(false);
+      expect(clean.parity.findings.map((f) => f.code)).not.toContain('PARITY_VACUOUS');
+      expect(clean.snapshot.rows).toEqual(original);
+      expect(clean.readFindings.map((f) => f.code)).not.toContain(
+        PUBLICATION_REASON.SNAPSHOT_DIGEST_MISMATCH
+      );
+      const report = changesBaselineFrom(await result.current.readBaseline(id));
+      expect(report.ok && report.baseline.rows).toEqual(translated);
+      const edited = translated.map((row, index) =>
+        index === 0 ? { ...row, Field: 'Different field' } : row
+      );
+      expect(
+        baselineDriftSummary((await result.current.compareWithBaseline(id, edited)).parity).drifted
+      ).toBe(true);
+      aliases.mockResolvedValueOnce({
+        data: null,
+        error: { code: 'PGRST202', message: 'Function absent' },
+      });
+      expect((await result.current.readBaseline(id)).comparisonRows).toEqual(original);
+      aliases.mockResolvedValueOnce({
+        data: null,
+        error: { code: '42501', message: 'Access denied' },
+      });
+      await expect(result.current.readBaseline(id)).rejects.toMatchObject({ code: '42501' });
+    } finally {
+      aliases.mockRestore();
+    }
   });
 });
 

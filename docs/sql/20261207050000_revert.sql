@@ -37,5 +37,6 @@ DO $change$ DECLARE fn regprocedure='public.desktop_core_projection(uuid,uuid)':
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM '3e8e77d4f0ad132e24638a1c412d7bca' THEN RAISE EXCEPTION 'Unexpected desktop_core_projection body'; END IF;
 END $change$;
 DROP FUNCTION public.desktop_publication_projection(uuid,uuid,jsonb),public.desktop_transfer_publications(uuid,uuid,jsonb,boolean),public.desktop_publication_digest(jsonb);
+DROP FUNCTION public.desktop_publication_comparison_ids(uuid,uuid);
 DROP TABLE public.desktop_publication_origins;
 COMMIT;

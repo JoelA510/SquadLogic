@@ -1,7 +1,7 @@
 BEGIN;
 \set squadlogic_fixture_include 1
 \ir _fixtures.sql
-SELECT plan(15);
+SELECT plan(17);
 \set owner '11111111-1111-1111-1111-111111111111'
 \set receiver '22222222-2222-2222-2222-222222222222'
 SELECT gen_random_uuid() AS org,gen_random_uuid() AS season,gen_random_uuid() AS run \gset
@@ -65,5 +65,9 @@ SELECT is(public.desktop_apply_organization_changes(:'dest',(:'preview'::jsonb->
 SELECT ok(NOT has_table_privilege('authenticated','public.desktop_hosted_run_origins','SELECT') AND NOT has_table_privilege('authenticated','public.desktop_publication_origins','INSERT'),
  'provenance is accessible through organization-scoped application operations');
 SELECT is((SELECT count(*) FROM public.publication_baselines WHERE organization_id=:'org'),0::bigint,'receiving the publication does not grant access to its source organization');
+SELECT is(public.desktop_publication_comparison_ids(:'dest',(SELECT id FROM public.publication_baselines WHERE organization_id=:'dest')),
+  '{"teamIds":{},"fieldIds":{}}'::jsonb,'a publication with no identifier columns compares without translating its labels');
+SELECT throws_ok(format('SELECT public.desktop_publication_comparison_ids(%L,%L)',:'org',(:'published'::jsonb->>'id')::uuid),'42501',NULL,
+  'a receiving member cannot read publication aliases in the source organization');
 SELECT * FROM finish();
 ROLLBACK;

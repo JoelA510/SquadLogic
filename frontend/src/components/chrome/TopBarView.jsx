@@ -59,6 +59,7 @@ CtxSwitcher.propTypes = {
  * @param {Object} props
  * @param {boolean} [props.navToggle] - Show the hamburger that opens the drawer.
  * @param {() => void} [props.onToggleNav]
+ * @param {boolean} [props.mobileNavOpen]
  * @param {() => void} props.onHome - The brand's action.
  * @param {React.ReactNode} [props.brandNote] - Shown under the brand.
  * @param {Array<{label: string, icon: React.ElementType, value: string, items: Array}>} [props.switchers]

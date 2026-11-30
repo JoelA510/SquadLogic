@@ -38,7 +38,12 @@ NavItem.propTypes = {
  * @param {(item: Object) => boolean} [props.visible] - Hides a grouped item when false.
  * @param {Object} [props.badges] - Counts keyed by an item's `badge`.
  * @param {boolean} [props.flat] - Show only the top-level items, under `flatLabel`.
+ * @param {string} [props.flatLabel] - The heading over the flat list.
  * @param {React.ReactNode} [props.extra] - Rendered after the tree, inside the scroll area.
+ * @param {boolean} [props.collapsed]
+ * @param {() => void} [props.onToggleCollapsed]
+ * @param {boolean} [props.mobileOpen]
+ * @param {() => void} [props.onMobileClose]
  */
 export default function SideNavView({
   nav,

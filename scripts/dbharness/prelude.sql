@@ -108,6 +108,19 @@ LANGUAGE sql IMMUTABLE AS $$
   SELECT (string_to_array(name, '/'))[array_length(string_to_array(name, '/'), 1)];
 $$;
 
+-- Supabase Storage names the request it is serving in the `storage.operation`
+-- setting, and a policy reads it through these two helpers (20261207130000
+-- tells a deletion from a read with them). Same answers as the real ones.
+CREATE OR REPLACE FUNCTION storage.operation() RETURNS text
+LANGUAGE sql STABLE AS $$
+  SELECT current_setting('storage.operation', true);
+$$;
+
+CREATE OR REPLACE FUNCTION storage.allow_any_operation(expected_operations text[]) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+  SELECT coalesce(storage.operation() = ANY (expected_operations), false);
+$$;
+
 -- Supabase keeps extensions out of `public` in a dedicated schema.
 CREATE SCHEMA IF NOT EXISTS extensions AUTHORIZATION postgres;
 GRANT USAGE ON SCHEMA extensions TO anon, authenticated, service_role;

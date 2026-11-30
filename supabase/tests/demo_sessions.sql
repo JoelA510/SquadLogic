@@ -672,6 +672,14 @@ SELECT is(
         -- practice slot's window and a game slot's capacity: admin RPCs gated by is_org_admin, so
         -- allowed; the reviewers under them are internal and are not on this list.
         'admin_update_game_slot_capacity', 'admin_update_location', 'admin_update_practice_slot',
+        -- 20261207130000: where a sent current document waits — the place reserved for it, the note
+        -- that its bytes arrived, and the reclaim of what an unfinished transfer left: admin RPCs
+        -- gated by is_org_admin, called with the administrator's own session, so allowed.
+        'desktop_reclaim_staged_permit_objects', 'desktop_reserve_permit_object',
+        -- 20261207130000 too: the two questions the facility-permits storage policies ask about a
+        -- waiting or released document. Both answer only for an administrator of the organization
+        -- (is_org_admin), and the first never for a demo, so allowed.
+        'desktop_permit_object_releasable', 'desktop_permit_object_stageable',
         'get_season_availability_exclusions', 'desktop_sync_capabilities'
       ])),
     NULL,
@@ -744,6 +752,14 @@ SELECT is(
         -- practice slot's window and a game slot's capacity: admin RPCs gated by is_org_admin, so
         -- allowed; the reviewers under them are internal and are not on this list.
         'admin_update_game_slot_capacity', 'admin_update_location', 'admin_update_practice_slot',
+        -- 20261207130000: where a sent current document waits — the place reserved for it, the note
+        -- that its bytes arrived, and the reclaim of what an unfinished transfer left: admin RPCs
+        -- gated by is_org_admin, called with the administrator's own session, so allowed.
+        'desktop_reclaim_staged_permit_objects', 'desktop_reserve_permit_object',
+        -- 20261207130000 too: the two questions the facility-permits storage policies ask about a
+        -- waiting or released document. Both answer only for an administrator of the organization
+        -- (is_org_admin), and the first never for a demo, so allowed.
+        'desktop_permit_object_releasable', 'desktop_permit_object_stageable',
         'desktop_cancel_organization_changes', 'get_season_availability_exclusions', 'desktop_sync_capabilities'
       ]) n WHERE n NOT IN (SELECT name FROM t_client_fns)),
     NULL,

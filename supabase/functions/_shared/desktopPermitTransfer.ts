@@ -125,11 +125,14 @@ export async function handlePermitTransfer(
   if (!['POST', 'GET'].includes(request.method)) {
     return result(405, { error: 'Unsupported facility document operation.' });
   }
-  if (!uuid.test(org)) return result(400, { error: 'Select an organization.' });
+  // Refused before anything else is read from the request. A caller with no
+  // session sends the deployment's public key as its bearer, which passes the
+  // gateway; every read below runs as the caller, so that key reaches nothing.
   const auth = request.headers.get('authorization');
-  if (!auth || !/^Bearer [^\s]+$/i.test(auth)) {
-    return result(401, { error: 'Sign in to the deployment.' });
+  if (!auth || !/^Bearer [^\s]+$/i.test(auth) || auth.slice(7) === config.key) {
+    return result(401, { error: 'Unauthorized' });
   }
+  if (!uuid.test(org)) return result(400, { error: 'Select an organization.' });
   const credentials = { Authorization: auth, apikey: config.key };
   // `recoverable` names the SQLSTATE this call treats as a changed review.
   // PostgREST answers a raised exception with HTTP 500, so the code in the

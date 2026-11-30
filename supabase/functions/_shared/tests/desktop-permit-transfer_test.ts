@@ -161,3 +161,18 @@ Deno.test(
     }
   }
 );
+
+Deno.test('a caller with no session is refused as unauthorized before the request is read', async () => {
+  const bare = api + '/functions/v1/desktop-permit-transfer';
+  for (const headers of [{}, { Authorization: 'Bearer ' + config.key }] as HeadersInit[]) {
+    const response = await handlePermitTransfer(
+      new Request(bare, { method: 'POST', headers }),
+      config,
+      () => {
+        throw new Error('no request may leave for a caller with no session');
+      }
+    );
+    assertEquals(response.status, 401);
+    assertEquals(await response.json(), { error: 'Unauthorized' });
+  }
+});

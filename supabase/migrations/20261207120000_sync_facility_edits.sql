@@ -139,9 +139,11 @@ BEGIN
          OR public.desktop_image_without(image,ARRAY['name']) IS DISTINCT FROM public.desktop_image_without(current_image->'data',ARRAY['name'])
          OR btrim(image->>'name') IS DISTINCT FROM image->>'name' THEN RETURN false; END IF;
       RETURN true;
-    -- A field section keeps everything but its last date.
+    -- A field section keeps everything but its last date. The ordinary
+    -- operation sets a last date and never clears one, so a section whose
+    -- date was removed offline is reviewed in Field Management instead.
     WHEN proposal->>'kind'='subfield' THEN
-      IF current_image->>'kind' IS DISTINCT FROM 'subfield'
+      IF current_image->>'kind' IS DISTINCT FROM 'subfield' OR proposal->>'effectiveTo' IS NULL
          OR public.desktop_image_without(proposal,ARRAY['effectiveTo'])
             IS DISTINCT FROM public.desktop_image_without(current_image,ARRAY['effectiveTo']) THEN RETURN false; END IF;
       parent=(SELECT r.content FROM public.desktop_league_snapshot_records r
@@ -164,7 +166,7 @@ BEGIN
       END LOOP;
       RETURN true;
     WHEN proposal->>'action'='setSubfieldEnd' THEN
-      IF current_image->>'kind' IS DISTINCT FROM 'subfield'
+      IF current_image->>'kind' IS DISTINCT FROM 'subfield' OR proposal#>>'{changes,after,effective_to}' IS NULL
          OR jsonb_typeof(proposal#>'{changes,before}') IS DISTINCT FROM 'object'
          OR jsonb_typeof(proposal#>'{changes,after}') IS DISTINCT FROM 'object'
          OR public.desktop_image_without(proposal#>'{changes,after}',ARRAY['effective_to'])

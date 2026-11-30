@@ -8,7 +8,7 @@
 BEGIN;
 \set squadlogic_fixture_include 1
 \ir _fixtures.sql
-SELECT plan(25);
+SELECT plan(26);
 \set alice '11111111-1111-1111-1111-111111111111'
 \set bob '22222222-2222-2222-2222-222222222222'
 SELECT gen_random_uuid() org,gen_random_uuid() season,gen_random_uuid() park,gen_random_uuid() ground,
@@ -119,6 +119,11 @@ SELECT ok(:'section_review'::jsonb#>>'{changes,0,blockedReason}' IS NULL AND :'s
 SELECT public.desktop_apply_organization_changes(:'org',(:'section_review'::jsonb->>'previewId')::uuid,:'section_op','{}');
 SELECT is((SELECT effective_to::text FROM public.field_subunits WHERE id=:'section'),'2027-10-31',
   'the ordinary section reader has the new last date');
+SELECT public.desktop_begin_organization_snapshot(:'org') after_section \gset
+SELECT ok(pg_temp.propose(:'org',gen_random_uuid(),:'after_section'::jsonb->>'revision',:'section_id',
+  pg_temp.image(:'org',:'after_section',:'section_id'),
+  pg_temp.image(:'org',:'after_section',:'section_id')-'effectiveTo')#>>'{changes,0,blockedReason}' IS NOT NULL,
+  'a section whose last date was removed offline is left for Field Management');
 
 -- 9. A venue the organization does not hold is not created this way, and the
 -- edits reach the next download.

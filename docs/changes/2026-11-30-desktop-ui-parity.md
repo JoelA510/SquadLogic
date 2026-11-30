@@ -56,8 +56,8 @@ Standing rule that applies: AGENTS.md rule 14. D5, D6, D7 and D10 change persist
 
 | Item | What | Class | Status | Pull request | Date |
 | ---- | ---- | ----- | ------ | ------------ | ---- |
-| D0 | This plan and the C18 row | docs | in review | this change | 2026-11-30 |
-| D1 | Shell: sidebar, top bar, routes, theme | (a) | not started | | |
+| D0 | This plan and the C18 row | docs | done | #807 | 2026-11-30 |
+| D1 | Shell: sidebar, top bar, routes, theme | (a) | in progress: the reusable sidebar and top bar are extracted (this change); the desktop shell is the next pull request | this change | 2026-11-30 |
 | D2 | Import, export and league file screens | (a) | not started | | |
 | D3 | Team sizing: summary, recommendation, balance, warnings | (a) | not started | | |
 | D4 | Actions on unplaced players | (a) | not started | | |
@@ -179,3 +179,4 @@ Done means: from an empty league, saving the template, filling it in and importi
 
 - 2026-11-30. Plan drawn up from a read of `c4dd1bf4` and approved by the owner. Nothing built. Next: D1.
 - 2026-11-30. Owner added the field import (D10) before any build started.
+- 2026-11-30. D1 met its stop condition on the first read: `SideNav` and `TopBar` import the hosted organization and sign-in contexts. Extracted `SideNavView` and `TopBarView` (`frontend/src/components/chrome/`), which take everything as props; `SideNav` and `TopBar` are now thin hosted wrappers with the same output. _Executed_: `tests/chrome.test.jsx` (17, unchanged) and the new `tests/chromeViews.test.jsx` (7) pass, and the local gates. Not done: nothing on the desktop uses the views yet. Next: the desktop shell on a new branch from `main`. Watch for: the installed-app scripts under `scripts/desktop/installed-*.mjs` click the current navigation by button name, so the shell change must update them in the same pull request; they run only in Windows CI.

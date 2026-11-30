@@ -43,8 +43,23 @@ struct Server {
     cancels: usize,
     /// Recorded last-change metadata the snapshot reports, by lineage.
     versions: Vec<Value>,
+    /// Current facility documents this deployment has not verified yet. While
+    /// any remain it refuses a snapshot with SLP01, as the hosted RPC does.
+    unverified_permits: usize,
+    permit_preparations: usize,
 }
 impl Server {
+    /// The facility-document preparation endpoint: it verifies at most four
+    /// current documents per call and reports whether more remain.
+    fn prepare(&mut self) -> (&'static str, Value) {
+        self.permit_preparations += 1;
+        let verified = self.unverified_permits.min(4);
+        self.unverified_permits -= verified;
+        (
+            "200 OK",
+            json!({"organizationId":self.org,"verified":verified,"complete":verified<4}),
+        )
+    }
     /// The two authenticated member reads `Provider::memberships` makes, in order.
     fn member(&self, path: &str) -> Value {
         if path.starts_with("/auth/v1/user") {
@@ -66,6 +81,12 @@ impl Server {
         let revision = self.applied.is_some() as u8;
         let result = match path {
             "desktop_begin_organization_snapshot" => {
+                if self.unverified_permits > 0 {
+                    return (
+                        "400 Bad Request",
+                        json!({"code":"SLP01","message":"Current facility documents are not verified"}),
+                    );
+                }
                 json!({"snapshotId":self.snapshot,"organizationId":self.org,"familyId":self.family,"schemaVersion":1,"archiveSchemaVersion":crate::local_archives::ARCHIVE_SCHEMA_VERSION,"recordCount":self.records.len(),"revision":revision.to_string(),"expiresAt":"2099-01-01T00:00:00Z","canAdoptFamily":self.records.is_empty()})
             }
             "desktop_read_organization_snapshot" => {
@@ -153,6 +174,12 @@ impl FixtureServer {
                         let mut words = first.split_whitespace();
                         let method = words.next().unwrap().to_owned();
                         let target = words.next().unwrap().to_owned();
+                        // The preparation endpoint carries no body, a member read is an
+                        // authenticated GET, and every other request is an RPC with its
+                        // arguments. The preparation is a POST, so it is recognised by its
+                        // own path before the method is considered.
+                        let prepare = target
+                            .starts_with("/functions/v1/desktop-permit-transfer?organizationId=");
                         let mut size = 0;
                         let mut member = false;
                         loop {
@@ -174,15 +201,17 @@ impl FixtureServer {
                         let mut bytes = vec![0; size];
                         r.read_exact(&mut bytes).unwrap();
                         drop(r);
-                        let (status, body) = if method == "GET" {
-                            ("200 OK", server.lock().unwrap().member(&target))
+                        let mut state = server.lock().unwrap();
+                        let (status, body) = if prepare {
+                            assert!(bytes.is_empty());
+                            state.prepare()
+                        } else if method == "GET" {
+                            ("200 OK", state.member(&target))
                         } else {
                             let path = target.strip_prefix("/rest/v1/rpc/").unwrap();
-                            server
-                                .lock()
-                                .unwrap()
-                                .respond(path, serde_json::from_slice(&bytes).unwrap())
+                            state.respond(path, serde_json::from_slice(&bytes).unwrap())
                         };
+                        drop(state);
                         let body = body.to_string();
                         write!(stream,"HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
                     }
@@ -277,7 +306,7 @@ fn saved_operation_resumes_same_selection_after_reopen_and_second_device_field_i
     let review = preview_push(&t, l, op).unwrap();
     assert!(required_rows(&review).unwrap().len() >= 2);
     assert!(external.state.lock().unwrap().records.is_empty());
-    assert!(confirm_push(&t, l, op, vec![])
+    assert!(confirm_push(&t, l, op, vec![], &[])
         .unwrap_err()
         .starts_with("SYNC_UNCONFIRMED"));
     assert_eq!(
@@ -292,8 +321,8 @@ fn saved_operation_resumes_same_selection_after_reopen_and_second_device_field_i
     let v = LocalVault::new(files.0.clone());
     let next = v.unlock(first.profile.id.clone(), None).unwrap();
     let t = member(&v, &next.session, id);
-    assert!(confirm_push(&t, l, op, vec![Uuid::new_v4()]).is_err());
-    let ack = confirm_push(&t, l, op, vec![]).unwrap();
+    assert!(confirm_push(&t, l, op, vec![Uuid::new_v4()], &[]).is_err());
+    let ack = confirm_push(&t, l, op, vec![], &[]).unwrap();
     assert_eq!(ack["revision"], "1");
     let actual = v
         .with_connection(&next.session, |db, profile| {
@@ -413,10 +442,10 @@ fn a_shared_league_routes_each_members_review_and_cold_receipt_without_exposing_
     let owner_client = member(&owner_vault, &owner.session, owner_id);
     let init = Uuid::new_v4();
     preview_push(&owner_client, league_id, init).unwrap();
-    assert!(confirm_push(&owner_client, league_id, init, vec![])
+    assert!(confirm_push(&owner_client, league_id, init, vec![], &[])
         .unwrap_err()
         .starts_with("SYNC_UNCONFIRMED"));
-    confirm_push(&owner_client, league_id, init, vec![]).unwrap();
+    confirm_push(&owner_client, league_id, init, vec![], &[]).unwrap();
     let access = |kind: &str| {
         let read = owner_vault
             .league_action(
@@ -550,10 +579,10 @@ fn only_the_deployments_administrator_roles_may_upload_or_download_an_organizati
     let t = connect().unwrap();
     let op = Uuid::new_v4();
     preview_push(&t, l, op).unwrap();
-    assert!(confirm_push(&t, l, op, vec![])
+    assert!(confirm_push(&t, l, op, vec![], &[])
         .unwrap_err()
         .starts_with("SYNC_UNCONFIRMED"));
-    confirm_push(&t, l, op, vec![]).unwrap();
+    confirm_push(&t, l, op, vec![], &[]).unwrap();
     drop(t);
 
     for role in protocol::ADMIN_ROLES {
@@ -637,7 +666,7 @@ fn a_server_refused_stale_confirmation_can_be_canceled_and_reviewed_again() {
     external.state.lock().unwrap().refuse_apply_as_stale = true;
     let refused = Uuid::new_v4();
     preview_push(&t, l, refused).unwrap();
-    assert!(confirm_push(&t, l, refused, vec![])
+    assert!(confirm_push(&t, l, refused, vec![], &[])
         .unwrap_err()
         .starts_with("SYNC_STALE"));
     assert_eq!(
@@ -646,7 +675,7 @@ fn a_server_refused_stale_confirmation_can_be_canceled_and_reviewed_again() {
         "a refused apply ends the operation"
     );
     // Confirming it again is closed, not retried against the ended review.
-    assert_eq!(confirm_push(&t, l, refused, vec![]).unwrap_err(), CLOSED);
+    assert_eq!(confirm_push(&t, l, refused, vec![], &[]).unwrap_err(), CLOSED);
     // The administrator can close it. The deployment's own review row is closed too.
     let before = external.state.lock().unwrap().cancels;
     assert_eq!(
@@ -664,18 +693,18 @@ fn a_server_refused_stale_confirmation_can_be_canceled_and_reviewed_again() {
     let retry = Uuid::new_v4();
     let review = preview_push(&t, l, retry).unwrap();
     assert!(required_rows(&review).unwrap().len() >= 2);
-    assert!(confirm_push(&t, l, retry, vec![])
+    assert!(confirm_push(&t, l, retry, vec![], &[])
         .unwrap_err()
         .starts_with("SYNC_UNCONFIRMED"));
     // An interrupted reply stays ambiguous: it may have reached the deployment, so it is not
     // cancelable and only resuming the same operation can decide it.
     assert_eq!(read_intent(&t, &scope, retry).unwrap().stage, "confirming");
     assert!(cancel_push(&t, l, retry).unwrap_err().starts_with("SYNC_PENDING"));
-    let receipt = confirm_push(&t, l, retry, vec![]).unwrap();
+    let receipt = confirm_push(&t, l, retry, vec![], &[]).unwrap();
     assert_eq!(receipt["revision"], "1");
     // An applied operation is never cancelable either, and says so in its own words.
     assert!(cancel_push(&t, l, retry).unwrap_err().starts_with("SYNC_APPLIED"));
-    assert_eq!(confirm_push(&t, l, retry, vec![]).unwrap(), receipt);
+    assert_eq!(confirm_push(&t, l, retry, vec![], &[]).unwrap(), receipt);
 }
 
 /// The organization's own record of who last changed each record reaches the reviewed row. The
@@ -722,7 +751,7 @@ fn the_deployments_recorded_editor_reaches_each_reviewed_download_row() {
     // its own values. An update review therefore has a real difference and a real local editor.
     let op = Uuid::new_v4();
     preview_push(&t, l, op).unwrap();
-    assert!(confirm_push(&t, l, op, vec![])
+    assert!(confirm_push(&t, l, op, vec![], &[])
         .unwrap_err()
         .starts_with("SYNC_UNCONFIRMED"));
     let plain = preview_pull(&t, Some(l)).unwrap();
@@ -774,7 +803,7 @@ fn the_deployments_recorded_editor_reaches_each_reviewed_download_row() {
     // Reconcile, then review an independent copy: every record is a reviewed row, so two rows
     // with different recorded editors can be compared, one of them against a superseded version.
     reported(vec![]);
-    confirm_push(&t, l, op, vec![]).unwrap();
+    confirm_push(&t, l, op, vec![], &[]).unwrap();
     let whole = preview_pull(&t, None).unwrap();
     let ids: Vec<Value> = required_rows(&whole)
         .unwrap()
@@ -819,4 +848,220 @@ fn the_deployments_recorded_editor_reaches_each_reviewed_download_row() {
             assert_eq!(r["actorOrigin"], "archive", "{}", r["id"]);
         }
     }
+}
+#[test]
+fn an_ordinary_snapshot_never_prepares_facility_documents() {
+    // An older deployment answers the snapshot without asking for anything,
+    // and another refusal keeps its own message.
+    let mut prepared = 0;
+    assert_eq!(
+        with_prepared_attachments(
+            || Ok::<u8, String>(7),
+            || {
+                prepared += 1;
+                Ok(Prepared::Verified {
+                    count: 0,
+                    complete: true,
+                })
+            },
+        )
+        .unwrap(),
+        7
+    );
+    let expired = with_prepared_attachments(
+        || Err::<u8, String>("SYNC_EXPIRED: The organization snapshot expired.".into()),
+        || {
+            prepared += 1;
+            Ok(Prepared::Verified {
+                count: 0,
+                complete: true,
+            })
+        },
+    )
+    .unwrap_err();
+    assert!(expired.starts_with("SYNC_EXPIRED"), "{expired}");
+    assert_eq!(prepared, 0);
+}
+
+#[test]
+fn a_refused_snapshot_prepares_the_current_documents_and_starts_again() {
+    let mut snapshots = 0;
+    let mut prepared = 0;
+    let taken = with_prepared_attachments(
+        || {
+            snapshots += 1;
+            if snapshots == 1 {
+                return Err(protocol::PERMITS_PENDING.into());
+            }
+            Ok(9u8)
+        },
+        || {
+            prepared += 1;
+            Ok(Prepared::Verified {
+                count: if prepared < 3 { 4 } else { 1 },
+                complete: prepared == 3,
+            })
+        },
+    )
+    .unwrap();
+    assert_eq!((taken, snapshots, prepared), (9, 2, 3));
+}
+
+#[test]
+fn a_snapshot_refused_after_every_preparation_stops_with_an_actionable_message() {
+    let mut snapshots = 0;
+    let mut prepared = 0;
+    let error = with_prepared_attachments(
+        || {
+            snapshots += 1;
+            Err::<u8, String>(protocol::PERMITS_PENDING.into())
+        },
+        || {
+            prepared += 1;
+            Ok(Prepared::Verified {
+                count: 1,
+                complete: true,
+            })
+        },
+    )
+    .unwrap_err();
+    assert!(error.starts_with("SYNC_ATTACHMENTS:"), "{error}");
+    assert!(error.contains("again"), "{error}");
+    assert_eq!(
+        (snapshots, prepared),
+        (SNAPSHOT_PREPARATIONS, SNAPSHOT_PREPARATIONS - 1)
+    );
+}
+
+#[test]
+fn no_progress_and_repeated_contention_both_end_the_preparation() {
+    for contended in [true, false] {
+        let mut prepared = 0;
+        let error = with_prepared_attachments(
+            || Err::<u8, String>(protocol::PERMITS_PENDING.into()),
+            || {
+                prepared += 1;
+                Ok(if contended {
+                    Prepared::Contended
+                } else {
+                    // The deployment reports remaining work it did not do.
+                    Prepared::Verified {
+                        count: 0,
+                        complete: false,
+                    }
+                })
+            },
+        )
+        .unwrap_err();
+        assert!(error.starts_with("SYNC_ATTACHMENTS:"), "{error}");
+        assert_eq!(prepared, PREPARE_IDLE, "contended: {contended}");
+    }
+}
+
+#[test]
+fn a_preparation_that_keeps_finding_work_is_bounded() {
+    let mut prepared = 0;
+    let error = with_prepared_attachments(
+        || Err::<u8, String>(protocol::PERMITS_PENDING.into()),
+        || {
+            prepared += 1;
+            Ok(Prepared::Verified {
+                count: 4,
+                complete: false,
+            })
+        },
+    )
+    .unwrap_err();
+    assert!(error.starts_with("SYNC_ATTACHMENTS:"), "{error}");
+    assert_eq!(prepared, PREPARE_CALLS);
+}
+
+#[test]
+fn a_refused_preparation_reaches_the_administrator_unchanged() {
+    for refusal in [
+        "CONNECTION_SIGN_IN: Sign in to this deployment again.",
+        "SYNC_PERMISSION: Administrator access is required for these facility documents.",
+        "SYNC_SETUP: This deployment cannot prepare its facility documents for desktop download.",
+    ] {
+        let error = with_prepared_attachments(
+            || Err::<u8, String>(protocol::PERMITS_PENDING.into()),
+            || Err(refusal.into()),
+        )
+        .unwrap_err();
+        assert_eq!(error, refusal);
+    }
+}
+
+#[test]
+fn a_snapshot_refused_until_current_documents_are_verified_completes_after_preparation() {
+    let files =
+        Files(std::env::temp_dir().join(format!("squadlogic-permit-test-{}", Uuid::new_v4())));
+    let v = LocalVault::new(files.0.clone());
+    let first = v.create("QA profile".into(), None, None).unwrap();
+    let actor = Uuid::parse_str(&first.profile.id).unwrap();
+    let org = Uuid::new_v4();
+    let external = FixtureServer::new(org, actor);
+    // Nine current documents, verified four at a time.
+    external.state.lock().unwrap().unverified_permits = 9;
+    let project = Project {
+        deployment: Deployment {
+            api_origin: external.url.clone(),
+            auth_origin: external.url.clone(),
+            public_key: "sb_publishable_synthetic".into(),
+        },
+        client_id: Uuid::new_v4(),
+    };
+    let membership = Membership {
+        organization_id: org,
+        name: "Synthetic".into(),
+        role: "admin".into(),
+    };
+    let id = v
+        .with_deployment(&first.session, |db, _| {
+            Ok(store::save(db, &project, actor, &membership, None)?.id)
+        })
+        .unwrap();
+    let t = member(&v, &first.session, id);
+    assert_eq!(t.snapshot().unwrap().organization_id, org);
+    {
+        let state = external.state.lock().unwrap();
+        assert_eq!(state.unverified_permits, 0);
+        assert_eq!(state.permit_preparations, 3);
+    }
+    // A deployment with nothing left to verify answers the next snapshot
+    // without another preparation.
+    assert_eq!(t.snapshot().unwrap().organization_id, org);
+    assert_eq!(external.state.lock().unwrap().permit_preparations, 3);
+    drop(t);
+    drop(v);
+}
+#[test]
+fn a_review_asks_only_about_the_documents_its_own_records_leave_behind() {
+    let replaced = "d".repeat(64);
+    let untouched = "e".repeat(64);
+    let document = |sha: &String| json!({"permitLineage":Uuid::new_v4(),"sha256":sha,"name":"Replaced.pdf","mime":"application/pdf","byteLength":2048});
+    // One record of this upload names the replaced document; the other
+    // league document belongs to no record being sent.
+    let changes = vec![
+        json!({"lineage":Uuid::new_v4(),"base":null,"incoming":{"kind":"history","changes":{"offlineDocuments":[replaced]}}}),
+        json!({"lineage":Uuid::new_v4(),"base":null,"incoming":{"kind":"team","name":"West"}}),
+    ];
+    let asked = withheld_in(&changes, vec![document(&replaced), document(&untouched)]);
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0]["sha256"], json!(replaced));
+
+    // The confirmation must name exactly that document.
+    let request = json!({"offlineDocuments":asked});
+    let expected = withheld_digests(&request);
+    assert_eq!(expected, [replaced.clone()].into_iter().collect());
+    assert_ne!(expected, BTreeSet::new());
+    assert_ne!(expected, [untouched].into_iter().collect());
+    assert_ne!(
+        expected,
+        [replaced.clone(), "f".repeat(64)].into_iter().collect()
+    );
+
+    // A review that leaves nothing behind asks for nothing.
+    assert!(withheld_in(&changes[1..], vec![document(&replaced)]).is_empty());
+    assert_eq!(withheld_digests(&json!({})), BTreeSet::new());
 }

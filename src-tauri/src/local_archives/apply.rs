@@ -317,7 +317,10 @@ pub(super) fn differences(archive: &Archive, local: Option<&LocalRecords>) -> Re
     let mut changes = Vec::new();
     for incoming in &archive.records {
         let old = current.get(incoming.lineage.as_str()).copied();
-        if old == Some(&incoming.content) {
+        // An organization's copy of a history record says which facility
+        // documents it does not hold; this league still holds them. That is
+        // the same change, so the richer local record stays as it is.
+        if old.is_some_and(|saved| saved.equivalent(&incoming.content)) {
             continue;
         }
         let removal_transition = matches!(

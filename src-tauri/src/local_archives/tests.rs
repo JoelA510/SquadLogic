@@ -4091,3 +4091,265 @@ fn older_game_run_transfer(
 
 #[path = "reviewed_exchanges.rs"]
 mod reviewed_exchanges;
+
+// --- Facility documents shared with an organization (owner's decision, 2026-11-29).
+
+/// A permit's metadata, as both a live record and a recorded history image.
+/// Its coverage is the venue and field it was issued for: a permit with
+/// neither is refused, and every image of one permit names the same pair.
+fn permit_metadata(
+    id: &str,
+    issuer: &str,
+    number: Option<&str>,
+    scope: (&str, &str),
+) -> serde_json::Value {
+    json!({"id":id,"issuer":issuer,"permitNumber":number,"validFrom":"2026-01-01","validTo":"2026-12-31",
+        "notes":null,"locationIds":[scope.0],"fieldIds":[scope.1]})
+}
+fn attachment(sha: String, name: &str, size: u64) -> serde_json::Value {
+    json!({"name":name,"mime":"application/pdf","byteLength":size,"sha256":sha})
+}
+/// One permit, the document it has attached now, the document it replaced, and
+/// one an earlier archive import recorded. The digests order c < d < e, so a
+/// report of them is deterministic.
+fn permit_rows() -> (String, Vec<serde_json::Value>) {
+    let permit = uuid();
+    let (venue, field) = (uuid(), uuid());
+    let scope = (venue.as_str(), field.as_str());
+    let metadata = permit_metadata(&permit, "City of Riverside", Some("RIV-2026-14"), scope);
+    let saved = |sha: String, name: &str| {
+        let mut row = metadata.clone();
+        row["file"] = attachment(sha, name, 2048);
+        row
+    };
+    let rows = vec![
+        json!({"lineage":permit,"content":{"kind":"permit","metadata":metadata,
+            "file":attachment("c".repeat(64),"Current.pdf",2048)}}),
+        json!({"lineage":uuid(),"content":{"kind":"history","league":uuid(),"actor":uuid(),"revision":4,"occurred":"2026-11-01T00:00:00Z",
+            "action":"setFacilityPermitFile","changes":{"before":saved("d".repeat(64),"Replaced.pdf"),"after":saved("c".repeat(64),"Current.pdf")}}}),
+        json!({"lineage":uuid(),"content":{"kind":"history","league":uuid(),"actor":uuid(),"revision":5,"occurred":"2026-11-02T00:00:00Z",
+            "action":"importLeagueArchive","changes":{"sourceArchive":uuid(),"sourceRevision":1,"mode":"update","applied":1,"kept":0,
+            "versions":[{"lineage":permit,
+                "before":{"kind":"permit","metadata":permit_metadata(&permit,"City of Riverside",Some("RIV-2026-14"),scope),
+                    "file":attachment("e".repeat(64),"Imported.pdf",1024)},
+                "after":{"kind":"permit","metadata":permit_metadata(&permit,"City of Riverside",Some("RIV-2026-14"),scope),"file":null}}]}}}),
+    ];
+    (permit, rows)
+}
+fn typed_rows(rows: &[serde_json::Value]) -> Vec<super::model::Record> {
+    rows.iter()
+        .cloned()
+        .map(|r| serde_json::from_value(r).unwrap())
+        .collect()
+}
+fn digests(documents: &[serde_json::Value]) -> Vec<String> {
+    documents
+        .iter()
+        .map(|d| d["sha256"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn an_upload_sends_the_current_document_and_names_the_earlier_ones_it_keeps() {
+    let (permit, rows) = permit_rows();
+    let shared = connected::shared_view(&rows).unwrap();
+    // Each superseded document is named once, against the permit that held it
+    // and with what it is. The document attached now is not among them.
+    assert_eq!(
+        shared
+            .documents
+            .iter()
+            .map(|d| (
+                d["permitLineage"].as_str().unwrap().to_owned(),
+                d["sha256"].as_str().unwrap().to_owned(),
+                d["name"].as_str().unwrap().to_owned(),
+                d["issuer"].as_str().unwrap().to_owned(),
+                d["permitNumber"].as_str().unwrap().to_owned(),
+                d["byteLength"].as_u64().unwrap()
+            ))
+            .collect::<Vec<_>>(),
+        vec![
+            (
+                permit.clone(),
+                "d".repeat(64),
+                "Replaced.pdf".to_owned(),
+                "City of Riverside".to_owned(),
+                "RIV-2026-14".to_owned(),
+                2048
+            ),
+            (
+                permit.clone(),
+                "e".repeat(64),
+                "Imported.pdf".to_owned(),
+                "City of Riverside".to_owned(),
+                "RIV-2026-14".to_owned(),
+                1024
+            ),
+        ]
+    );
+    // The permit record, its own attachment included, is sent unchanged.
+    assert_eq!(shared.rows[0], rows[0]);
+    // Each history record states which of its documents are not shared,
+    // including one a nested archive import recorded.
+    assert_eq!(
+        shared.rows[1]["content"]["changes"]["offlineDocuments"],
+        json!(["d".repeat(64)])
+    );
+    assert_eq!(
+        shared.rows[2]["content"]["changes"]["offlineDocuments"],
+        json!(["e".repeat(64)])
+    );
+    // Only the current attachment's bytes are asked of the organization,
+    // while the league still references all three for its encrypted export.
+    assert_eq!(
+        permits::references(&typed_rows(&shared.rows))
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>(),
+        vec!["c".repeat(64)]
+    );
+    assert_eq!(permits::references(&typed_rows(&rows)).unwrap().len(), 3);
+    assert_eq!(
+        connected::attached_digests(&rows).unwrap(),
+        ["c".repeat(64)].into_iter().collect()
+    );
+}
+
+#[test]
+fn a_deleted_permit_and_two_permits_sharing_a_document_name_are_each_identified() {
+    let (_, mut rows) = permit_rows();
+    let other = uuid();
+    let (venue, field) = (uuid(), uuid());
+    let metadata = permit_metadata(&other, "Oak Park District", None, (&venue, &field));
+    let mut image = metadata.clone();
+    // The same file name and size as the first permit's replaced document.
+    image["file"] = attachment("f".repeat(64), "Replaced.pdf", 2048);
+    rows.push(
+        json!({"lineage":uuid(),"content":{"kind":"history","league":uuid(),"actor":uuid(),"revision":6,"occurred":"2026-11-03T00:00:00Z",
+            "action":"saveFacilityPermit","changes":{"before":null,"after":image}}}),
+    );
+    // The second permit has no live record at all: it was deleted, and only
+    // its history remains.
+    rows.remove(0);
+    let shared = connected::shared_view(&rows).unwrap();
+    // Nothing is attached now, so every recorded document stays behind, each
+    // against its own permit and issuer.
+    // The review lists documents permit by permit, and the two permits here
+    // have random identities, so the lists are compared without their order.
+    let mut found = digests(&shared.documents);
+    found.sort();
+    assert_eq!(
+        found,
+        vec![
+            "c".repeat(64),
+            "d".repeat(64),
+            "e".repeat(64),
+            "f".repeat(64)
+        ]
+    );
+    let mut by_name: Vec<_> = shared
+        .documents
+        .iter()
+        .filter(|d| d["name"] == json!("Replaced.pdf"))
+        .map(|d| d["issuer"].as_str().unwrap())
+        .collect();
+    by_name.sort();
+    assert_eq!(by_name, vec!["City of Riverside", "Oak Park District"]);
+    assert!(shared
+        .documents
+        .iter()
+        .any(|d| d["permitLineage"] == json!(other) && d["permitNumber"] == json!(null)));
+    // An upload with no current attachment asks the organization for no bytes.
+    assert!(permits::references(&typed_rows(&shared.rows))
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn a_received_record_does_not_release_bytes_another_record_of_this_league_holds() {
+    let (permit, rows) = permit_rows();
+    // The organization's copy of the replacement history, which does not hold
+    // the replaced document's bytes.
+    let received = connected::shared_view(&rows).unwrap().rows[1].clone();
+    // The same permit identity and coverage the replacement history recorded.
+    let recorded = rows[1]["content"]["changes"]["after"].clone();
+    let metadata = permit_metadata(
+        &permit,
+        "City of Riverside",
+        Some("RIV-2026-14"),
+        (
+            recorded["locationIds"][0].as_str().unwrap(),
+            recorded["fieldIds"][0].as_str().unwrap(),
+        ),
+    );
+    let mut attached = metadata.clone();
+    attached["file"] = attachment("d".repeat(64), "Replaced.pdf", 2048);
+    let mut detached = metadata.clone();
+    detached["file"] = json!(null);
+    // This league's own, independent history of attaching those same bytes
+    // and then removing them. It says nothing about availability.
+    let local = json!({"lineage":uuid(),"content":{"kind":"history","league":uuid(),"actor":uuid(),"revision":7,"occurred":"2026-11-04T00:00:00Z",
+        "action":"setFacilityPermitFile","changes":{"before":attached,"after":detached}}});
+    // Alone, the received record asks only for the document the permit has
+    // attached now, which its unmarked image names. The replaced document it
+    // marks is not required, which is what lets an organization's own
+    // snapshot open.
+    assert_eq!(
+        permits::references(&typed_rows(&[received.clone()]))
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>(),
+        vec!["c".repeat(64)]
+    );
+    // Beside this league's own history of those replaced bytes, they are
+    // required again, so an export cannot leave them out.
+    assert_eq!(
+        permits::references(&typed_rows(&[received, local.clone()]))
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>(),
+        vec!["c".repeat(64), "d".repeat(64)]
+    );
+    // The current-only rule still decides what an upload sends.
+    let shared = connected::shared_view(&[rows[0].clone(), local]).unwrap();
+    assert_eq!(digests(&shared.documents), vec!["d".repeat(64)]);
+    assert_eq!(
+        permits::references(&typed_rows(&shared.rows))
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>(),
+        vec!["c".repeat(64)]
+    );
+}
+
+#[test]
+fn the_shared_and_local_copies_of_one_change_compare_equal_both_ways() {
+    let (_, rows) = permit_rows();
+    let shared = connected::shared_view(&rows).unwrap();
+    let local = &rows[1]["content"];
+    let organization = &shared.rows[1]["content"];
+    assert_ne!(local, organization);
+    assert!(connected::same_content(local, organization));
+    assert!(connected::same_content(organization, local));
+    // A different document in that same history is still a difference.
+    for field in ["sha256", "name"] {
+        let mut other = organization.clone();
+        other["changes"]["before"]["file"][field] = json!("f".repeat(64));
+        assert!(!connected::same_content(local, &other), "{field}");
+        assert!(!connected::same_content(&other, local), "{field}");
+    }
+    // So are a different permit identity and a different current attachment.
+    let mut moved = organization.clone();
+    moved["changes"]["before"]["id"] = json!(uuid());
+    assert!(!connected::same_content(local, &moved));
+    let mut detached = rows[0]["content"].clone();
+    detached["file"] = json!(null);
+    assert!(!connected::same_content(&rows[0]["content"], &detached));
+    let mut replaced_now = rows[0]["content"].clone();
+    replaced_now["file"]["sha256"] = json!("d".repeat(64));
+    assert!(!connected::same_content(&rows[0]["content"], &replaced_now));
+}

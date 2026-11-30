@@ -24,12 +24,24 @@ const row = z.object({
   previousAt: text.nullish(),
 });
 const changes = z.array(row).refine((v) => new Set(v.map((x) => x.id)).size === v.length);
+// An earlier facility document an upload leaves in this profile's encrypted
+// league: a shared organization receives only what a permit has attached now.
+const offlineDocument = z.object({
+  permitLineage: id,
+  issuer: text,
+  permitNumber: text.nullish(),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  name: text,
+  mime: text,
+  byteLength: count.min(1),
+});
 const pushReview = z.object({
   previewId: id,
   organizationId: id,
   baseRevision: revision,
   changes,
   expiresAt: text,
+  offlineDocuments: z.array(offlineDocument).default([]),
 });
 const pullReview = z.object({
   previewId: id,
@@ -122,7 +134,7 @@ export function createDesktopSyncClient(session, invoke = invokeDesktop) {
         dest
       );
     },
-    async confirmPush(dest, leagueId, operationId, overrides) {
+    async confirmPush(dest, leagueId, operationId, overrides, acknowledgedDocuments = []) {
       return verified(
         await call(
           {
@@ -131,6 +143,11 @@ export function createDesktopSyncClient(session, invoke = invokeDesktop) {
             leagueId: id.parse(leagueId),
             operationId: id.parse(operationId),
             overrides: z.array(id).parse(overrides),
+            // The documents the review said stay on this PC. The native side
+            // refuses the upload unless these are exactly that list.
+            acknowledgedDocuments: z
+              .array(z.string().regex(/^[0-9a-f]{64}$/))
+              .parse(acknowledgedDocuments),
           },
           z.object({ organizationId: id, revision, applied: count, kept: count })
         ),

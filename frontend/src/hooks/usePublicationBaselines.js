@@ -5,9 +5,13 @@ import {
   readPublicationSnapshot,
   serialisePublicationSnapshot,
 } from '@squadlogic/core/publication/index.js';
+import { z } from 'zod';
 import { supabase } from '../lib/supabaseClient.js';
 import { useOrganization } from '../contexts/OrganizationContext.jsx';
 import { logger } from '../lib/logger.js';
+
+const IdentifierMap = z.record(z.string(), z.string().uuid());
+const ComparisonIds = z.object({ teamIds: IdentifierMap, fieldIds: IdentifierMap }).strict();
 
 /**
  * Published schedule baselines: the list, the write, and the one question they
@@ -222,7 +226,7 @@ export function usePublicationBaselines() {
    * with the saved schedule game by game.
    *
    * @param {string} baselineId - a `publication_baselines.id`
-   * @returns {Promise<{ baseline: any, snapshot: any, readFindings: any[] }>}
+   * @returns {Promise<{ baseline: any, snapshot: any, readFindings: any[], comparisonRows: any[] }>}
    */
   const readBaseline = useCallback(
     async (baselineId) => {
@@ -254,7 +258,27 @@ export function usePublicationBaselines() {
         rows: data.export_rows,
         digest: String(data.digest),
       });
-      return { baseline: toBaselineSummary(data), snapshot, readFindings: findings };
+      const aliases = await supabase.rpc('desktop_publication_comparison_ids', {
+        p_organization_id: currentOrganization.id,
+        p_baseline_id: baselineId,
+      });
+      // The website deploys before the migration. That earlier schema can only hold native baselines.
+      if (aliases.error && aliases.error.code !== 'PGRST202') throw aliases.error;
+      const ids = aliases.error ? { teamIds: {}, fieldIds: {} } : ComparisonIds.parse(aliases.data);
+      const teams = new Map(Object.entries(ids.teamIds));
+      const fields = new Map(Object.entries(ids.fieldIds));
+      const comparisonRows = snapshot.rows.map((row) => {
+        const copy = { ...row };
+        if (teams.has(row['Team ID'])) copy['Team ID'] = teams.get(row['Team ID']);
+        if (fields.has(row.Field)) copy.Field = fields.get(row.Field);
+        return copy;
+      });
+      return {
+        baseline: toBaselineSummary(data),
+        snapshot,
+        readFindings: findings,
+        comparisonRows,
+      };
     },
     [currentOrganization?.id]
   );
@@ -279,13 +303,13 @@ export function usePublicationBaselines() {
         throw new Error('Generate the CSVs first: there is no current schedule to compare');
       }
 
-      const { baseline, snapshot, readFindings } = await readBaseline(baselineId);
+      const { baseline, snapshot, readFindings, comparisonRows } = await readBaseline(baselineId);
       return {
         baseline,
         snapshot,
         readFindings,
         parity: checkBaselineParity({
-          snapshot,
+          snapshot: { ...snapshot, rows: comparisonRows },
           currentRows,
           currentLabel: 'the working schedule',
           subject: `published baseline v${baseline.baselineVersion} against the working schedule`,

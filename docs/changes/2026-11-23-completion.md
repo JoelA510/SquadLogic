@@ -106,7 +106,7 @@ numbers are as of `7405db3` and will move: search by name.
 | C13 | Test-suite audit                                                                          | done                     | this change  | 2026-11-28 |
 | C14 | Cut a release                                                                             | gated on C12             |              |            |
 | C16 | Private Windows x64 pilot and complete offline league administration | merged and deployed, pilot upgraded; installed official sign-in check still open, and the installed pilot predates the permit file cleanup, which reaches it with the next installer | [Hosted pilot](2026-11-28-windows-desktop.md) · [Offline implementation](2026-11-28-offline-league-workspaces.md) | 2026-11-30 |
-| C18 | Offline desktop screens brought up to the web workspace | in progress: D1 (shell) in review; installed-build check outstanding | [Desktop screens plan](2026-11-30-desktop-ui-parity.md) | 2026-11-30 |
+| C18 | Offline desktop screens brought up to the web workspace | in progress: D1 (shell) in review; installed-build check outstanding; continues from D2 (see the plan's handoff section) | [Desktop screens plan](2026-11-30-desktop-ui-parity.md) | 2026-11-30 |
 | -   | PR 14, a stored slot hold                                                                 | held                     |              |            |
 
 ## Gates

@@ -105,7 +105,7 @@ numbers are as of `7405db3` and will move: search by name.
 | C12i | Show archived player and coach records as read-only                                       | done                     | this change  | 2026-11-27 |
 | C13 | Test-suite audit                                                                          | done                     | this change  | 2026-11-28 |
 | C14 | Cut a release                                                                             | gated on C12             |              |            |
-| C16 | Private Windows x64 pilot and complete offline league administration | offline plan approved, in progress | [Hosted pilot](2026-11-28-windows-desktop.md) · [Offline implementation](2026-11-28-offline-league-workspaces.md) | 2026-11-28 |
+| C16 | Private Windows x64 pilot and complete offline league administration | merged and deployed, pilot upgraded; installed official sign-in check and permit file cleanup after a desktop upload still open | [Hosted pilot](2026-11-28-windows-desktop.md) · [Offline implementation](2026-11-28-offline-league-workspaces.md) | 2026-11-30 |
 | -   | PR 14, a stored slot hold                                                                 | held                     |              |            |
 
 ## Gates

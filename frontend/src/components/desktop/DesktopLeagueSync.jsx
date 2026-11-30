@@ -4,6 +4,10 @@ import Modal from '../ui/Modal.jsx';
 import DesktopArchiveReview from './DesktopArchiveReview.jsx';
 import { useDesktopAction } from './useDesktopAction.js';
 
+/** The digests of the earlier facility documents a review said stay on this PC. */
+function withheldDigests(review) {
+  return (review?.offlineDocuments || []).map((file) => file.sha256);
+}
 function reviewModel(data, source) {
   const counts = {};
   for (const row of data.changes) counts[row.action] = (counts[row.action] || 0) + 1;
@@ -38,6 +42,9 @@ export default function DesktopLeagueSync({
     [chosen, setChosen] = useState([]);
   const [step, setStep] = useState('review'),
     [copyName, setCopyName] = useState('');
+  // Set only when the administrator has reviewed the earlier facility
+  // documents an upload leaves in this profile's encrypted league.
+  const [acknowledged, setAcknowledged] = useState(false);
   const [operation, setOperation] = useState(() => crypto.randomUUID());
   const action = useDesktopAction();
   const dest = rows?.find((r) => r.connectionId === selected);
@@ -86,6 +93,7 @@ export default function DesktopLeagueSync({
     setReview(null);
     setChosen([]);
     setStep('review');
+    setAcknowledged(false);
     setCopyName('');
     setFlow(null);
     setOperation(crypto.randomUUID());
@@ -107,6 +115,9 @@ export default function DesktopLeagueSync({
     setOperation(op);
     setReview(reviewModel(data, kind === 'push' ? localName : dest.organizationName));
     setChosen([]);
+    // A new review's withheld-document list may differ, so the earlier acknowledgement of it
+    // never carries over.
+    setAcknowledged(false);
     setStep('review');
   }
   function start(kind, pending = null) {
@@ -125,10 +136,10 @@ export default function DesktopLeagueSync({
       await beginReview('push', crypto.randomUUID());
     });
   }
-  async function finish(kind, op, overrides) {
+  async function finish(kind, op, overrides, documents = []) {
     const result =
       kind === 'push'
-        ? await client.confirmPush(dest, league.id, op, overrides)
+        ? await client.confirmPush(dest, league.id, op, overrides, documents)
         : await client.confirmPull(
             dest,
             review.previewId,
@@ -214,11 +225,16 @@ export default function DesktopLeagueSync({
             step={step}
             setStep={setStep}
             busy={action.busy}
-            onApply={() => void action.run(() => finish(flow, operation, chosen))}
+            onApply={() =>
+              void action.run(() => finish(flow, operation, chosen, withheldDigests(review)))
+            }
             onCancel={cancel}
             profile={profile}
             copyName={copyName}
             changeCopyName={setCopyName}
+            documents={flow === 'push' ? review.offlineDocuments || [] : []}
+            acknowledged={acknowledged}
+            setAcknowledged={setAcknowledged}
           />
         ) : (
           <>
@@ -282,7 +298,12 @@ export default function DesktopLeagueSync({
                               // refusal can close that operation rather than a fresh ID.
                               setFlow('push');
                               setOperation(pending.operationId);
-                              return finish('push', pending.operationId, pending.overrides || []);
+                              return finish(
+                                'push',
+                                pending.operationId,
+                                pending.overrides || [],
+                                withheldDigests(pending.preview)
+                              );
                             })
                           }
                         >

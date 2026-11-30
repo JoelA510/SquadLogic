@@ -354,21 +354,26 @@ Deno.test('cleanup with nothing offered makes no Storage request', async () => {
   assertEquals(await result.json(), { organizationId: org, removed: 0, remaining: 0 });
   assertEquals(storage, 0);
 });
-Deno.test('cleanup removes nothing outside this organization or the document shape', async () => {
-  for (const offered of [
-    [['99999999-9999-4999-8999-999999999999', permit, object + '.pdf'].join('/')],
-    [org + '/' + permit],
-    [[org, permit, object + '.exe'].join('/')],
-    'not-a-list',
-  ]) {
-    let storage = 0;
-    const result = await handlePermitTransfer(cleanup(), config, (url) => {
-      if (String(url).includes('/storage/')) storage++;
-      return Promise.resolve(Response.json({ organizationId: org, objectPaths: offered }));
-    });
-    assertEquals(result.status, 502);
-    assertEquals(storage, 0);
-  }
+Deno.test('cleanup names nothing outside this organization or the document shape', async () => {
+  const foreign = ['99999999-9999-4999-8999-999999999999', permit, object + '.pdf'].join('/');
+  const offered = [foreign, org + '/' + permit, [org, permit, object + '.exe'].join('/'), 7, path];
+  const removals: unknown[] = [];
+  const result = await handlePermitTransfer(cleanup(), config, (url, options) => {
+    if (String(url).includes('/storage/')) {
+      removals.push(JSON.parse(String(options?.body)));
+      return Promise.resolve(Response.json([]));
+    }
+    return Promise.resolve(Response.json({ organizationId: org, objectPaths: offered }));
+  });
+  assertEquals(result.status, 200);
+  assertEquals(removals, [{ prefixes: [path] }]);
+  let storage = 0;
+  const malformed = await handlePermitTransfer(cleanup(), config, (url) => {
+    if (String(url).includes('/storage/')) storage++;
+    return Promise.resolve(Response.json({ organizationId: org, objectPaths: 'not-a-list' }));
+  });
+  assertEquals(malformed.status, 502);
+  assertEquals(storage, 0);
 });
 Deno.test('cleanup without a session or without administration access is refused', async () => {
   const anonymous = await handlePermitTransfer(

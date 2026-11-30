@@ -253,23 +253,22 @@ export async function handlePermitTransfer(
           await (await rpc('desktop_reclaim_staged_permit_objects', {})).json()
         );
         const paths = answer.objectPaths;
-        if (
-          !Array.isArray(paths) ||
-          paths.length > 100 ||
-          !paths.every((path) => {
-            const parts = typeof path === 'string' ? path.split('/') : [];
-            return (
-              parts.length === 3 &&
-              parts[0] === org &&
-              uuid.test(parts[1]) &&
-              /^[0-9a-f-]+\.(pdf|png|jpe?g)$/.test(parts[2]) &&
-              uuid.test(parts[2].split('.')[0])
-            );
-          })
-        ) {
+        if (!Array.isArray(paths) || paths.length > 100) {
           throw new TransferError(502, 'Unexpected facility document cleanup.');
         }
-        return paths as string[];
+        // Only a document of this organization, in the shape the bucket
+        // stores, is ever named to Storage. Anything else is left alone
+        // rather than allowed to stop the rest from being removed.
+        return paths.filter((path): path is string => {
+          const parts = typeof path === 'string' ? path.split('/') : [];
+          return (
+            parts.length === 3 &&
+            parts[0] === org &&
+            uuid.test(parts[1]) &&
+            /^[0-9a-f-]+\.(pdf|png|jpe?g)$/.test(parts[2]) &&
+            uuid.test(parts[2].split('.')[0])
+          );
+        });
       };
       const offered = await unwanted();
       if (offered.length === 0) return result(200, { organizationId: org, removed: 0, remaining: 0 });

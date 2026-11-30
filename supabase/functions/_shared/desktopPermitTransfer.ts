@@ -271,7 +271,8 @@ export async function handlePermitTransfer(
         });
       };
       const offered = await unwanted();
-      if (offered.length === 0) return result(200, { organizationId: org, removed: 0, remaining: 0 });
+      if (offered.length === 0)
+        return result(200, { organizationId: org, removed: 0, remaining: 0 });
       const removal = await checkedResponse(
         await send(config.api + '/storage/v1/object/facility-permits', {
           method: 'DELETE',

@@ -175,6 +175,12 @@ const REGISTRY = {
     class: 'writer',
     why: 'X10: closes every assignment of a deleted team, as the admin cancel does (20261021030000)',
   },
+  'sql:admin_update_practice_slot': {
+    class: 'series-only',
+    why:
+      'an existence check before a practice slot is retimed: a locked practice holding the slot ' +
+      'refuses the change, whatever its dates (20261207120000)',
+  },
   'sql:start_demo_session': {
     class: 'writer',
     why:

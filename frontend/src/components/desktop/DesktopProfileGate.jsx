@@ -12,7 +12,7 @@ const profileSchema = z.object({
 });
 const unlockedSchema = z.object({ profile: profileSchema, session: z.string().min(1) });
 
-export default function DesktopProfileGate({ children, invoke = invokeDesktop }) {
+export default function DesktopProfileGate({ children, invoke = invokeDesktop, footer = null }) {
   const [profiles, setProfiles] = useState(null);
   const [unlocked, setUnlocked] = useState(null);
   const [mode, setMode] = useState('list');
@@ -90,19 +90,22 @@ export default function DesktopProfileGate({ children, invoke = invokeDesktop })
       });
     if (mode === 'locking') {
       return (
-        <main className="local-main local-narrow">
-          <h1>Lock profile</h1>
-          {action.error ? (
-            <>
-              <p role="alert">{action.error}</p>
-              <Button onClick={lock} disabled={action.busy}>
-                Retry lock
-              </Button>
-            </>
-          ) : (
-            <p role="status">Locking the local profile…</p>
-          )}
-        </main>
+        <>
+          <main className="local-main local-narrow">
+            <h1>Lock profile</h1>
+            {action.error ? (
+              <>
+                <p role="alert">{action.error}</p>
+                <Button onClick={lock} disabled={action.busy}>
+                  Retry lock
+                </Button>
+              </>
+            ) : (
+              <p role="status">Locking the local profile…</p>
+            )}
+          </main>
+          {footer}
+        </>
       );
     }
     return (
@@ -129,131 +132,134 @@ export default function DesktopProfileGate({ children, invoke = invokeDesktop })
   }
 
   return (
-    <main className="local-main local-narrow">
-      <h1>SquadLogic Desktop</h1>
-      {mode === 'list' ? (
-        <section className="card local-panel" aria-labelledby="local-profiles">
-          <h2 id="local-profiles">Local profiles</h2>
-          {listError ? (
-            <>
-              <p role="alert">{listError}</p>
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setListError('');
-                  setAttempt((n) => n + 1);
-                }}
-              >
-                Retry
-              </Button>
-            </>
-          ) : profiles === null ? (
-            <p role="status">Opening local profiles…</p>
-          ) : (
-            <>
-              {profiles.length === 0 && <p>Create a profile to manage a league on this PC.</p>}
-              {profiles.map((profile) => (
-                <div className="local-row" key={profile.id}>
-                  <Button
-                    variant="secondary"
-                    data-profile-id={profile.id}
-                    disabled={action.busy || profile.unavailable}
-                    onClick={() => {
-                      if (profile.protected) {
-                        chooseMode('unlock');
-                        setSelected(profile);
-                      } else {
-                        void action.run(() =>
-                          enter('unlock_local_profile', { id: profile.id, secret: null })
-                        );
-                      }
-                    }}
-                  >
-                    {profile.name}
-                    {profiles.some(
-                      (other) => other.id !== profile.id && other.name === profile.name
-                    ) && ' · ' + profile.id.slice(-6)}
-                  </Button>
-                  {profile.unavailable ? (
-                    <small>The profile could not be opened. Recover from a league backup.</small>
-                  ) : (
-                    profile.protected && <small>Locked</small>
-                  )}
-                </div>
-              ))}
-              <Button disabled={action.busy} onClick={() => chooseMode('create')}>
-                Create local profile
-              </Button>
-            </>
-          )}
-        </section>
-      ) : (
-        <form className="card local-panel" onSubmit={submit}>
-          <h2>{mode === 'create' ? 'Create local profile' : 'Unlock ' + selected.name}</h2>
-          {mode === 'create' && (
-            <>
-              <label>
-                Profile name
-                <input
-                  required
-                  maxLength={80}
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                />
-              </label>
-              <label>
-                Profile lock
-                <select
-                  value={lockType}
-                  onChange={(event) => {
-                    setLockType(event.target.value);
-                    setSecret('');
+    <>
+      <main className="local-main local-narrow">
+        <h1>SquadLogic Desktop</h1>
+        {mode === 'list' ? (
+          <section className="card local-panel" aria-labelledby="local-profiles">
+            <h2 id="local-profiles">Local profiles</h2>
+            {listError ? (
+              <>
+                <p role="alert">{listError}</p>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setListError('');
+                    setAttempt((n) => n + 1);
                   }}
                 >
-                  <option value="none">None</option>
-                  <option value="pin">PIN</option>
-                  <option value="password">Password</option>
-                </select>
+                  Retry
+                </Button>
+              </>
+            ) : profiles === null ? (
+              <p role="status">Opening local profiles…</p>
+            ) : (
+              <>
+                {profiles.length === 0 && <p>Create a profile to manage a league on this PC.</p>}
+                {profiles.map((profile) => (
+                  <div className="local-row" key={profile.id}>
+                    <Button
+                      variant="secondary"
+                      data-profile-id={profile.id}
+                      disabled={action.busy || profile.unavailable}
+                      onClick={() => {
+                        if (profile.protected) {
+                          chooseMode('unlock');
+                          setSelected(profile);
+                        } else {
+                          void action.run(() =>
+                            enter('unlock_local_profile', { id: profile.id, secret: null })
+                          );
+                        }
+                      }}
+                    >
+                      {profile.name}
+                      {profiles.some(
+                        (other) => other.id !== profile.id && other.name === profile.name
+                      ) && ' · ' + profile.id.slice(-6)}
+                    </Button>
+                    {profile.unavailable ? (
+                      <small>The profile could not be opened. Recover from a league backup.</small>
+                    ) : (
+                      profile.protected && <small>Locked</small>
+                    )}
+                  </div>
+                ))}
+                <Button disabled={action.busy} onClick={() => chooseMode('create')}>
+                  Create local profile
+                </Button>
+              </>
+            )}
+          </section>
+        ) : (
+          <form className="card local-panel" onSubmit={submit}>
+            <h2>{mode === 'create' ? 'Create local profile' : 'Unlock ' + selected.name}</h2>
+            {mode === 'create' && (
+              <>
+                <label>
+                  Profile name
+                  <input
+                    required
+                    maxLength={80}
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                  />
+                </label>
+                <label>
+                  Profile lock
+                  <select
+                    value={lockType}
+                    onChange={(event) => {
+                      setLockType(event.target.value);
+                      setSecret('');
+                    }}
+                  >
+                    <option value="none">None</option>
+                    <option value="pin">PIN</option>
+                    <option value="password">Password</option>
+                  </select>
+                </label>
+                {lockType !== 'none' && (
+                  <p className="local-caption">
+                    Keep a portable league backup so you can recover your work if you forget your{' '}
+                    {lockType === 'pin' ? 'PIN' : 'password'}.
+                  </p>
+                )}
+              </>
+            )}
+            {(mode === 'unlock' || lockType !== 'none') && (
+              <label>
+                {mode === 'unlock'
+                  ? 'PIN or password'
+                  : lockType === 'pin'
+                    ? 'PIN (at least 6 digits)'
+                    : 'Password (at least 8 characters)'}
+                <input
+                  type="password"
+                  required
+                  maxLength={128}
+                  minLength={mode === 'unlock' ? 1 : lockType === 'pin' ? 6 : 8}
+                  pattern={mode === 'create' && lockType === 'pin' ? '[0-9]{6,128}' : undefined}
+                  inputMode={lockType === 'pin' ? 'numeric' : 'text'}
+                  autoComplete="off"
+                  value={secret}
+                  onChange={(event) => setSecret(event.target.value)}
+                />
               </label>
-              {lockType !== 'none' && (
-                <p className="local-caption">
-                  Keep a portable league backup so you can recover your work if you forget your{' '}
-                  {lockType === 'pin' ? 'PIN' : 'password'}.
-                </p>
-              )}
-            </>
-          )}
-          {(mode === 'unlock' || lockType !== 'none') && (
-            <label>
-              {mode === 'unlock'
-                ? 'PIN or password'
-                : lockType === 'pin'
-                  ? 'PIN (at least 6 digits)'
-                  : 'Password (at least 8 characters)'}
-              <input
-                type="password"
-                required
-                maxLength={128}
-                minLength={mode === 'unlock' ? 1 : lockType === 'pin' ? 6 : 8}
-                pattern={mode === 'create' && lockType === 'pin' ? '[0-9]{6,128}' : undefined}
-                inputMode={lockType === 'pin' ? 'numeric' : 'text'}
-                autoComplete="off"
-                value={secret}
-                onChange={(event) => setSecret(event.target.value)}
-              />
-            </label>
-          )}
-          <div className="local-actions">
-            <Button type="submit" disabled={action.busy}>
-              {mode === 'create' ? 'Create profile' : 'Unlock profile'}
-            </Button>
-            <Button variant="secondary" disabled={action.busy} onClick={() => chooseMode('list')}>
-              Cancel
-            </Button>
-          </div>
-        </form>
-      )}
-      {action.error && <p role="alert">{action.error}</p>}
-    </main>
+            )}
+            <div className="local-actions">
+              <Button type="submit" disabled={action.busy}>
+                {mode === 'create' ? 'Create profile' : 'Unlock profile'}
+              </Button>
+              <Button variant="secondary" disabled={action.busy} onClick={() => chooseMode('list')}>
+                Cancel
+              </Button>
+            </div>
+          </form>
+        )}
+        {action.error && <p role="alert">{action.error}</p>}
+      </main>
+      {footer}
+    </>
   );
 }

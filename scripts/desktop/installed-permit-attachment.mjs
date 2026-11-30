@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect } from '@playwright/test';
+import { openSection } from './installed-shell.mjs';
 
 const issuer = 'Pilot parks department';
 const originalName = 'Pilot field permit.png';
@@ -22,7 +23,7 @@ export async function attachPermit(page, appPid, selectFile) {
   }, color);
   const bytes = Buffer.from(image, 'base64');
   const sha256 = digest(bytes);
-  await page.getByRole('button', { name: 'Fields and availability', exact: true }).click();
+  await openSection(page, 'Fields and availability');
   await page.getByRole('button', { name: 'Add permit', exact: true }).click();
   const editor = page.getByRole('dialog', { name: 'Add facility permit' });
   await editor.getByLabel('Issuing authority').fill(issuer);
@@ -56,7 +57,7 @@ export async function attachPermit(page, appPid, selectFile) {
 
 export async function checkCopiedPermit(page, appPid, selectFile, sha256) {
   assert.match(sha256, /^[a-f0-9]{64}$/);
-  await page.getByRole('button', { name: 'Fields and availability', exact: true }).click();
+  await openSection(page, 'Fields and availability');
   const permit = page
     .getByRole('listitem')
     .filter({ has: page.getByRole('heading', { name: issuer, exact: true }) });

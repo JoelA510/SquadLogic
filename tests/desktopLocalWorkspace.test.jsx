@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import DesktopLeaguePicker from '../frontend/src/components/desktop/DesktopLeaguePicker.jsx';
 import DesktopLeagueSeason from '../frontend/src/components/desktop/DesktopLeagueSeason.jsx';
 
@@ -39,13 +40,14 @@ const snapshot = {
 
 function season(client) {
   return render(
-    <DesktopLeagueSeason
-      leagueId={league.id}
-      profile={profile}
-      client={client}
-      facilityClient={{}}
-      onClose={vi.fn()}
-    />
+    <MemoryRouter initialEntries={['/teams']}>
+      <DesktopLeagueSeason
+        leagueId={league.id}
+        profile={profile}
+        client={client}
+        facilityClient={{}}
+      />
+    </MemoryRouter>
   );
 }
 
@@ -74,13 +76,14 @@ describe('local league workspace', () => {
       forSeason: () => ({ setPlayerStatus }),
     };
     render(
-      <DesktopLeagueSeason
-        facilityClient={{}}
-        leagueId={league.id}
-        profile={profile}
-        client={client}
-        onClose={vi.fn()}
-      />
+      <MemoryRouter initialEntries={['/teams']}>
+        <DesktopLeagueSeason
+          facilityClient={{}}
+          leagueId={league.id}
+          profile={profile}
+          client={client}
+        />
+      </MemoryRouter>
     );
     fireEvent.change(await screen.findByLabelText('Player'), { target: { value: '2' } });
     expect(screen.getByText(/current seat on Brook/)).toBeVisible();
@@ -242,12 +245,10 @@ describe('local league workspace', () => {
     };
     season(client);
     expect(await screen.findByRole('alert')).toHaveTextContent('did not match');
-    expect(screen.queryByRole('heading', { name: 'Unselected' })).toBeNull();
+    expect(screen.queryByText('Unselected')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByRole('heading', { name: 'River League' })).toHaveAttribute(
-      'data-league-id',
-      league.id
-    );
+    expect(await screen.findByText('River League')).toHaveAttribute('data-league-id', league.id);
+    expect(screen.getByRole('heading', { level: 1, name: 'Registration and teams' })).toBeVisible();
     expect(client.readLeague.mock.calls).toEqual([[league.id], [league.id]]);
   });
 

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { expect } from '@playwright/test';
 import { attachPermit, checkCopiedPermit } from './installed-permit-attachment.mjs';
+import { accountAction, closeLeague, openLeague, openSection } from './installed-shell.mjs';
 
 const run = promisify(execFile);
 const selector = fileURLToPath(new URL('./select-archive-file.ps1', import.meta.url));
@@ -49,6 +50,7 @@ export async function checkLeagueArchive(
   if (initial) {
     await page.locator('button[data-league-id="' + source.first + '"]').click();
     permitSha256 = await attachPermit(page, appPid, selectLeagueFile);
+    await openSection(page, 'League file');
     await button('Export league file').click();
     await dialog.getByLabel('Archive passphrase', { exact: true }).fill(phrase);
     await dialog.getByLabel('Confirm archive passphrase', { exact: true }).fill(phrase);
@@ -60,7 +62,7 @@ export async function checkLeagueArchive(
   const digest = createHash('sha256')
     .update(await readFile(file))
     .digest('hex');
-  await button('Lock profile').click();
+  await accountAction(page, 'Lock profile');
   if (initial) {
     await button('Create local profile').click();
     await page.getByLabel('Profile name', { exact: true }).fill(recipient);
@@ -87,7 +89,7 @@ export async function checkLeagueArchive(
     await page.locator('button[data-league-id="' + source.archive.leagueId + '"]').click();
   }
 
-  const heading = page.getByRole('heading', { level: 1 }).and(page.locator('[data-league-id]'));
+  const heading = openLeague(page);
   if (initial) {
     await expect
       .poll(async () =>
@@ -124,7 +126,7 @@ export async function checkLeagueArchive(
   // Archives created by earlier installer qualifications predate the synthetic permit.
   if (initial || permitSha256 !== undefined)
     await checkCopiedPermit(page, appPid, selectLeagueFile, permitSha256);
-  await button('Local leagues').click();
+  await closeLeague(page);
   await expect(page.locator('button[data-league-id]')).toHaveCount(1);
   return { digest, leagueId, name, teams: copied, permitSha256 };
 }

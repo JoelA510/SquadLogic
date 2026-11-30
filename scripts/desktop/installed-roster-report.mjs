@@ -5,10 +5,11 @@ import path from 'node:path';
 import { expect } from '@playwright/test';
 import Papa from 'papaparse';
 import { selectLeagueFile } from './installed-league-archive.mjs';
+import { openSection } from './installed-shell.mjs';
 
 export async function checkRosterExport(page, appPid, directory, leagueName, teams, players) {
   const button = (name) => page.getByRole('button', { name, exact: true });
-  await button('Reports and exports').click();
+  await openSection(page, 'Reports and exports');
   await expect(page.getByRole('heading', { name: 'Season reports' })).toBeVisible();
   const reportType = page.getByRole('combobox', { name: 'Report', exact: true });
   await expect(reportType).toBeVisible();

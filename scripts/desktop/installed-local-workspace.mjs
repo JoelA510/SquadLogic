@@ -6,6 +6,7 @@ import writeXlsxFile from 'write-excel-file/node';
 import path from 'node:path';
 import { checkLeagueArchive } from './installed-league-archive.mjs';
 import { checkRosterExport } from './installed-roster-report.mjs';
+import { accountAction, closeLeague, openLeague, openSection } from './installed-shell.mjs';
 
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 const fixture = Array.from({ length: 24 }, (_, i) => {
@@ -19,9 +20,8 @@ async function createLeague(page, name) {
   await page.getByLabel('Season name', { exact: true }).fill('Fall 2026');
   await page.getByLabel('Season year', { exact: true }).fill('2026');
   await page.getByRole('button', { name: 'Save league', exact: true }).click();
-  const heading = page.getByRole('heading', { name, exact: true });
-  await expect(heading).toBeVisible();
-  return heading.getAttribute('data-league-id');
+  await expect(openLeague(page)).toHaveText(name);
+  return openLeague(page).getAttribute('data-league-id');
 }
 
 async function readRoster(page) {
@@ -68,13 +68,13 @@ async function readRoster(page) {
 async function checkSeasonGame(page, initial) {
   const button = (name) => page.getByRole('button', { name, exact: true });
   if (initial) {
-    await button('Season settings').click();
+    await openSection(page, 'Season settings');
     await page.getByLabel('League time zone').fill('America/Los_Angeles');
     await page.getByLabel('First day of season').fill('2026-09-01');
     await page.getByLabel('Last day of season').fill('2026-09-30');
     await button('Save season calendar').click();
     await expect(page.getByText('Season calendar saved.', { exact: true })).toBeVisible();
-    await button('Fields and availability').click();
+    await openSection(page, 'Fields and availability');
     await button('Add venue').click();
     await page.getByLabel('Venue name').fill('Pilot Park');
     await button('Save venue').click();
@@ -97,7 +97,7 @@ async function checkSeasonGame(page, initial) {
     await button('Save game slot').click();
     await expect(page.getByText('Game slot saved.', { exact: true })).toBeVisible();
   }
-  await button('Games').click();
+  await openSection(page, 'Games');
   if (initial) {
     await button('Generate preview').click();
     await expect(page.getByRole('heading', { name: 'Generated preview · 1 placed' })).toBeVisible();
@@ -164,7 +164,6 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     await unlock.click();
   }
 
-  const list = page.getByRole('button', { name: 'Local leagues', exact: true });
   const listHeading = page.getByRole('heading', { name: 'Local leagues', exact: true });
   await expect(listHeading).toBeVisible();
   if (phase === 'initial') {
@@ -175,7 +174,7 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     ).toBeVisible();
     const second = await createLeague(page, leagueB);
     await expect(page.getByText(/\b0 registered players · draft$/)).toBeVisible();
-    await list.click();
+    await closeLeague(page);
     const first = await createLeague(page, leagueA);
     assert.match(first ?? '', uuid);
     assert.match(second ?? '', uuid);
@@ -247,7 +246,7 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     await checkSeasonGame(page, true);
     await checkRosterExport(page, appPid, path.dirname(evidence), leagueA, teams, fixture);
     const pin = randomInt(100000, 1000000).toString();
-    await page.getByRole('button', { name: 'Profile settings', exact: true }).click();
+    await accountAction(page, 'Profile settings');
     const dialog = page.getByRole('dialog', { name: 'Change profile lock', exact: true });
     await dialog
       .getByRole('combobox', { name: 'New profile lock', exact: true })
@@ -261,21 +260,20 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     const second = page.getByRole('button', { name: leagueB, exact: true });
     await expect(second).toHaveAttribute('data-league-id', saved.second);
     await second.click();
-    await expect(page.getByRole('heading', { name: leagueB, exact: true })).toHaveAttribute(
-      'data-league-id',
-      saved.second
-    );
+    await expect(openLeague(page)).toHaveText(leagueB);
+    await expect(openLeague(page)).toHaveAttribute('data-league-id', saved.second);
     // Evidence from the first pilot predates draft seasons. Its saved control league was active.
     const controlStatus = saved.secondSeasonStatus ?? 'active';
     assert.ok(['draft', 'active'].includes(controlStatus));
     await expect(
       page.getByText(new RegExp('\\b0 registered players · ' + controlStatus + '$'))
     ).toBeVisible();
-    await list.click();
+    await closeLeague(page);
     const first = page.getByRole('button', { name: leagueA, exact: true });
     await expect(first).toHaveAttribute('data-league-id', saved.first);
     await first.click();
-    const reopened = page.getByRole('heading', { name: leagueA, exact: true });
+    const reopened = openLeague(page);
+    await expect(reopened).toHaveText(leagueA);
     await expect(reopened).toHaveAttribute('data-league-id', saved.first);
     observed = (await reopened.innerText()).slice('Amber '.length);
     await page.getByText('Roster limits for U10', { exact: true }).click();
@@ -291,8 +289,7 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     await checkRosterExport(page, appPid, path.dirname(evidence), leagueA, saved.teams, fixture);
   }
   // Close the selected output, so the next process must reopen this league from the picker.
-  await list.click();
-  await expect(listHeading).toBeVisible();
+  await closeLeague(page);
   const archive = await checkLeagueArchive(page, {
     phase,
     marker,

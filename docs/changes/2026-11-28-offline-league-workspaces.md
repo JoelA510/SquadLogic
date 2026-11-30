@@ -24,6 +24,14 @@ The restore functions compare the selected before or after version of a game pla
 
 Open **History** on a saved game or practice, or open the team or player record to review roster changes. Select a version to see its editor and the values that changed. For a supported restore, compare the proposed values with the current record and explicitly confirm. A stale review can be refreshed from the same dialog.
 
+## Finding your way around the desktop workspace
+
+An unlocked profile shows the same top bar and navigation as the web workspace. With a league open, the navigation on the left groups its sections: **People** (Registration and teams, Coaches and evaluations), **Scheduling** (Practices, Games, Fields and availability), **Data** (Reports and exports, League file) and **Administration** (Organization sync, Local league access, Operation history, Season settings). The page header names the section and keeps the league, its season and its registered player count in view.
+
+The **League** control in the top bar returns to the list of local leagues. The account menu at the top right holds Organization connections, Profile settings and Lock profile. The sun or moon button switches between the light and dark themes, and the choice is remembered on this PC.
+
+**Executed in unit tests, not yet on an installed build.** Every section is reached from the navigation, the profile actions run from the account menu, the theme persists, and an accessibility scan of the shell finds no violation in either theme. The installed-build checks were updated to use the new navigation and have not run since.
+
 ## What an administrator can do
 
 ### Season scheduling in the local workspace
@@ -112,7 +120,7 @@ Two profiles on one Windows account can work on the same league. From the owner'
 
 ## Portable league files
 
-An administrator can export the open league to an encrypted `.squadlogic` file with a separate passphrase. On another offline profile, use **Open league file as a copy** to preview the selected file's digest, season and contents before importing it. The copy receives independent local IDs and retains the relationships between players, teams, fields and fixtures. **Update from league file** compares a related file with the open league and asks the administrator to review overlapping edits. The app rechecks the destination revision at confirmation. A canceled or unsuccessful preview leaves the open league available.
+An administrator can export the open league to an encrypted `.squadlogic` file with a separate passphrase, from **League file** in the navigation. On another offline profile, use **Open league file as a copy** to preview the selected file's digest, season and contents before importing it. The copy receives independent local IDs and retains the relationships between players, teams, fields and fixtures. **Update from league file** compares a related file with the open league and asks the administrator to review overlapping edits. The app rechecks the destination revision at confirmation. A canceled or unsuccessful preview leaves the open league available.
 
 ## Risks, rollback and decision
 

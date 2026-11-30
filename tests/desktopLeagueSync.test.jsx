@@ -115,7 +115,87 @@ describe('organization sync review', () => {
         expect.stringContaining('Organization sync confirmed')
       )
     );
-    expect(client.confirmPush).toHaveBeenCalledWith(dest, leagueId, expect.any(String), [teamId]);
+    expect(client.confirmPush).toHaveBeenCalledWith(
+      dest,
+      leagueId,
+      expect.any(String),
+      [teamId],
+      []
+    );
+  });
+  it('names the earlier facility documents that stay on this PC and confirms them by digest', async () => {
+    const riverside = crypto.randomUUID();
+    const documents = [
+      {
+        permitLineage: riverside,
+        issuer: 'City of Riverside',
+        permitNumber: 'RIV-2026-14',
+        sha256: 'a'.repeat(64),
+        name: 'Permit.pdf',
+        mime: 'application/pdf',
+        byteLength: 2048,
+      },
+      {
+        permitLineage: crypto.randomUUID(),
+        issuer: 'Oak Park District',
+        permitNumber: null,
+        sha256: 'b'.repeat(64),
+        name: 'Permit.pdf',
+        mime: 'application/pdf',
+        byteLength: 4096,
+      },
+      {
+        permitLineage: riverside,
+        issuer: 'City of Riverside',
+        permitNumber: 'RIV-2026-14',
+        sha256: 'c'.repeat(64),
+        name: 'Riverside 2025.pdf',
+        mime: 'application/pdf',
+        byteLength: 1024,
+      },
+    ];
+    const client = {
+      status: vi.fn().mockResolvedValue(revision),
+      previewPush: vi.fn().mockResolvedValue({ ...intent, offlineDocuments: documents }),
+      confirmPush: vi
+        .fn()
+        .mockResolvedValue({ organizationId, revision: '13', applied: 1, kept: 0 }),
+    };
+    mount(client);
+    fireEvent.click(await screen.findByRole('button', { name: 'Review changes to send' }));
+    fireEvent.click(
+      await screen.findByRole('checkbox', { name: 'Use incoming changes for team West' })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to confirmation' }));
+    // Three documents, two permits, and the two files called Permit.pdf are
+    // told apart by their issuer and a short digest.
+    expect(screen.getByText(/3 earlier documents from 2 permits/)).toBeVisible();
+    expect(
+      screen.getByText('Permit.pdf · 2 KB · City of Riverside #RIV-2026-14 · aaaaaaaa')
+    ).toBeVisible();
+    expect(screen.getByText('Permit.pdf · 4 KB · Oak Park District · bbbbbbbb')).toBeVisible();
+    // A name nothing else shares needs no digest.
+    expect(
+      screen.getByText('Riverside 2025.pdf · 1 KB · City of Riverside #RIV-2026-14')
+    ).toBeVisible();
+    // The upload waits until the administrator has reviewed that list.
+    const confirm = screen.getByRole('button', { name: 'Confirm reviewed overwrites' });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    expect(client.confirmPush).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'I have reviewed the documents that stay on this PC' })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm reviewed overwrites' }));
+    await waitFor(() =>
+      expect(client.confirmPush).toHaveBeenCalledWith(
+        dest,
+        leagueId,
+        expect.any(String),
+        [teamId],
+        ['a'.repeat(64), 'b'.repeat(64), 'c'.repeat(64)]
+      )
+    );
   });
   it('resumes the already confirmed outbox selection without substituting a fresh ID', async () => {
     const op = crypto.randomUUID();
@@ -131,7 +211,7 @@ describe('organization sync review', () => {
     mount(client);
     fireEvent.click(await screen.findByRole('button', { name: 'Resume confirmed transfer' }));
     await waitFor(() =>
-      expect(client.confirmPush).toHaveBeenCalledWith(dest, leagueId, op, [teamId])
+      expect(client.confirmPush).toHaveBeenCalledWith(dest, leagueId, op, [teamId], [])
     );
   });
   it('retries a reviewed download in the same existing local league and operation', async () => {

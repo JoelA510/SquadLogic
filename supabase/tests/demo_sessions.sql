@@ -38,7 +38,7 @@ BEGIN;
 \set squadlogic_fixture_include 1
 \ir _fixtures.sql
 
-SELECT plan(124);
+SELECT plan(125);
 
 -- ── 0. Setup (as the test's own superuser role) ─────────────────────────────
 -- Anonymous visitors V1-V6 and a real user, Dave. The password-length trigger asks every new auth user
@@ -402,6 +402,11 @@ SELECT throws_ok(
     '42501', NULL, 'a coach''s status cannot be changed'
 );
 SELECT throws_ok(
+    $$SELECT public.admin_update_coach((SELECT id FROM t_ids WHERE name = 'coach1'),
+        '{"full_name":"Typed Coach"}')$$,
+    '42501', NULL, 'nor a coach''s name corrected (20261207140000)'
+);
+SELECT throws_ok(
     $$SELECT public.admin_delete_coaches(ARRAY[(SELECT id FROM t_ids WHERE name = 'coach1')])$$,
     '42501', NULL, 'no coach is deleted'
 );
@@ -449,7 +454,8 @@ SELECT is(
         AND p.proname <> ALL (ARRAY[
             -- refused by the calls above
             'admin_create_player', 'admin_delete_players', 'admin_update_player', 'admin_bulk_update_players',
-            'apply_player_patch', 'admin_delete_coaches', 'admin_update_coach_status', -- roster-structural: touches only team_id, which a demo may change
+            'apply_player_patch', 'admin_delete_coaches', 'admin_update_coach_status', 'admin_update_coach',
+            -- roster-structural: touches only team_id, which a demo may change
             'admin_delete_team',
             -- the seed's own copy: it writes the league before the organization is marked a demo
             'start_demo_session',
@@ -462,7 +468,8 @@ SELECT is(
 SELECT is(
     (SELECT count(*)::int FROM unnest(ARRAY[
             'admin_create_player', 'admin_delete_players', 'admin_update_player', 'admin_bulk_update_players',
-            'apply_player_patch', 'admin_delete_coaches', 'admin_update_coach_status', 'admin_delete_team', 'start_demo_session', 'finalize_import_job', 'finalize_coach_import_job',
+            'apply_player_patch', 'admin_delete_coaches', 'admin_update_coach_status', 'admin_update_coach',
+            'admin_delete_team', 'start_demo_session', 'finalize_import_job', 'finalize_coach_import_job',
             'finalize_evaluation_import_job', 'rollback_coach_import_job'
          ]) n
       WHERE NOT EXISTS (SELECT 1 FROM pg_proc p
@@ -680,7 +687,11 @@ SELECT is(
         -- waiting or released document. Both answer only for an administrator of the organization
         -- (is_org_admin), and the first never for a demo, so allowed.
         'desktop_permit_object_releasable', 'desktop_permit_object_stageable',
-        'get_season_availability_exclusions', 'desktop_sync_capabilities'
+        'get_season_availability_exclusions', 'desktop_sync_capabilities',
+        -- 20261207140000: the coach name and practice series editors, admin RPCs gated by
+        -- is_org_admin, so allowed; their reviewed-sync wrappers are internal (no client role
+        -- may execute them) and are not on this list.
+        'admin_update_coach', 'admin_update_practice_series'
       ])),
     NULL,
     'every function a signed-in caller may execute is on the anonymous list: refused, required, or allowed'
@@ -760,7 +771,8 @@ SELECT is(
         -- waiting or released document. Both answer only for an administrator of the organization
         -- (is_org_admin), and the first never for a demo, so allowed.
         'desktop_permit_object_releasable', 'desktop_permit_object_stageable',
-        'desktop_cancel_organization_changes', 'get_season_availability_exclusions', 'desktop_sync_capabilities'
+        'desktop_cancel_organization_changes', 'get_season_availability_exclusions', 'desktop_sync_capabilities',
+        'admin_update_coach', 'admin_update_practice_series'
       ]) n WHERE n NOT IN (SELECT name FROM t_client_fns)),
     NULL,
     'control: every name on the list is still a function a signed-in caller may execute'

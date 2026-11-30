@@ -296,6 +296,10 @@ const REGISTRY = {
     why: 'fingerprints saved practice rows, joined to their team; an outside club has none',
   },
   'sql:fn:enact_practice_recommendation': { class: 'by-id', why: "one team's practice, by id" },
+  'sql:fn:desktop_apply_practice_sync': {
+    class: 'by-id',
+    why: '20261207140000: joins one reviewed practice series to its own team and division by their portable identities, to find the one assignment the edit names',
+  },
   'sql:fn:team_local_today': { class: 'by-id', why: "one team's date on the season's clock" },
   'sql:fn:get_team_staff': { class: 'by-id', why: "one team's staff" },
   'sql:fn:get_team_roster': { class: 'by-id', why: "one team's roster" },

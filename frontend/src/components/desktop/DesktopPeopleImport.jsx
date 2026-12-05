@@ -15,7 +15,6 @@ export default function DesktopPeopleImport({ kind, client, league, profile, onS
   const [worksheet, setWorksheet] = useState('');
   const [review, setReview] = useState(null);
   const [confirmed, setConfirmed] = useState(false);
-  const [picker, setPicker] = useState(0);
   const action = useDesktopAction();
   const isCoach = kind === 'coaches';
   function clear() {
@@ -24,7 +23,6 @@ export default function DesktopPeopleImport({ kind, client, league, profile, onS
     setWorksheet('');
     setReview(null);
     setConfirmed(false);
-    setPicker((n) => n + 1);
   }
   async function preview(name, text, sourceLabel = name) {
     const { rows, warnings } = prepareLocalPeopleRows(kind, text);
@@ -96,7 +94,6 @@ export default function DesktopPeopleImport({ kind, client, league, profile, onS
         }
         accept=".csv,.xlsx"
         onFile={select}
-        key={picker}
         disabled={action.busy}
       />
       {source && (

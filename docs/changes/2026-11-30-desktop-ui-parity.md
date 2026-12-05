@@ -70,7 +70,7 @@ Standing rule that applies: AGENTS.md rule 14. D5, D6, D7 and D10 change persist
 | D0 | This plan and the C18 row | docs | done | #807 | 2026-11-30 |
 | D1 | Shell: sidebar, top bar, routes, theme | (a) | Shell merged. Theme repair verified on this PC. CI and merge pending. | #808, #809; this change | 2026-12-05 |
 | D2 | Import, export and league file screens | (a) | not started | | |
-| D3 | Team sizing: summary, recommendation, balance, warnings | (a) | not started | | |
+| D3 | Team sizing: summary, recommendation, balance, warnings | (a) | Built. Verifying saved and proposed division rosters. | | 2026-12-05 |
 | D4 | Actions on unplaced players | (a) | not started | | |
 | D5 | Play format and the max-roster guideline | (c), rule 14 | not started | | |
 | D6 | Rename a division | (c), rule 14 | not started | | |
@@ -187,6 +187,8 @@ Done means: from an empty league, saving the template, filling it in and importi
 - Why a mixed-gender age group landed in one gendered division in an owner test. The importer should split by each player's gender unless the file names the division. To be answered in D6 with a synthetic file.
 
 ## Log
+
+- 2026-12-05. D3 on `codex/desktop-team-sizing`. Use the same eligible players and linked coaches as generation when advising a team count. Preview roster limits before save and preserve all existing teams. Show proposed team sizes and recorded rating or experience differences with the hosted balance board in read-only mode. The hosted board displays averages to one decimal place. Display differences at that precision and exclude missing observations. _Executed_: 36 tests covering sizing, generation, the shell and saved roster review. Installed and full gates pending.
 
 - 2026-12-05. _Fully validated on the previous Windows build_: every sidebar section opened offline, but reopening the same league after quitting reset its theme. The offline WebView uses private browsing. Store the light/dark choice for the Windows account so it is also available before profile selection. _Fully validated on the repaired Windows QA installation_: the same saved league reopened with its chosen theme after a process exit. All 11 sidebar routes opened during both launches, with zero external requests observed. The installed CI smoke now changes the theme with the keyboard and checks it in the next process. Branch: `codex/fix-offline-theme`.
 

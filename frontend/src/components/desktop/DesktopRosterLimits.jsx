@@ -8,7 +8,7 @@ const fields = [
   ['maxRosterSize', 'Maximum players per team'],
 ];
 
-export default function DesktopRosterLimits({ division, league, client, onSaved }) {
+export default function DesktopRosterLimits({ division, league, client, onSaved, onPreview }) {
   const initial = division.rosterLimits;
   const [limits, setLimits] = useState(initial);
   const [operationId, setOperation] = useState(() => crypto.randomUUID());
@@ -48,7 +48,9 @@ export default function DesktopRosterLimits({ division, league, client, onSaved 
                 required
                 value={limits[field]}
                 onChange={(event) => {
-                  setLimits({ ...limits, [field]: event.target.value });
+                  const next = { ...limits, [field]: event.target.value };
+                  setLimits(next);
+                  onPreview(next);
                   setOperation(crypto.randomUUID());
                   action.clearError();
                 }}

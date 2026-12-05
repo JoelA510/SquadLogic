@@ -185,7 +185,9 @@ describe('the placement and the seat count have one caller each', () => {
     // (`playUpReview.js`) and the roster list counts the seats on the rosters (`rosterAgeFlags.js`),
     // all through `summarizeSeats`. No feed, export, coach surface or calendar reads play-up or age
     // data; a new consumer is added here deliberately (play-down plan, PR 2 added the two utilities).
+    // Desktop recommendations count the same eligible seats before offline generation.
     expect(importers).toEqual([
+      'frontend/src/lib/localLeagueTeaming.js',
       'frontend/src/pages/TeamAnalysisPage.jsx',
       'frontend/src/utils/playUpReview.js',
       'frontend/src/utils/rosterAgeFlags.js',

@@ -1,3 +1,4 @@
+import { seatsFromPlacedPlayers, summarizeSeats } from '@squadlogic/core/playUpSeats.js';
 import { generateTeams } from '@squadlogic/core/teamGeneration.js';
 import { prepareTeamingInput } from '@squadlogic/core/teamingPipeline.js';
 import { DEFAULT_ROSTER_LIMITS } from '@squadlogic/core/rosterSizing.js';
@@ -5,29 +6,7 @@ import { isCoachingLeadAnswer } from '@squadlogic/core/coachingLeads.js';
 import { FEATURE_DEFAULTS } from '../constants/featureFlags.js';
 import { createUuid } from '../utils/teamReviewPersistence.js';
 
-/** Generate from the current durable players and preserve all earlier reviewed rosters. */
-export function prepareLocalTeams(snapshot, { divisionId, teamCount, seed = undefined }) {
-  const division = snapshot.divisions.find((row) => row.id === divisionId);
-  if (!division) throw new Error('Choose a division in this league.');
-  if (!Number.isSafeInteger(teamCount) || teamCount < 1 || teamCount > 1000) {
-    throw new Error('Choose a team count between 1 and 1,000.');
-  }
-  const prior = snapshot.teams.filter((team) => team.divisionId === divisionId);
-  if (prior.length && teamCount < prior.length) {
-    throw new Error(
-      `This division already has ${prior.length} saved teams. Keep that many or add teams to preserve the reviewed rosters.`
-    );
-  }
-  // The core preserves reviewed teams. Add the explicitly requested empty teams
-  // before placing late players so the count is honored even when no one new has registered.
-  const shells = [...prior];
-  const names = new Set(prior.map((t) => t.name.trim().toLowerCase()));
-  for (let number = prior.length + 1; prior.length && shells.length < teamCount; number++) {
-    const name = `${division.name} Team ${String(number).padStart(2, '0')}`;
-    if (names.has(name.toLowerCase())) continue;
-    names.add(name.toLowerCase());
-    shells.push({ id: createUuid(), name, divisionId, locked: false, playerIds: [] });
-  }
+function localEnrollment(snapshot) {
   const heldSeats = new Map(
     snapshot.teams.flatMap((team) => team.playerIds.map((id) => [id, team.divisionId]))
   );
@@ -64,6 +43,61 @@ export function prepareLocalTeams(snapshot, { divisionId, teamCount, seed = unde
     cutoffDay: snapshot.league.ageCutoffDay,
     heldSeats,
   });
+  return { prepared, diagnostics, heldSeats };
+}
+
+/** Count the players the local generator considers, using the same season and held-seat rules. */
+export function localDivisionEnrollment(snapshot) {
+  const { prepared } = localEnrollment(snapshot);
+  const seats = seatsFromPlacedPlayers(prepared);
+  const counts = summarizeSeats({ seats, divisions: snapshot.divisions }).byDivision;
+  const registered = new Map();
+  const coaches = new Map();
+  for (const player of snapshot.players) {
+    registered.set(player.division_id, (registered.get(player.division_id) ?? 0) + 1);
+  }
+  for (const [index, seat] of seats.entries()) {
+    const coachId = prepared[index].coachId;
+    if (!seat.seatedDivision || seat.waitlisted || !coachId) continue;
+    if (!coaches.has(seat.seatedDivision)) coaches.set(seat.seatedDivision, new Set());
+    coaches.get(seat.seatedDivision).add(coachId);
+  }
+  return new Map(
+    snapshot.divisions.map(({ id }) => [
+      id,
+      {
+        registered: registered.get(id) ?? 0,
+        eligible: counts.get(id).seated,
+        coaches: coaches.get(id)?.size ?? 0,
+      },
+    ])
+  );
+}
+
+/** Generate from the current durable players and preserve all earlier reviewed rosters. */
+export function prepareLocalTeams(snapshot, { divisionId, teamCount, seed = undefined }) {
+  const division = snapshot.divisions.find((row) => row.id === divisionId);
+  if (!division) throw new Error('Choose a division in this league.');
+  if (!Number.isSafeInteger(teamCount) || teamCount < 1 || teamCount > 1000) {
+    throw new Error('Choose a team count between 1 and 1,000.');
+  }
+  const prior = snapshot.teams.filter((team) => team.divisionId === divisionId);
+  if (prior.length && teamCount < prior.length) {
+    throw new Error(
+      `This division already has ${prior.length} saved teams. Keep that many or add teams to preserve the reviewed rosters.`
+    );
+  }
+  // The core preserves reviewed teams. Add the explicitly requested empty teams
+  // before placing late players so the count is honored even when no one new has registered.
+  const shells = [...prior];
+  const names = new Set(prior.map((t) => t.name.trim().toLowerCase()));
+  for (let number = prior.length + 1; prior.length && shells.length < teamCount; number++) {
+    const name = `${division.name} Team ${String(number).padStart(2, '0')}`;
+    if (names.has(name.toLowerCase())) continue;
+    names.add(name.toLowerCase());
+    shells.push({ id: createUuid(), name, divisionId, locked: false, playerIds: [] });
+  }
+  const { prepared, diagnostics, heldSeats } = localEnrollment(snapshot);
   const existingSnapshot = prior.length
     ? {
         status: 'review',

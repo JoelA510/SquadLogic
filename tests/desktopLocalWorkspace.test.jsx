@@ -248,7 +248,7 @@ describe('local league workspace', () => {
     expect(screen.queryByText('Unselected')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('River League')).toHaveAttribute('data-league-id', league.id);
-    expect(screen.getByRole('heading', { level: 1, name: 'Registration and teams' })).toBeVisible();
+    expect(screen.getByRole('heading', { level: 1, name: 'Teams' })).toBeVisible();
     expect(client.readLeague.mock.calls).toEqual([[league.id], [league.id]]);
   });
 
@@ -280,6 +280,7 @@ describe('local league workspace', () => {
     const text =
       'first_name,last_name,date_of_birth,division_name,grade\nRiver,One,2016-01-01,U10,4';
     const file = { name: 'synthetic.csv', size: text.length, text: async () => text };
+    fireEvent.click(await screen.findByRole('link', { name: 'Import player registrations' }));
     fireEvent.change(await screen.findByLabelText('Registration file'), {
       target: { files: [file] },
     });

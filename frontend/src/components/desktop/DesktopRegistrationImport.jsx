@@ -1,3 +1,4 @@
+import FileDropArea from '../ui/FileDropArea.jsx';
 import { useState } from 'react';
 import {
   prepareLocalRegistrationRows,
@@ -78,17 +79,15 @@ export default function DesktopRegistrationImport({ client, snapshot, profile, o
   return (
     <section className="card local-panel" aria-labelledby="registration-title">
       <h2 id="registration-title">Player registrations</h2>
-      <label>
-        Registration file
-        <input
-          key={pickerVersion}
-          type="file"
-          accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-          disabled={action.busy}
-          aria-describedby="local-registration-help"
-          onChange={(e) => choose(e.target.files?.[0])}
-        />
-      </label>
+      <FileDropArea
+        label="Registration file"
+        help="Drop a player CSV or Excel workbook here, then review and apply the changes."
+        accept=".csv,.xlsx"
+        onFile={choose}
+        key={pickerVersion}
+        disabled={action.busy}
+        describedBy="local-registration-help"
+      />
       <p id="local-registration-help" className="local-caption">
         Choose a GotSport player CSV or Excel workbook to review changes for this season. Birth
         dates are used to calculate age and discarded.

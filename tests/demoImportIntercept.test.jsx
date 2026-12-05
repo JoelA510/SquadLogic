@@ -133,6 +133,16 @@ describe('the file picker in a demo', () => {
     expect(state.parse).not.toHaveBeenCalled();
   });
 
+  it('explains an unsupported drop without starting a preview', async () => {
+    state.organization = { id: 'org-1', name: 'League', demo_expires_at: null };
+    renderPanel();
+    fireEvent.drop(screen.getByText('Drag and drop your CSV file here'), {
+      dataTransfer: { files: [new File(['test'], 'schedule.pdf', { type: 'application/pdf' })] },
+    });
+    expect(await screen.findByText('Please upload a valid CSV file.')).toBeVisible();
+    expect(state.parse).not.toHaveBeenCalled();
+  });
+
   it('control: outside a demo the same drop parses the file and shows no notice', async () => {
     state.organization = { id: 'org-1', name: 'League', demo_expires_at: null };
     renderPanel();

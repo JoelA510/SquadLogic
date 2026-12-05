@@ -191,8 +191,13 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     assert.match(second ?? '', uuid);
     assert.notEqual(first, second);
     const header = 'Registration ID,First Name,Last Name,Date of Birth,Division,Waitlist';
+    await openSection(page, 'Import');
     const rows = fixture.map((p) => [p.source, p.first, p.last, '2016-02-01', 'U10', ''].join(','));
-    await page.getByLabel('Registration file', { exact: true }).setInputFiles({
+    const picker = page.getByLabel('Registration file', { exact: true });
+    await picker.focus();
+    await expect(picker).toBeFocused();
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), picker.press('Enter')]);
+    await chooser.setFiles({
       name: 'local-pilot.csv',
       mimeType: 'text/csv',
       buffer: Buffer.from([header, ...rows].join('\r\n')),
@@ -219,6 +224,7 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     await expect(
       page.getByText('Registrations saved. Added 24 and updated 0.', { exact: true })
     ).toBeVisible();
+    await openSection(page, 'Teams');
     await page
       .getByRole('combobox', { name: 'Division', exact: true })
       .selectOption({ label: 'U10' });

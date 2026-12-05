@@ -1,3 +1,4 @@
+import FileDropArea from '../ui/FileDropArea.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Button from '../ui/Button.jsx';
 import {
@@ -267,16 +268,14 @@ function ImportWorkspace({ kind, snapshot, facilityClient, client, onSaved }) {
         </div>
       )}
       {activity && <p role="status">{activity}</p>}
-      <label>
-        Schedule CSV or Excel workbook
-        <input
-          ref={picker}
-          type="file"
-          accept=".csv,.xlsx"
-          disabled={!facilities || busy}
-          onChange={(e) => openFile(e.target.files?.[0])}
-        />
-      </label>
+      <FileDropArea
+        label="Schedule CSV or Excel workbook"
+        help="Drop a schedule CSV or Excel workbook here. Review the fixtures before applying changes."
+        accept=".csv,.xlsx"
+        onFile={openFile}
+        inputRef={picker}
+        disabled={!facilities || busy}
+      />
       {book && (
         <label>
           Worksheet

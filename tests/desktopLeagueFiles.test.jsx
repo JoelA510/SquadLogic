@@ -66,7 +66,7 @@ describe('portable league files', () => {
         onImported={imported}
       />
     );
-    await start('Update from league file');
+    await start('Merge a file into this league');
     expect(await screen.findByText('Update player · River Test (conflict)')).toBeVisible();
     fireEvent.click(screen.getByText('Update player · River Test (conflict)'));
     expect(screen.getByText(/Current editor · Robin/)).toBeVisible();
@@ -102,7 +102,7 @@ describe('portable league files', () => {
         onImported={vi.fn()}
       />
     );
-    await start('Update from league file');
+    await start('Merge a file into this league');
     expect(await screen.findByRole('alert')).toHaveTextContent('This league changed');
     expect(archive.mock.calls[1][0]).toEqual({ type: 'cancel', previewId: preview.previewId });
     expect(screen.queryByRole('button', { name: 'Confirm import' })).toBeNull();

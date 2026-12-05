@@ -188,6 +188,9 @@ let rowReadsAfterFailure = 0;
 let failed = false;
 
 beforeEach(() => {
+  // The weekly slots in this fixture belong to the fall 2026 season.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-10-12T12:00:00Z'));
   sessionStorage.clear();
   rowReadsAfterFailure = 0;
   failed = false;
@@ -201,6 +204,7 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 

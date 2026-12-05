@@ -263,6 +263,9 @@ let answer = { status: 200, body: {} };
 let sent = [];
 
 beforeEach(() => {
+  // The weekly slots in this fixture belong to the fall 2026 season.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-10-12T12:00:00Z'));
   sessionStorage.clear();
   sent = [];
   vi.spyOn(mockSupabase.auth, 'getSession').mockResolvedValue(
@@ -277,6 +280,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 

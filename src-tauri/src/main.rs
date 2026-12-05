@@ -6,6 +6,7 @@ mod local_connections;
 mod local_domain;
 mod local_permits;
 mod local_reports;
+mod local_theme;
 mod local_vault;
 use local_vault::{LocalVault, Profile, Unlocked};
 use tauri::{webview::NewWindowResponse, Manager, State, Url, WebviewWindow, WebviewWindowBuilder};
@@ -42,6 +43,16 @@ fn require_local_workspace(window: &WebviewWindow) -> Result<(), String> {
     } else {
         Err("LOCAL_FORBIDDEN: This operation requires the installed local workspace.".into())
     }
+}
+
+#[tauri::command]
+fn local_theme_preference(window: WebviewWindow, dark: Option<bool>) -> Result<bool, String> {
+    require_local_workspace(&window)?;
+    let directory = window
+        .path()
+        .app_local_data_dir()
+        .map_err(|e| e.to_string())?;
+    local_theme::preference(&directory, dark).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -369,6 +380,7 @@ fn launch_browser(url: &Url) -> bool {
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
+            local_theme_preference,
             list_local_profiles,
             create_local_profile,
             unlock_local_profile,

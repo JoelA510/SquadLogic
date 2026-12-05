@@ -1,5 +1,6 @@
 fn main() {
     let manifest = tauri_build::AppManifest::new().commands(&[
+        "local_theme_preference",
         "list_local_profiles",
         "create_local_profile",
         "unlock_local_profile",

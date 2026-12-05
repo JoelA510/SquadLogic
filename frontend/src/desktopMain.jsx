@@ -6,6 +6,7 @@ import DesktopLocalWorkspace from './components/desktop/DesktopLocalWorkspace.js
 import Button from './components/ui/Button.jsx';
 import ToastHost from './components/ui/ToastHost.jsx';
 import { ThemeProvider, useTheme } from './contexts/ThemeContext.jsx';
+import { invokeDesktop } from './lib/desktopNative.js';
 import { OFFICIAL_SITE_URL } from './env.js';
 import './index.css';
 import './styles/desktop.css';
@@ -46,12 +47,29 @@ function DesktopApp() {
   );
 }
 
-createRoot(document.getElementById('root')).render(
-  <StrictMode>
-    <ThemeProvider>
-      <ToastHost>
-        <DesktopApp />
-      </ToastHost>
-    </ThemeProvider>
-  </StrictMode>
-);
+async function saveTheme(mode) {
+  await invokeDesktop('local_theme_preference', { dark: mode === 'dark' });
+}
+
+async function startDesktop() {
+  let initialTheme = 'light';
+  let readFailed = false;
+  try {
+    if (await invokeDesktop('local_theme_preference')) initialTheme = 'dark';
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    readFailed = true;
+  }
+  createRoot(document.getElementById('root')).render(
+    <StrictMode>
+      <ThemeProvider initialTheme={initialTheme} saveTheme={saveTheme}>
+        {readFailed && <p role="status">Could not read the saved theme on this PC.</p>}
+        <ToastHost>
+          <DesktopApp />
+        </ToastHost>
+      </ThemeProvider>
+    </StrictMode>
+  );
+}
+
+void startDesktop();

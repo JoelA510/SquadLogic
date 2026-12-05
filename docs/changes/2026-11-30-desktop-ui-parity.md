@@ -68,7 +68,7 @@ Standing rule that applies: AGENTS.md rule 14. D5, D6, D7 and D10 change persist
 | Item | What | Class | Status | Pull request | Date |
 | ---- | ---- | ----- | ------ | ------------ | ---- |
 | D0 | This plan and the C18 row | docs | done | #807 | 2026-11-30 |
-| D1 | Shell: sidebar, top bar, routes, theme | (a) | in review: the reusable sidebar and top bar, then the desktop shell (this change). Installed-build check outstanding | this change | 2026-11-30 |
+| D1 | Shell: sidebar, top bar, routes, theme | (a) | Shell merged. Theme repair verified on this PC. CI and merge pending. | #808, #809; this change | 2026-12-05 |
 | D2 | Import, export and league file screens | (a) | not started | | |
 | D3 | Team sizing: summary, recommendation, balance, warnings | (a) | not started | | |
 | D4 | Actions on unplaced players | (a) | not started | | |
@@ -187,6 +187,8 @@ Done means: from an empty league, saving the template, filling it in and importi
 - Why a mixed-gender age group landed in one gendered division in an owner test. The importer should split by each player's gender unless the file names the division. To be answered in D6 with a synthetic file.
 
 ## Log
+
+- 2026-12-05. _Fully validated on the previous Windows build_: every sidebar section opened offline, but reopening the same league after quitting reset its theme. The offline WebView uses private browsing. Store the light/dark choice for the Windows account so it is also available before profile selection. _Fully validated on the repaired Windows QA installation_: the same saved league reopened with its chosen theme after a process exit. All 11 sidebar routes opened during both launches, with zero external requests observed. The installed CI smoke now changes the theme with the keyboard and checks it in the next process. Branch: `codex/fix-offline-theme`.
 
 - 2026-11-30. Plan drawn up from a read of `c4dd1bf4` and approved by the owner. Nothing built. Next: D1.
 - 2026-11-30. Owner added the field import (D10) before any build started.

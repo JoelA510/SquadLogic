@@ -96,6 +96,8 @@ evolves. If you are about to make a decision one of these covers, read it first.
 
 ## Testing & CI
 
+- The offline desktop WebView starts with fresh browser storage in each process. Verify a preference intended to survive restart by changing it from the installed UI, quitting, and reopening the same saved profile. A React remount can reuse browser storage and miss the failure.
+
 - A schedule writer can detach a fixture from its slot and attach it again inside one command. Capture its initial and final values together, and test a selective restore after an unrelated edit. This makes the administrator's history match the change they actually made. [Shared fixture and roster history](changes/2026-11-28-offline-league-workspaces.md#shared-fixture-and-roster-history)
 
 - A Windows account-isolation check exercises the install location and that user's WebView

@@ -4,6 +4,7 @@
   "windows": ["main"],
   "local": true,
   "permissions": [
+    "allow-local-theme-preference",
     "allow-list-local-profiles",
     "allow-create-local-profile",
     "allow-unlock-local-profile",

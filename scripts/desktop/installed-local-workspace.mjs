@@ -128,6 +128,7 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
   const leagueB = 'Green ' + marker;
   let observed = null;
   let saved;
+  let themeButtonAfterRestart;
   await expect(
     page.getByRole('heading', { name: 'SquadLogic Desktop', exact: true })
   ).toBeVisible();
@@ -139,6 +140,12 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     ).toBeVisible();
     await expect(page.locator('[data-profile-id]')).toHaveCount(0);
     if (phase !== 'initial') return null;
+    const toggle = page.getByRole('button', { name: /^Use (dark|light) theme$/ });
+    themeButtonAfterRestart =
+      (await toggle.innerText()) === 'Use dark theme' ? 'Use light theme' : 'Use dark theme';
+    await toggle.focus();
+    await page.keyboard.press('Enter');
+    await expect(toggle).toHaveAccessibleName(themeButtonAfterRestart);
     await create.click();
     await page.getByLabel('Profile name', { exact: true }).fill(profile);
     await page
@@ -147,6 +154,10 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     await page.getByRole('button', { name: 'Create profile', exact: true }).click();
   } else {
     saved = JSON.parse(await readFile(evidence, 'utf8'));
+    assert.ok(['Use light theme', 'Use dark theme'].includes(saved.themeButtonAfterRestart));
+    await expect(
+      page.getByRole('button', { name: saved.themeButtonAfterRestart, exact: true })
+    ).toBeVisible();
     const named = page.getByRole('button', { name: profile, exact: true });
     await expect(named).toBeVisible();
     await named.click();
@@ -255,7 +266,15 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     await dialog.getByLabel('Confirm new PIN', { exact: true }).fill(pin);
     await dialog.getByRole('button', { name: 'Save profile lock', exact: true }).click();
     await expect(page.getByText('Profile lock updated.', { exact: true })).toBeVisible();
-    saved = { first, second, secondSeasonStatus: 'draft', teams, pin, name: leagueA };
+    saved = {
+      first,
+      second,
+      secondSeasonStatus: 'draft',
+      teams,
+      pin,
+      name: leagueA,
+      themeButtonAfterRestart,
+    };
   } else {
     const second = page.getByRole('button', { name: leagueB, exact: true });
     await expect(second).toHaveAttribute('data-league-id', saved.second);

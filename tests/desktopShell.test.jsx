@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import axe from 'axe-core';
@@ -127,6 +127,30 @@ describe('the workspace before a league is open', () => {
     workspace();
     expect(await screen.findByRole('button', { name: 'Switch to light mode' })).toBeVisible();
     expect(document.documentElement.dataset.theme).toBe('dark');
+  });
+
+  it('retries a failed native save and orders consecutive toggles without storing desktop state in the WebView', async () => {
+    const save = vi.fn().mockRejectedValueOnce(new Error('Disk full')).mockResolvedValue(undefined);
+    render(
+      <ThemeProvider initialTheme="dark" saveTheme={save}>
+        <DesktopLocalWorkspace
+          profile={profile}
+          session="session"
+          lock={vi.fn()}
+          changeLock={vi.fn()}
+        />
+      </ThemeProvider>
+    );
+    const toggle = await screen.findByRole('button', { name: 'Switch to light mode' });
+    fireEvent.click(toggle);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the theme');
+    expect(toggle).toHaveAccessibleName('Switch to light mode');
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(save.mock.calls).toEqual([['light'], ['light'], ['dark']]));
+    expect(screen.queryByText(/could not save the theme/i)).toBeNull();
+    expect(toggle).toHaveAccessibleName('Switch to light mode');
+    expect(localStorage.getItem('sl-theme')).toBeNull();
   });
 });
 

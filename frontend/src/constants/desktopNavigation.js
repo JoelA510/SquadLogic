@@ -5,6 +5,7 @@ import {
   Flag,
   Map,
   Download,
+  Upload,
   FileText,
   RefreshCw,
   KeyRound,
@@ -24,7 +25,7 @@ export const DESKTOP_NAV = [
     id: 'people',
     label: 'People',
     items: [
-      { id: 'teams', label: 'Registration and teams', icon: Shield, path: '/teams' },
+      { id: 'teams', label: 'Teams', icon: Shield, path: '/teams' },
       {
         id: 'coaches',
         label: 'Coaches and evaluations',
@@ -49,6 +50,7 @@ export const DESKTOP_NAV = [
     id: 'data',
     label: 'Data',
     items: [
+      { id: 'import', label: 'Import', icon: Upload, path: '/import' },
       {
         id: 'reports',
         label: 'Reports and exports',

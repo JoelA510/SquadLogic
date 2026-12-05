@@ -1,3 +1,4 @@
+import FileDropArea from '../ui/FileDropArea.jsx';
 import { useState } from 'react';
 import { prepareLocalPeopleRows } from '../../lib/localPeopleImports.js';
 import { importFileSizeProblem } from '../../utils/importFileLimits.js';
@@ -86,16 +87,18 @@ export default function DesktopPeopleImport({ kind, client, league, profile, onS
   return (
     <section className="card local-panel">
       <h2>{labels[kind]}</h2>
-      <label>
-        {isCoach ? 'Coach file' : 'Evaluation file'}
-        <input
-          key={picker}
-          type="file"
-          accept=".csv,.xlsx"
-          disabled={action.busy}
-          onChange={(e) => select(e.target.files?.[0])}
-        />
-      </label>
+      <FileDropArea
+        label={isCoach ? 'Coach file' : 'Evaluation file'}
+        help={
+          isCoach
+            ? 'Drop a coach registration CSV or Excel workbook here. Review coach names and email matches before saving.'
+            : 'Drop a player evaluation CSV or Excel workbook here. Review player matches and ratings before saving.'
+        }
+        accept=".csv,.xlsx"
+        onFile={select}
+        key={picker}
+        disabled={action.busy}
+      />
       {source && (
         <>
           <label>

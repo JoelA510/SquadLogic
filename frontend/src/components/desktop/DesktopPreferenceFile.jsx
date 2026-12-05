@@ -1,3 +1,4 @@
+import FileDropArea from '../ui/FileDropArea.jsx';
 import { useState } from 'react';
 import Button from '../ui/Button.jsx';
 import PreferenceImportPreview from '../preferences/PreferenceImportPreview.jsx';
@@ -62,10 +63,13 @@ export default function DesktopPreferenceFile({
     <details>
       <summary>Import coach practice preferences</summary>
       <fieldset className="local-fields" disabled={action.busy}>
-        <label>
-          Preference file
-          <input type="file" accept=".csv,.xlsx" onChange={(e) => select(e.target.files?.[0])} />
-        </label>
+        <FileDropArea
+          label="Preference file"
+          help="Drop coach practice preferences as CSV or Excel, then review the matches before applying."
+          accept=".csv,.xlsx"
+          onFile={select}
+          disabled={action.busy}
+        />
         {book && (
           <>
             <label>

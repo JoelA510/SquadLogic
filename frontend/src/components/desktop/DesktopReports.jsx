@@ -10,6 +10,12 @@ const reports = {
   roster: 'Team rosters',
   calendar: 'Season calendar',
 };
+const descriptions = {
+  schedule: 'Game and practice times and locations for league administrators and coaches.',
+  equipment: 'Opening and closing field assignments for the coaches on duty.',
+  roster: 'Team assignments for coaches and league administrators.',
+  calendar: 'Games and practices for families to import into their calendars.',
+};
 export default function DesktopReports({
   snapshot,
   facilityClient,
@@ -100,16 +106,26 @@ export default function DesktopReports({
     <section className="card local-panel">
       <h2>Season reports</h2>
       <fieldset className="local-fields" disabled={action.busy}>
-        <label>
-          Report
-          <select value={kind} onChange={(e) => change(setKind, 'kind', e.target.value)}>
-            {Object.entries(reports).map(([v, n]) => (
-              <option key={v} value={v}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </label>
+        <fieldset className="local-grid">
+          <legend>Report</legend>
+          {Object.entries(reports).map(([value, name]) => (
+            <label key={value} className="card local-panel">
+              <span>
+                <input
+                  type="radio"
+                  name="season-report"
+                  value={value}
+                  checked={kind === value}
+                  aria-label={name}
+                  aria-describedby={'report-purpose-' + value}
+                  onChange={() => change(setKind, 'kind', value)}
+                />{' '}
+                {name}
+              </span>
+              <span id={'report-purpose-' + value}>{descriptions[value]}</span>
+            </label>
+          ))}
+        </fieldset>
         <label>
           Teams in report
           <select value={team} onChange={(e) => change(setTeam, 'team', e.target.value)}>

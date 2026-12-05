@@ -147,6 +147,10 @@ const CODE_REGISTRY = {
     class: 'ready',
     why: 'the mock create_import_job takes games, and the mock serves the games RPCs',
   },
+  'frontend/src/components/desktop/DesktopImports.jsx': {
+    class: 'not-a-list',
+    why: 'chooses a local import screen; desktopShell tests which local file types open',
+  },
   'frontend/src/components/desktop/DesktopPeople.jsx': {
     class: 'not-a-list',
     why: 'the desktop people screen chooses a staff or player evaluation file',

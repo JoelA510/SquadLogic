@@ -72,16 +72,19 @@ function workspace(lock = vi.fn()) {
 
 function season(extra = {}) {
   return render(
-    <MemoryRouter initialEntries={[DESKTOP_START_PATH]}>
-      <DesktopLeagueSeason
-        leagueId={league.id}
-        profile={profile}
-        client={mocks.league}
-        facilityClient={pending}
-        scheduleClient={pending}
-        {...extra}
-      />
-    </MemoryRouter>
+    <ThemeProvider>
+      {' '}
+      <MemoryRouter initialEntries={[DESKTOP_START_PATH]}>
+        <DesktopLeagueSeason
+          leagueId={league.id}
+          profile={profile}
+          client={mocks.league}
+          facilityClient={pending}
+          scheduleClient={pending}
+          {...extra}
+        />
+      </MemoryRouter>
+    </ThemeProvider>
   );
 }
 
@@ -158,9 +161,7 @@ describe('the workspace with a league open', () => {
   it('names the league in the top bar and returns to the list from there', async () => {
     workspace();
     fireEvent.click(await screen.findByRole('button', { name: 'Sample League' }));
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'Registration and teams' })
-    ).toBeVisible();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Teams' })).toBeVisible();
     expect(screen.getByRole('navigation', { name: 'Primary' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Sync a league' })).toBeNull();
 
@@ -178,9 +179,7 @@ describe('the workspace with a league open', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Active League: Sample League' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'All local leagues' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Sample League' }));
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'Registration and teams' })
-    ).toBeVisible();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Teams' })).toBeVisible();
   });
 });
 
@@ -193,12 +192,36 @@ describe('the open league', () => {
         .getAllByRole('link')
         .map((link) => link.textContent)
     ).toEqual([
-      'Registration and teams',
+      'Teams',
       'Practices',
       'Games',
       'Fields and availability',
+      'Import',
       'Season settings',
     ]);
+  });
+
+  it('opens the matching import review for each available file type', async () => {
+    season({ peopleClient: pending, scheduleImportClient: pending });
+    const nav = await screen.findByRole('navigation', { name: 'Primary' });
+    fireEvent.click(within(nav).getByRole('link', { name: 'Import' }));
+    const kind = await screen.findByRole('combobox', { name: 'What are you importing?' });
+    expect(
+      within(kind)
+        .getAllByRole('option')
+        .map((option) => option.getAttribute('value'))
+    ).toEqual(['players', 'coaches', 'evaluations', 'practices', 'games']);
+    for (const [value, heading] of [
+      ['coaches', 'Coach registrations'],
+      ['evaluations', 'Player evaluations'],
+      ['practices', 'Import practices from a file'],
+      ['games', 'Import games from a file'],
+      ['players', 'Player registrations'],
+    ]) {
+      fireEvent.change(kind, { target: { value } });
+      expect(await screen.findByRole('heading', { name: heading })).toBeVisible();
+      expect(document.querySelectorAll('input[type="file"]')).toHaveLength(1);
+    }
   });
 
   it('reaches every section from the drawer, by keyboard, and marks the current one', async () => {
@@ -211,7 +234,7 @@ describe('the open league', () => {
       terminalClient: pending,
     });
     const nav = await screen.findByRole('navigation', { name: 'Primary' });
-    await screen.findByRole('heading', { level: 1, name: 'Registration and teams' });
+    await screen.findByRole('heading', { level: 1, name: 'Teams' });
     const links = within(nav).getAllByRole('link');
     expect(links.map((link) => link.textContent)).toEqual(
       DESKTOP_SECTIONS.map((section) => section.label)
@@ -253,6 +276,31 @@ describe('the open league', () => {
 });
 
 describe('accessibility of the shell', () => {
+  it.each(['light', 'dark'])(
+    'checks the import, export and league file screens in %s',
+    async (theme) => {
+      localStorage.setItem('sl-theme', theme);
+      const { container } = season({
+        peopleClient: pending,
+        reportClient: pending,
+        archive: vi.fn(),
+      });
+      const nav = await screen.findByRole('navigation', { name: 'Primary' });
+      for (const [section, control] of [
+        ['Import', 'Registration file'],
+        ['Reports and exports', 'Team rosters'],
+        ['League file', 'Export league file'],
+      ]) {
+        fireEvent.click(within(nav).getByRole('link', { name: section }));
+        if (section === 'League file') await screen.findByRole('button', { name: control });
+        else await screen.findByLabelText(control);
+        expect(document.documentElement.dataset.theme ?? 'light').toBe(theme);
+        const results = await axe.run(container, WCAG);
+        expect(results.passes.length).toBeGreaterThan(0);
+        expect(results.violations.map((v) => v.id)).toEqual([]);
+      }
+    }
+  );
   it.each(['light', 'dark'])('axe finds no violation in the %s theme', async (theme) => {
     localStorage.setItem('sl-theme', theme);
     const { container } = workspace();
@@ -262,7 +310,7 @@ describe('accessibility of the shell', () => {
     expect(results.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
 
     fireEvent.click(screen.getByRole('button', { name: 'Sample League' }));
-    await screen.findByRole('heading', { level: 1, name: 'Registration and teams' });
+    await screen.findByRole('heading', { level: 1, name: 'Teams' });
     results = await axe.run(container, WCAG);
     expect(results.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
   });

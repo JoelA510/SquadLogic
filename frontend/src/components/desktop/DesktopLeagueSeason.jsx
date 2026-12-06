@@ -224,6 +224,15 @@ export default function DesktopLeagueSeason({
                     <Link to="/import">Import player registrations</Link>
                     <DesktopRosterEditor
                       historyClient={historyClient}
+                      facilityClient={facilityClient}
+                      onPlacementSaved={async (message) => {
+                        const fresh = await seasonClient.readLeague(leagueId);
+                        if (fresh.league.id !== leagueId || fresh.league.seasonId !== seasonId)
+                          throw new Error('Reload the season to review the saved setting.');
+                        setSnapshot((current) => (current === snapshot ? fresh : current));
+                        setNotice(message);
+                        return fresh;
+                      }}
                       client={seasonClient}
                       snapshot={snapshot}
                       onSaved={reload}

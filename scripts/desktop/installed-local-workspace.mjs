@@ -192,7 +192,9 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     assert.notEqual(first, second);
     const header = 'Registration ID,First Name,Last Name,Date of Birth,Division,Waitlist';
     await openSection(page, 'Import');
-    const rows = fixture.map((p) => [p.source, p.first, p.last, '2016-02-01', 'U10', ''].join(','));
+    const rows = fixture.map((p, index) =>
+      [p.source, p.first, p.last, index === 0 ? '2019-02-01' : '2016-02-01', 'U10', ''].join(',')
+    );
     const picker = page.getByLabel('Registration file', { exact: true });
     await picker.focus();
     await expect(picker).toBeFocused();
@@ -236,6 +238,20 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     await expect(page.getByText('Roster limits saved for U10.', { exact: true })).toBeVisible();
     await page.getByLabel('Number of teams', { exact: true }).fill('2');
     await page.getByRole('button', { name: 'Generate teams', exact: true }).click();
+    const widen = page.getByRole('button', {
+      name: 'Widen U10 to include age 7 (1 player)',
+      exact: true,
+    });
+    await widen.press('Enter');
+    const review = page.getByRole('region', {
+      name: 'Review placement change for Player001 Pilot',
+    });
+    await expect(review.getByRole('listitem')).toHaveCount(1);
+    await expect(review.getByRole('listitem')).toContainText('Player001 Pilot');
+    await review.getByRole('button', { name: 'Save setting and regenerate' }).click();
+    await expect(page.getByText('Eligibility saved for U10.', { exact: true })).toBeVisible();
+    await expect(widen).toHaveCount(0);
+    await expect(page.locator('button[data-team-id]')).toHaveCount(0);
     await page.getByRole('button', { name: 'Save roster', exact: true }).click();
     await expect(page.getByText('Roster saved for U10.', { exact: true })).toBeVisible();
     const originalTeam = page.getByRole('button', { name: 'U10 Team 01', exact: true });

@@ -1,3 +1,4 @@
+import { checkRouteAccessibility } from './installed-route-accessibility.mjs';
 import { checkPlayerAgeException } from './installed-player-age-exception.mjs';
 import { checkDivisionIdentity } from './installed-division-identity.mjs';
 import { checkWeeklyFields } from './installed-weekly-fields.mjs';
@@ -114,7 +115,7 @@ async function checkSeasonGame(page, initial) {
     await expect(page.getByText('Reviewed schedule applied.', { exact: true })).toBeVisible();
   }
   const game = page.getByRole('button', {
-    name: /^Open (U10 River vs U10 Team 02|U10 Team 02 vs U10 River) East grass · 2026-09-05 · 10:00–11:00$/,
+    name: /^Open fixture (U10 River vs U10 Team 02|U10 Team 02 vs U10 River) East grass · 2026-09-05 · 10:00–11:00$/,
   });
   await expect(game).toHaveCount(1);
   if (initial) {
@@ -125,7 +126,7 @@ async function checkSeasonGame(page, initial) {
     await dialog.getByRole('button', { name: 'Save score', exact: true }).click();
     await expect(page.getByText('Game score saved.', { exact: true })).toBeVisible();
   }
-  const homeFirst = (await game.getAttribute('aria-label')).startsWith('Open U10 River');
+  const homeFirst = (await game.getAttribute('aria-label')).startsWith('Open fixture U10 River');
   await expect(game.locator('..')).toContainText(homeFirst ? 'Score 0–2' : 'Score 2–0');
 }
 
@@ -339,6 +340,8 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     const teams = await readRoster(page);
     await checkSeasonGame(page, true);
     await checkRosterExport(page, appPid, path.dirname(evidence), leagueA, teams, fixture);
+    const accessibilityRoutes = await checkRouteAccessibility(page);
+    await openSection(page, 'Teams');
     const pin = randomInt(100000, 1000000).toString();
     await accountAction(page, 'Profile settings');
     const dialog = page.getByRole('dialog', { name: 'Change profile lock', exact: true });
@@ -354,6 +357,7 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
       second,
       secondSeasonStatus: 'draft',
       checkedWeeklyFields: true,
+      accessibilityRoutes,
       ageException,
       identity,
       teams,

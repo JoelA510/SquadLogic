@@ -137,7 +137,9 @@ describe('local season administration', () => {
     };
     const saved = vi.fn();
     render(<DesktopFacilities client={client} league={league} divisions={[]} onSaved={saved} />);
-    const share = await screen.findByRole('button', { name: /Share game slot North/ });
+    const share = await screen.findByRole('button', {
+      name: /Share across seasons: game slot North/,
+    });
     expect(screen.getByText(/Booked by Spring/)).toHaveTextContent('2027-04-01');
     for (const confirm of [false, true]) {
       fireEvent.click(share);

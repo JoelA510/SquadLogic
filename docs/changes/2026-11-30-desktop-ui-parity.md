@@ -76,7 +76,7 @@ Standing rule that applies: AGENTS.md rule 14. D5, D6, D7 and D10 change persist
 | D6 | Rename a division | (c), rule 14 | Installed rename, registration choice and restart validated. Hosted windowed rename and rollover tested locally. | #821 | 2026-12-06 |
 | D7 | Include one player despite the age range | (c), rule 14 | Validated with a populated season, an independent encrypted profile and an installed restart. | | 2026-12-06 |
 | D8 | Home | (a) | Validated on the installed desktop with the saved league and copied roster. | | 2026-12-06 |
-| D9 | Accessibility scans, installer, installed check | (a) | not started | | |
+| D9 | Accessibility scans, installer, installed check | (a) | All 13 installed routes checked in both themes. Final private delivery and retained upgrade pending. | | 2026-12-06 |
 | D10 | Field and availability import with a sample template | (c), rule 14 | Verified in the installed app and both hosted import views. PR in review. | #819 | 2026-12-05 |
 
 Order is D1, then D2 to D4 in any order, then D10 and D5 to D7, then D8 and D9. D2 to D8 and D10 each depend on D1, and D10 uses D2's file picker. D9 is last. At most two open at once and at most one holding a migration.
@@ -222,3 +222,5 @@ Done means: from an empty league, saving the template, filling it in and importi
 - 2026-12-06. D7. _Fully validated on Windows_. The installed workspace granted and removed the exception for one player. The saved team and player IDs survived restart. The database suite exercised 23 grant, removal, transfer and conflict checks.
 
 - 2026-12-06. D8. _Fully validated on Windows_. Home opened on the selected season after restart. Its Teams link reopened the retained roster, including the roster in a separate encrypted copy.
+
+- 2026-12-06. D9. _Fully validated on Windows_. The installed app passed the keyboard and accessibility checks on 13 routes in both themes. Canceled imports and independent copies retained their rosters across restart. The private CI delivery and in-place upgrade are recorded after merge.

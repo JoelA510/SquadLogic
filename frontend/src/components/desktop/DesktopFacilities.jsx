@@ -213,7 +213,12 @@ export default function DesktopFacilities({
                               size="sm"
                               disabled={completed}
                               aria-label={
-                                'Share ' + group.label.toLowerCase() + ' ' + title + ' ' + summary
+                                'Share across seasons: ' +
+                                group.label.toLowerCase() +
+                                ' ' +
+                                title +
+                                ' ' +
+                                summary
                               }
                               onClick={() =>
                                 setSharing({ record, summary: title + ' · ' + summary })

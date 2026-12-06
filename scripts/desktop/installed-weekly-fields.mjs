@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { expect } from '@playwright/test';
 import { selectLeagueFile } from './installed-league-archive.mjs';
@@ -50,4 +50,7 @@ export async function checkWeeklyFields(page, appPid, directory, initial) {
   } else {
     await expect(button('Apply field import')).toHaveCount(0);
   }
+  // The smoke owns this unique sample. Preserve an unexpected file for diagnosis.
+  assert.deepEqual(await readFile(selected), original, 'Import changed the exported template.');
+  await unlink(selected);
 }

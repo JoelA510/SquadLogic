@@ -93,7 +93,11 @@ describe('the desktop navigation list', () => {
     const paths = DESKTOP_SECTIONS.map((section) => section.path);
     expect(new Set(paths).size).toBe(paths.length);
     expect(paths).toContain(DESKTOP_START_PATH);
-    expect(DESKTOP_NAV.every((node) => node.type === 'group' && node.items.length > 0)).toBe(true);
+    expect(
+      DESKTOP_NAV.every(
+        (node) => node.type === 'item' || (node.type === 'group' && node.items.length > 0)
+      )
+    ).toBe(true);
   });
 });
 
@@ -161,7 +165,7 @@ describe('the workspace with a league open', () => {
   it('names the league in the top bar and returns to the list from there', async () => {
     workspace();
     fireEvent.click(await screen.findByRole('button', { name: 'Sample League' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Teams' })).toBeVisible();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
     expect(screen.getByRole('navigation', { name: 'Primary' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Sync a league' })).toBeNull();
 
@@ -179,7 +183,7 @@ describe('the workspace with a league open', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Active League: Sample League' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'All local leagues' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Sample League' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Teams' })).toBeVisible();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
   });
 });
 
@@ -192,6 +196,7 @@ describe('the open league', () => {
         .getAllByRole('link')
         .map((link) => link.textContent)
     ).toEqual([
+      'Home',
       'Teams',
       'Practices',
       'Games',
@@ -235,7 +240,7 @@ describe('the open league', () => {
       terminalClient: pending,
     });
     const nav = await screen.findByRole('navigation', { name: 'Primary' });
-    await screen.findByRole('heading', { level: 1, name: 'Teams' });
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
     const links = within(nav).getAllByRole('link');
     expect(links.map((link) => link.textContent)).toEqual(
       DESKTOP_SECTIONS.map((section) => section.label)
@@ -311,7 +316,7 @@ describe('accessibility of the shell', () => {
     expect(results.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
 
     fireEvent.click(screen.getByRole('button', { name: 'Sample League' }));
-    await screen.findByRole('heading', { level: 1, name: 'Teams' });
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
     results = await axe.run(container, WCAG);
     expect(results.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
   });

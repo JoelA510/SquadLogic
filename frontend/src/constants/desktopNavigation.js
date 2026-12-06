@@ -1,4 +1,5 @@
 import {
+  House,
   Shield,
   UserRoundCheck,
   Calendar,
@@ -13,13 +14,18 @@ import {
   Settings,
 } from 'lucide-react';
 
+/** @typedef {{ id: string, label: string, path: string, icon: import('lucide-react').LucideIcon, needs?: string }} DesktopSection */
+/** @typedef {{ type: 'group', id: string, label: string, items: DesktopSection[] } | (DesktopSection & {type: 'item'})} DesktopNavNode */
+
 /**
  * The offline desktop workspace's navigation tree, in the shape `SideNavView` renders.
  *
  * `needs` names the client or handler a section cannot work without. A build or profile that
  * lacks it does not offer the section.
+ * @type {DesktopNavNode[]}
  */
 export const DESKTOP_NAV = [
+  { type: 'item', id: 'home', label: 'Home', icon: House, path: '/home' },
   {
     type: 'group',
     id: 'people',
@@ -93,7 +99,9 @@ export const DESKTOP_NAV = [
 ];
 
 /** Where a league opens. */
-export const DESKTOP_START_PATH = '/teams';
+export const DESKTOP_START_PATH = '/home';
 
 /** Every routed section, flattened: `{ id, label, path, needs }`. */
-export const DESKTOP_SECTIONS = DESKTOP_NAV.flatMap((node) => node.items);
+export const DESKTOP_SECTIONS = DESKTOP_NAV.flatMap((node) =>
+  node.type === 'group' ? node.items : [node]
+);

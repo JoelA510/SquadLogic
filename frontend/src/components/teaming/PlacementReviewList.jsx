@@ -83,7 +83,7 @@ const anchorId = (division, list) =>
  * TBD rule, nobody the run did not place is left out, whatever the reason. Announced by the
  * page's own live region, once per generation, not here.
  */
-export default function PlacementReviewList({ results }) {
+export default function PlacementReviewList({ results, renderAction = undefined }) {
   const summary = useMemo(() => summarizePlacementReview(results), [results]);
   if (!summary) return null;
   const { totals } = summary;
@@ -162,6 +162,7 @@ export default function PlacementReviewList({ results }) {
                     <li key={`${entry.playerId}:${index}`}>
                       <span className="font-medium text-text-primary">{entry.name}</span>.{' '}
                       {notPlacedText(entry)} {ageText(entry.naturalAge)}
+                      {renderAction?.(entry)}
                       {entry.coachWithoutTeam && (
                         <>
                           {' '}
@@ -257,6 +258,7 @@ export default function PlacementReviewList({ results }) {
 }
 
 PlacementReviewList.propTypes = {
+  renderAction: PropTypes.func,
   results: PropTypes.shape({
     teamsByDivision: PropTypes.object,
     overflowByDivision: PropTypes.object,

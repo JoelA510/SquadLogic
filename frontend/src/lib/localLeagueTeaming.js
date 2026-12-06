@@ -1,4 +1,5 @@
 import { seatsFromPlacedPlayers, summarizeSeats } from '@squadlogic/core/playUpSeats.js';
+import { normalizeDivisionAgeBounds } from '@squadlogic/core/ageGroups.js';
 import { generateTeams } from '@squadlogic/core/teamGeneration.js';
 import { prepareTeamingInput } from '@squadlogic/core/teamingPipeline.js';
 import { DEFAULT_ROSTER_LIMITS } from '@squadlogic/core/rosterSizing.js';
@@ -72,6 +73,47 @@ export function localDivisionEnrollment(snapshot) {
       },
     ])
   );
+}
+
+/** Project a wider band through the same placement rules across every division in the season. */
+export function previewLocalAgeBand(snapshot, division, age) {
+  const bounds = normalizeDivisionAgeBounds(division);
+  if (
+    !Number.isInteger(age) ||
+    age < 1 ||
+    age > 25 ||
+    bounds.minAge == null ||
+    bounds.maxAge == null
+  )
+    return null;
+  const minAge = Math.min(age, bounds.minAge);
+  const maxAge = Math.max(age, bounds.maxAge);
+  if (minAge === bounds.minAge && maxAge === bounds.maxAge) return null;
+  const divisions = snapshot.divisions.map((row) =>
+    row.id === division.id ? { ...row, min_age: minAge, max_age: maxAge } : row
+  );
+  const project = (source) => {
+    const { prepared } = localEnrollment(source);
+    return seatsFromPlacedPlayers(prepared).map((seat, i) => ({
+      id: seat.playerId,
+      division: seat.seatedDivision,
+      placement: prepared[i].placement,
+    }));
+  };
+  const before = new Map(project(snapshot).map((seat) => [seat.id, seat]));
+  const changes = [];
+  for (const seat of project({ ...snapshot, divisions })) {
+    const previous = before.get(seat.id);
+    if (previous.division !== seat.division || previous.placement !== seat.placement)
+      changes.push({
+        playerId: seat.id,
+        from: previous.division,
+        to: seat.division,
+        previousPlacement: previous.placement,
+        placement: seat.placement,
+      });
+  }
+  return { minAge, maxAge, changes };
 }
 
 /** Generate from the current durable players and preserve all earlier reviewed rosters. */

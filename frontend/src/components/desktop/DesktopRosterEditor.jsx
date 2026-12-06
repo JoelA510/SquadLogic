@@ -7,6 +7,7 @@ import {
   prepareLocalTeams,
   restoreLocalRosterReview,
 } from '../../lib/localLeagueTeaming.js';
+import DesktopPlacementReview from './DesktopPlacementReview.jsx';
 import PlacementReviewList from '../teaming/PlacementReviewList.jsx';
 import PlayUpList from '../teaming/PlayUpList.jsx';
 import Button from '../ui/Button.jsx';
@@ -18,6 +19,8 @@ import DesktopPlayerStatus from './DesktopPlayerStatus.jsx';
 
 export default function DesktopRosterEditor({
   client,
+  facilityClient = undefined,
+  onPlacementSaved = undefined,
   historyClient = undefined,
   snapshot,
   onSaved,
@@ -32,7 +35,14 @@ export default function DesktopRosterEditor({
     snapshot.divisions.find((row) => row.id === divisionChoice) ?? snapshot.divisions[0];
   const divisionId = division?.id || '';
   const [requestedCount, setRequestedCount] = useState(null);
-  const [draft, setDraft] = useState(null);
+  const [proposal, setDraft] = useState(null);
+  const draft =
+    proposal?.sourceRevision === snapshot.league.revision &&
+    proposal?.seasonId === snapshot.league.seasonId &&
+    proposal?.leagueId === snapshot.league.id &&
+    proposal?.divisionId === divisionId
+      ? proposal
+      : null;
   const [historyPlayer, setHistoryPlayer] = useState('');
   const action = useDesktopAction();
   const players = new Map(snapshot.players.map((player) => [player.id, player]));
@@ -70,14 +80,22 @@ export default function DesktopRosterEditor({
   const lastRun = snapshot.runs.find((run) => run.divisionId === divisionId);
   const savedReview = lastRun && restoreLocalRosterReview(snapshot, lastRun);
 
+  function preview(source, count, proposal = null) {
+    const result = proposal ?? prepareLocalTeams(source, { divisionId, teamCount: Number(count) });
+    setRequestedCount({ divisionId, value: String(count) });
+    setDraft({
+      ...result,
+      operationId: crypto.randomUUID(),
+      sourceRevision: source.league.revision,
+      seasonId: source.league.seasonId,
+      leagueId: source.league.id,
+    });
+  }
   function generate(event) {
     event.preventDefault();
     setDraft(null);
     void action.run(async () => {
-      const result =
-        assessment?.proposal ??
-        prepareLocalTeams(snapshot, { divisionId, teamCount: Number(teamCount) });
-      setDraft({ ...result, operationId: crypto.randomUUID() });
+      preview(snapshot, teamCount, assessment?.proposal);
     });
   }
   function change(field, value) {
@@ -99,6 +117,7 @@ export default function DesktopRosterEditor({
       );
     });
   }
+  const undivided = snapshot.players.filter((row) => !row.division_id);
   const playerName = (id) => {
     const row = players.get(id);
     return row ? row.first_name + ' ' + row.last_name : 'Player unavailable (' + id + ')';
@@ -107,6 +126,17 @@ export default function DesktopRosterEditor({
   return (
     <section className="card local-panel" aria-labelledby="local-teams">
       <h2 id="local-teams">Teams</h2>
+      {undivided.length > 0 && (
+        <section aria-labelledby="local-unassigned">
+          <h3 id="local-unassigned">Players without a division</h3>
+          <p>These registrations need a division before they can be placed on a team.</p>
+          <ul>
+            {undivided.map((row) => (
+              <li key={row.id}>{playerName(row.id)}</li>
+            ))}
+          </ul>
+        </section>
+      )}
       {snapshot.divisions.length ? (
         <>
           <form onSubmit={generate} className="local-fields">
@@ -165,7 +195,13 @@ export default function DesktopRosterEditor({
           </form>
           {division.rosterLimits && (
             <DesktopRosterLimits
-              key={divisionId}
+              key={[
+                divisionId,
+                division.rosterLimits.minRosterSize,
+                division.rosterLimits.targetTeamSize,
+                division.rosterLimits.maxRosterSize,
+              ].join(':')}
+              disabled={action.busy}
               onPreview={(values) => {
                 setEditLimits({ divisionId, values });
                 setDraft(null);
@@ -191,7 +227,43 @@ export default function DesktopRosterEditor({
                   this division.
                 </p>
               )}
-              <PlacementReviewList results={draft.reviewResults} />
+              <DesktopPlacementReview
+                key={draft.operationId}
+                snapshot={snapshot}
+                division={division}
+                draft={draft}
+                teamCount={draft.teams.length || Number(teamCount)}
+                client={client}
+                facilityClient={facilityClient}
+                playerName={playerName}
+                busy={action.busy}
+                onConfirm={(operation) =>
+                  void action.run(async () => {
+                    const result = await operation();
+                    if (!result.receipt) {
+                      const next = prepareLocalTeams(snapshot, {
+                        divisionId,
+                        teamCount: result.count,
+                      });
+                      if (next.teams.length <= draft.teams.length)
+                        throw new Error(
+                          'The roster limits keep this proposal at ' +
+                            draft.teams.length +
+                            ' teams. Review the minimum or raise the roster maximum.'
+                        );
+                      preview(snapshot, result.count, next);
+                      return;
+                    }
+                    setDraft(null);
+                    const fresh = await onPlacementSaved(result.message);
+                    if (fresh.league.revision !== result.receipt.revision)
+                      throw new Error(
+                        'The season changed again. Review the updated settings and generate teams again.'
+                      );
+                    preview(fresh, result.count);
+                  })
+                }
+              />
               <PlayUpList results={draft.reviewResults} divisions={snapshot.divisions} />
               {draft.enrollmentReview?.length > 0 && (
                 <section>

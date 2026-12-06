@@ -8,7 +8,14 @@ const fields = [
   ['maxRosterSize', 'Maximum players per team'],
 ];
 
-export default function DesktopRosterLimits({ division, league, client, onSaved, onPreview }) {
+export default function DesktopRosterLimits({
+  division,
+  league,
+  client,
+  onSaved,
+  onPreview,
+  disabled = false,
+}) {
   const initial = division.rosterLimits;
   const [limits, setLimits] = useState(initial);
   const [operationId, setOperation] = useState(() => crypto.randomUUID());
@@ -37,7 +44,7 @@ export default function DesktopRosterLimits({ division, league, client, onSaved,
     <details className="local-fields">
       <summary>Roster limits for {division.name}</summary>
       <form onSubmit={save} className="local-fields">
-        <fieldset className="local-fields" disabled={action.busy}>
+        <fieldset className="local-fields" disabled={disabled || action.busy}>
           {fields.map(([field, label]) => (
             <label key={field}>
               {label}

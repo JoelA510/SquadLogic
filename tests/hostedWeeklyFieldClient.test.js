@@ -58,6 +58,7 @@ it('binds the affected rows, shared version and confirmation to one operation', 
 
 it('opens a legacy field register with unspecified capacity, priority and field settings', async () => {
   const fieldId = crypto.randomUUID();
+  const renamed = { id: crypto.randomUUID(), name: 'Falcons', importAliases: ['U10'] };
   rpc.mockResolvedValueOnce({
     data: {
       league: {
@@ -68,7 +69,7 @@ it('opens a legacy field register with unspecified capacity, priority and field 
         status: 'draft',
         timeZone: null,
       },
-      divisions: [],
+      divisions: [renamed],
       locations: [],
       fields: [
         {
@@ -102,6 +103,7 @@ it('opens a legacy field register with unspecified capacity, priority and field 
     },
   });
   const saved = await client.readFacilities(org, season);
+  expect(saved.divisions).toEqual([renamed]);
   expect(saved.fields[0].active).toBeNull();
   expect(saved.gameSlots[0].capacity).toBeNull();
 });

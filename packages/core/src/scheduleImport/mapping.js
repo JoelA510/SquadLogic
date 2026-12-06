@@ -107,7 +107,7 @@ const GROUP_OF = Object.freeze({
 
 /**
  * @typedef {Object} LeagueView  what the organization has, as the mapping step reads it
- * @property {Array<{ id: string, name: string }>} divisions
+ * @property {Array<{ id: string, name: string, importAliases?: string[] }>} divisions
  * @property {Array<{ id: string, name: string, divisionId: string, isExternal?: boolean }>} teams
  * @property {Array<{ id: string, name: string }>} venues
  * @property {Array<{ id: string, venueId: string, name: string }>} fields
@@ -134,7 +134,12 @@ function indexLeague(league) {
     const out = new Map();
     for (const item of list) {
       const key = tuple(scope(item), scheduleLabelKey(item.name));
-      out.set(key, [...(out.get(key) ?? []), item]);
+      const matches = out.get(key) ?? [];
+      // The current name and an alias can normalize to the same spelling.
+      if (!matches.some((candidate) => candidate.id === item.id)) {
+        matches.push(item);
+        out.set(key, matches);
+      }
     }
     return out;
   };
@@ -143,7 +148,13 @@ function indexLeague(league) {
     teamsById: new Map(teams.map((t) => [t.id, t])),
     venuesById: new Map(venues.map((v) => [v.id, v])),
     fieldsById: new Map(fields.map((f) => [f.id, f])),
-    divisionsByName: groupBy(divisions, () => ''),
+    divisionsByName: groupBy(
+      divisions.flatMap((division) => [
+        division,
+        ...(division.importAliases ?? []).map((alias) => ({ ...division, name: alias })),
+      ]),
+      () => ''
+    ),
     venuesByName: groupBy(venues, () => ''),
     teamsByName: groupBy(teams, (t) => t.divisionId),
     fieldsByName: groupBy(fields, (f) => f.venueId),

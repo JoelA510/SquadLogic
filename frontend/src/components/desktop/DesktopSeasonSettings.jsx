@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import Button from '../ui/Button.jsx';
+import DesktopDivisionRename from './DesktopDivisionRename.jsx';
 import DesktopDivisionScheduleRules from './DesktopDivisionScheduleRules.jsx';
 import DesktopSeasonLifecycle, { DesktopSeasonRules } from './DesktopSeasonLifecycle.jsx';
 import { useDesktopAction } from './useDesktopAction.js';
@@ -51,6 +52,17 @@ function DivisionBand({ division, league, client, onSaved }) {
   return (
     <details>
       <summary>{division.name}</summary>
+      {client.renameDivision && (
+        <DesktopDivisionRename
+          division={division}
+          league={league}
+          client={client}
+          onSaved={onSaved}
+        />
+      )}
+      {division.importAliases?.length > 0 && (
+        <p>Previous import names: {division.importAliases.join(', ')}</p>
+      )}
       <form className="local-fields" onSubmit={save}>
         <fieldset disabled={action.busy} className="local-fields">
           <legend>Eligibility for {division.name}</legend>
@@ -364,7 +376,7 @@ export default function DesktopSeasonSettings({
         {divisions.length ? (
           divisions.map((d) => (
             <DivisionBand
-              key={d.id}
+              key={[d.id, d.name, d.gender_policy].join(':')}
               division={d}
               league={league}
               client={client}

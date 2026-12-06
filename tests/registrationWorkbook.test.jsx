@@ -33,6 +33,51 @@ async function workbook() {
 }
 
 describe('registration workbooks', () => {
+  it('requires an explicit choice for a worksheet using a shared former division label', async () => {
+    const client = {
+      previewRegistrations: vi.fn().mockResolvedValue({
+        created: 1,
+        updated: 0,
+        unchanged: 0,
+        changes: [],
+        previewToken: 'reviewed',
+      }),
+    };
+    const snapshot = {
+      league: { id: 'league', revision: 3, seasonYear: 2026, ageCutoffMode: 'school_year_aug_jul' },
+      divisions: [
+        { id: 'a', name: 'Falcons', importAliases: ['U10'], gender_policy: 'boys' },
+        { id: 'b', name: 'Eagles', importAliases: ['U10'], gender_policy: 'girls' },
+      ],
+    };
+    render(
+      <DesktopRegistrationImport
+        client={client}
+        snapshot={snapshot}
+        profile={{ id: 'profile', name: 'Admin' }}
+        onSaved={vi.fn()}
+      />
+    );
+    fireEvent.change(screen.getByLabelText('Registration file'), {
+      target: { files: [await workbook()] },
+    });
+    fireEvent.change(await screen.findByLabelText('Registration worksheet'), {
+      target: { value: 'Youth' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview worksheet' }));
+    const choice = await screen.findByRole('combobox', { name: /U10.*No gender provided/ });
+    const next = screen.getByRole('button', { name: 'Preview matched registrations' });
+    expect(next).toBeDisabled();
+    expect(screen.queryByRole('option', { name: /Use file label/ })).not.toBeInTheDocument();
+    expect(client.previewRegistrations).not.toHaveBeenCalled();
+    fireEvent.change(choice, { target: { value: 'b' } });
+    fireEvent.click(next);
+    await screen.findByText('1 new · 0 changed · 0 unchanged');
+    expect(
+      client.previewRegistrations.mock.calls[0].flat().find((row) => row?.division_name)
+    ).toMatchObject({ division_name: 'Eagles' });
+  });
+
   it('keeps the file local, requires a worksheet, refuses the coach rows and previews only selected players', async () => {
     const client = {
       previewRegistrations: vi.fn().mockResolvedValue({

@@ -106,7 +106,7 @@ numbers are as of `7405db3` and will move: search by name.
 | C13 | Test-suite audit                                                                          | done                     | this change  | 2026-11-28 |
 | C14 | Cut a release                                                                             | gated on C12             |              |            |
 | C16 | Private Windows x64 pilot and complete offline league administration | merged and deployed, pilot upgraded; installed official sign-in check still open, and the installed pilot predates the permit file cleanup, which reaches it with the next installer | [Hosted pilot](2026-11-28-windows-desktop.md) · [Offline implementation](2026-11-28-offline-league-workspaces.md) | 2026-11-30 |
-| C18 | Offline desktop screens brought up to the web workspace | Windows theme restart and import deduplication verified. D3 sizing, generation and five retained team IDs verified with the integrated Windows QA installer. D4 age and capacity actions kept the saved team ID across restart. Missing-division assignment and release CI remain open. | [Desktop screens plan](2026-11-30-desktop-ui-parity.md) | 2026-12-05 |
+| C18 | Offline desktop screens brought up to the web workspace | D1–D5 and D10 merged. D6 installed rename and restart validated, including ambiguous registrations. D7–D9 and final installer qualification pending. | [Desktop screens plan](2026-11-30-desktop-ui-parity.md) | 2026-12-06 |
 | -   | PR 14, a stored slot hold                                                                 | held                     |              |            |
 
 ## Gates

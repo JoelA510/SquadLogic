@@ -3,7 +3,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 #[derive(Default, Deserialize, Serialize)]
@@ -121,6 +121,26 @@ pub(super) fn apply(
     if rows.is_empty() || rows.len() > 10000 {
         return Err(invalid("Choose between one and 10,000 registrations."));
     }
+    // SQLite NOCASE folds ASCII only. Index the season once using the same case
+    // conversion as the portable alias validator, including accented names.
+    let mut names: HashMap<String, Vec<String>> = HashMap::new();
+    let mut aliases: HashMap<String, Vec<String>> = HashMap::new();
+    let mut stmt =
+        db.prepare("SELECT id,name,import_aliases FROM local_divisions WHERE season_id=?")?;
+    let mut existing = stmt.query([season])?;
+    while let Some(row) = existing.next()? {
+        let id: String = row.get(0)?;
+        names
+            .entry(row.get::<_, String>(1)?.to_lowercase())
+            .or_default()
+            .push(id.clone());
+        for alias in serde_json::from_str::<Vec<String>>(&row.get::<_, String>(2)?)? {
+            aliases
+                .entry(alias.to_lowercase())
+                .or_default()
+                .push(id.clone());
+        }
+    }
     let mut changes = Vec::new();
     let mut seen = HashSet::new();
     let (mut created, mut updated, mut unchanged) = (0, 0, 0);
@@ -141,16 +161,19 @@ pub(super) fn apply(
             params![season,player.external_registration_id], |r|Ok((r.get::<_,String>(0)?,r.get::<_,Option<String>>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?))).optional()?;
         let division_id = match &player.division_name {
             Some(name) => {
-                let division_id=db.query_row("SELECT id FROM local_divisions WHERE season_id=? AND name=? COLLATE NOCASE",
-                    params![season,name],|r|r.get::<_,String>(0)).optional()?;
-                if let Some(division_id) = division_id {
-                    Some(division_id)
+                let key = name.to_lowercase();
+                if let Some(matches) = names.get(&key).or_else(|| aliases.get(&key)) {
+                    if matches.len() != 1 {
+                        return Err(invalid("Several divisions match this label. Choose a current division before applying the import."));
+                    }
+                    Some(matches[0].clone())
                 } else {
                     let division_id = Uuid::new_v4().to_string();
                     db.execute(
                         "INSERT INTO local_divisions(id,season_id,name) VALUES (?,?,?)",
                         params![division_id, season, name],
                     )?;
+                    names.insert(key, vec![division_id.clone()]);
                     Some(division_id)
                 }
             }
@@ -163,6 +186,15 @@ pub(super) fn apply(
             prior
         {
             let old: Value = serde_json::from_str(&old_json)?;
+            // A renamed division still owns the original registration. Keep its
+            // source label when the same player and division are re-imported.
+            if old_division.is_some()
+                && old_division == division_id
+                && old["division_name"].is_string()
+                && attributes["division_name"].is_string()
+            {
+                attributes["division_name"] = old["division_name"].clone();
+            }
             // The GotSport waitlist bit cannot reactivate an inactive or pending enrollment.
             // This follows the hosted season_enrollment merge, including an explicit waitlist row.
             if player.status == "active"

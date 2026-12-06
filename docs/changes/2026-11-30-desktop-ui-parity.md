@@ -71,13 +71,13 @@ Standing rule that applies: AGENTS.md rule 14. D5, D6, D7 and D10 change persist
 | D1 | Shell: sidebar, top bar, routes, theme | (a) | Shell merged. Theme repair verified on this PC. CI and merge pending. | #808, #809; this change | 2026-12-05 |
 | D2 | Import, export and league file screens | (a) | Windows import, relaunch, report controls and league file dialog verified. CI pending. | | 2026-12-05 |
 | D3 | Team sizing: summary, recommendation, balance, warnings | (a) | Verified in the installed offline workspace. CI pending. | | 2026-12-05 |
-| D4 | Actions on unplaced players | (a) | Age and capacity actions verified in the installed app. Assignment for registrations without a division awaits a persistence decision. | | 2026-12-05 |
-| D5 | Play format and the max-roster guideline | (c), rule 14 | not started | | |
-| D6 | Rename a division | (c), rule 14 | not started | | |
+| D4 | Actions on unplaced players | (a) | Age and capacity actions and existing-player division assignment merged. | #816, #818 | 2026-12-05 |
+| D5 | Play format and the max-roster guideline | (c), rule 14 | Offline save and restart verified, review pending. | | 2026-12-05 |
+| D6 | Rename a division | (c), rule 14 | Installed rename, registration choice and restart validated. Hosted windowed rename and rollover tested locally. | #821 | 2026-12-06 |
 | D7 | Include one player despite the age range | (c), rule 14 | not started | | |
 | D8 | Home | (a) | not started | | |
 | D9 | Accessibility scans, installer, installed check | (a) | not started | | |
-| D10 | Field and availability import with a sample template | (c), rule 14 | not started | | |
+| D10 | Field and availability import with a sample template | (c), rule 14 | Verified in the installed app and both hosted import views. PR in review. | #819 | 2026-12-05 |
 
 Order is D1, then D2 to D4 in any order, then D10 and D5 to D7, then D8 and D9. D2 to D8 and D10 each depend on D1, and D10 uses D2's file picker. D9 is last. At most two open at once and at most one holding a migration.
 
@@ -134,13 +134,15 @@ Done means: the case of players younger than a division's minimum is resolved wi
 
 ### D5. Play format and the max-roster guideline (rule 14)
 
-The owner approved an optional play format. Store it with the division’s roster limits in its encrypted league and portable files. Keep explicit hosted formats even when the organization has never set numeric roster limits. For an older league, show a suggestion from the oldest eligible age using the existing demo season’s age bands. If an older division has no saved ages, read the U-code in its name. An administrator can change the format or return to the age suggestion. Use the existing roster formula and allow an administrator to exceed its guideline.
+The owner approved an optional play format. Store it with the division’s roster limits in its encrypted league and portable files. Keep explicit hosted formats even when the organization has never set numeric roster limits. For an older league, show a suggestion from the oldest eligible age using the existing demo season’s age bands. An administrator can change the format or return to the age suggestion. Use the existing roster formula and allow an administrator to exceed its guideline.
 
 Tasks: add a play format per division locally (extend the roster-limits JSON or add a column; decide in the design note), carry it through archive and transfer validation (`validate_portable_limits`) and organization sync to hosted `play_format`; derive defaults by age with `deriveDivisionRosterConfigs`; show the guideline beside the maximum and warn when the maximum exceeds it.
 Tests: Rust tests for old and new shapes (an archive written before this change still opens); sync round trip; the warning.
 Done means: a league file from the previous build opens, and the guideline shows for every division with a format.
 
 ### D6. Rename a division (rule 14)
+
+The owner approved renaming the saved division in place. Preserve its imported labels and use its ID for roster and fixture references. Ask the administrator to choose a division when the file and saved gender policy disagree or more than one eligible division claims an alias. Show proposed generated-team name changes separately. A renamed division carries its aliases into the next season and into an encrypted copy.
 
 Tasks: a local rename action; a dialog that also sets boys, girls or coed explicitly; remember the label the division was imported under so re-import maps to it instead of recreating it (local migration); offer to rename generated team names; a hosted function and migration so sync carries a rename instead of creating a second division. Find out first why a mixed-gender age group can land in one gendered division at import (`localLeagueRegistrations.js`), using a synthetic file, and fix the cause if it is a defect.
 Tests: rename then re-import; rename then sync both ways; rollover; schedule file import; pgTAP for the hosted function with its revert and smoke scripts.
@@ -210,3 +212,7 @@ Done means: from an empty league, saving the template, filling it in and importi
 - 2026-12-05. D4. **Fully validated on Windows:** the placement review named both players affected by widening the age band. Cancel kept the old range. Saving the range produced a new proposal. Adding a team changed only that proposal. Raising the maximum and then saving the roster put all four eligible players on the original saved team. After a full exit and relaunch the same league and team IDs reopened, all four players were present, and the registration without a division was still listed. The installed run observed zero external requests. **Executed:** five component cases failed on the previous editor and passed after the repair, including refusal to present a draft after a concurrent revision. The Windows lifecycle check exercises the age action before saving the roster. Assigning a division to a registration without an external ID still needs a stable-ID write. A corrected reimport was verified to propose a duplicate and was canceled.
 
 - 2026-12-05. D4 division assignment design approved. Select the existing player by its saved ID and choose an existing division in the same editable season. Record the change with the player, retain it in encrypted backups, and review it alongside the player when syncing an organization. A concurrent assignment stays visible for review. The installer uses the Windows picker for encrypted backups. D5, D6, D7 and D10 received design approval.
+
+- D6 review. Renaming an imported U-number division keeps its effective age band even when the new name contains no age. Conflicting archive renames retain both copies’ former import names. Hosted game and practice imports read these aliases. An explicit registration label takes priority over an age-derived label, and competing coed and gender-specific matches need review.
+
+- 2026-12-06. D6. _Executed_: with a registered player and a birthdate window, the organization accepted a rename that made the same two implicit age bounds explicit. The window and import revision stayed unchanged. A real band change was refused. The same tests retained the division and roster through rollover and a second organization. _Fully validated on Windows_: the registration preview asked for a destination when coed and boys-only divisions qualified. Cancel preserved the roster and the choice was offered again after restart.

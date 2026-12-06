@@ -41,7 +41,13 @@ const context = z.object({
     timeZone: z.string().nullable(),
   }),
   revision: hash,
-  divisions: z.array(z.object({ id, name: z.string() })),
+  divisions: z.array(
+    z.object({
+      id,
+      name: z.string(),
+      importAliases: z.array(z.string().min(1).max(160)).optional(),
+    })
+  ),
   locations: z.array(location),
   fields: z.array(field),
   practiceSlots: z.array(

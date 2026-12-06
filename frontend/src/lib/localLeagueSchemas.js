@@ -135,6 +135,7 @@ const schemas = {
     divisions: z.array(
       record.extend({
         rosterLimits,
+        importAliases: z.array(label).optional(),
         min_age: z.number().int().min(1).max(25).nullish(),
         max_age: z.number().int().min(1).max(25).nullish(),
         gender_policy: z.enum(['coed', 'boys', 'girls']).nullish(),

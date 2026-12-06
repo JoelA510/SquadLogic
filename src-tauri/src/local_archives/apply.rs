@@ -81,6 +81,47 @@ fn merge_fields(
     }
 }
 
+// Both copies may have imported under names the other copy has never seen.
+fn merge_division_aliases(base: Option<&Value>, local: &Value, incoming: &mut Value) {
+    if incoming["kind"] != "division" {
+        return;
+    }
+    let renamed =
+        local["name"] != incoming["name"] && !base.is_some_and(|b| b["name"] == incoming["name"]);
+    let aliases_changed = local["importAliases"] != incoming["importAliases"]
+        && incoming["importAliases"].is_array()
+        && !base.is_some_and(|b| b["importAliases"] == incoming["importAliases"]);
+    if !renamed && !aliases_changed {
+        return;
+    }
+    let canonical = if renamed {
+        &incoming["name"]
+    } else {
+        &local["name"]
+    };
+    let Some(name) = canonical.as_str() else {
+        return;
+    };
+    let mut seen = BTreeSet::from([name.to_lowercase()]);
+    let mut aliases = Vec::new();
+    for item in [local, incoming] {
+        for alias in item["importAliases"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .chain(std::iter::once(&item["name"]))
+            .filter_map(Value::as_str)
+        {
+            if seen.insert(alias.to_lowercase()) {
+                aliases.push(alias.to_owned());
+            }
+        }
+    }
+    if !aliases.is_empty() || incoming.get("importAliases").is_some() {
+        incoming["importAliases"] = json!(aliases);
+    }
+}
+
 fn ground_end_dates<'a>(
     data: &'a Value,
     rows: &BTreeMap<&str, &'a Content>,
@@ -510,6 +551,7 @@ pub(super) fn differences(archive: &Archive, local: Option<&LocalRecords>) -> Re
                     }
                 }
             }
+            merge_division_aliases(base.as_ref(), &old, &mut source);
             let mut result = merge_fields(base.as_ref(), &old, &source, "", &mut fields);
             if fields.is_empty() {
                 continue;
@@ -1100,13 +1142,14 @@ pub(super) fn confirm_from(
                 Content::Division {
                     season,
                     name,
+                    import_aliases,
                     roster_limits,
                     eligibility,
                     schedule_rules,
                 } => {
                     let band = eligibility.as_ref().unwrap_or(&Value::Null);
                     let rules = schedule_rules.as_ref();
-                    wrote(tx.execute("INSERT INTO local_divisions(id,season_id,name,roster_limits,min_age,max_age,gender_policy,birthdate_start,birthdate_end,practices_per_week,practice_only,practice_minutes,practice_pairs) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,roster_limits=excluded.roster_limits,min_age=excluded.min_age,max_age=excluded.max_age,gender_policy=excluded.gender_policy,birthdate_start=excluded.birthdate_start,birthdate_end=excluded.birthdate_end,practices_per_week=excluded.practices_per_week,practice_only=excluded.practice_only,practice_minutes=excluded.practice_minutes,practice_pairs=excluded.practice_pairs WHERE season_id=excluded.season_id",params![id,local(season),name,roster_limits.as_ref().map(Value::to_string),band["minAge"].as_i64(),band["maxAge"].as_i64(),band["genderPolicy"].as_str(),band["birthdateStart"].as_str(),band["birthdateEnd"].as_str(),rules.map_or(1,|v|v.practices_per_week),rules.is_some_and(|v|v.practice_only),rules.and_then(|v|v.practice_minutes),serde_json::to_string(rules.map_or(&[][..],|v|v.practice_pairs.as_slice())).map_err(|_|INVALID)?]))?;
+                    wrote(tx.execute("INSERT INTO local_divisions(id,season_id,name,roster_limits,min_age,max_age,gender_policy,birthdate_start,birthdate_end,practices_per_week,practice_only,practice_minutes,practice_pairs,import_aliases) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET import_aliases=excluded.import_aliases,name=excluded.name,roster_limits=excluded.roster_limits,min_age=excluded.min_age,max_age=excluded.max_age,gender_policy=excluded.gender_policy,birthdate_start=excluded.birthdate_start,birthdate_end=excluded.birthdate_end,practices_per_week=excluded.practices_per_week,practice_only=excluded.practice_only,practice_minutes=excluded.practice_minutes,practice_pairs=excluded.practice_pairs WHERE season_id=excluded.season_id",params![id,local(season),name,roster_limits.as_ref().map(Value::to_string),band["minAge"].as_i64(),band["maxAge"].as_i64(),band["genderPolicy"].as_str(),band["birthdateStart"].as_str(),band["birthdateEnd"].as_str(),rules.map_or(1,|v|v.practices_per_week),rules.is_some_and(|v|v.practice_only),rules.and_then(|v|v.practice_minutes),serde_json::to_string(rules.map_or(&[][..],|v|v.practice_pairs.as_slice())).map_err(|_|INVALID)?,serde_json::to_string(import_aliases).map_err(|_|INVALID)?]))?;
                 }
                 Content::RemovedFacility { season, before } => {
                     super::operations::facilities::retain(

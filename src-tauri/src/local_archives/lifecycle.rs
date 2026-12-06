@@ -279,9 +279,18 @@ pub(super) fn check_history(action: &str, c: &Value) -> Result<()> {
                 shape(&p[k], keys)?;
                 yes(keys.iter().all(|name| p[k][name].as_u64().is_some()))?;
             }
-            for d in p["divisions"].as_array().ok_or(INVALID)? {
+            for original in p["divisions"].as_array().ok_or(INVALID)? {
+                let mut d = original.clone();
+                if let Some(aliases) = d.as_object_mut().ok_or(INVALID)?.remove("importAliases") {
+                    let labels: Vec<String> =
+                        serde_json::from_value(aliases).map_err(|_| INVALID)?;
+                    yes(crate::local_domain::valid_division_aliases(
+                        d["name"].as_str().ok_or(INVALID)?,
+                        &labels,
+                    ))?;
+                }
                 shape(
-                    d,
+                    &d,
                     &[
                         "name",
                         "birthdateStart",

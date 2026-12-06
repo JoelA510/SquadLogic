@@ -27,7 +27,13 @@ import { fetchAllPages } from '../lib/pagedFetch.js';
 import { readCurrentSavedGameIds } from './gamePublishedClient.js';
 import { readSeasonTeamDirectory } from './scheduleReportsRead.js';
 import { readScheduleTbd } from './scheduleTbdClient.js';
-import { functionErrorBody, refusal, requireClient, rpcRefusal } from './importClientCommon.js';
+import {
+  functionErrorBody,
+  readImportDivisions,
+  refusal,
+  requireClient,
+  rpcRefusal,
+} from './importClientCommon.js';
 import { sanitizeImportText } from './importRows.js';
 
 /** Words for a refusal whose database message is not written for a person. */
@@ -49,13 +55,7 @@ const fromRpc = (error, fallback) => rpcRefusal(error, fallback, RPC_REFUSAL_WOR
 export async function readGameImportLeague(client, { organizationId, seasonSettingsId }) {
   requireClient(client);
   const [divisions, directory, venues, fields] = await Promise.all([
-    fetchAllPages(() =>
-      client
-        .from('divisions')
-        .select('id, name')
-        .eq('organization_id', organizationId)
-        .eq('season_settings_id', seasonSettingsId)
-    ),
+    readImportDivisions(client, organizationId, seasonSettingsId, 'id, name'),
     // The season's teams as the tables hold them, outside clubs included: a club a previous import made is reused.
     readSeasonTeamDirectory(client, { organizationId, seasonSettingsId }),
     fetchAllPages(() =>
@@ -69,7 +69,11 @@ export async function readGameImportLeague(client, { organizationId, seasonSetti
     throw refusal(`The season's ${directory.table} could not be read: ${directory.message}`);
   }
   return {
-    divisions: divisions.map((d) => ({ id: String(d.id), name: String(d.name ?? '') })),
+    divisions: divisions.map((d) => ({
+      ...(d.import_aliases?.length && { importAliases: d.import_aliases }),
+      id: String(d.id),
+      name: String(d.name ?? ''),
+    })),
     teams: directory.teams.map((t) => ({
       id: t.id,
       name: t.name,

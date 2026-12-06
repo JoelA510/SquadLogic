@@ -845,6 +845,37 @@ const MOCK_ISO_DOW = { mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6, sun: 7 };
  * import, as players and coaches belong to one season; this is the refusal that remains. Mirrors
  * the SQL refusal.
  */
+// Mirror division_import_alias_target: an ambiguous former name needs a human choice.
+function importGenderPolicy(gender) {
+  const value = String(gender ?? '')
+    .trim()
+    .toLowerCase();
+  if (['b', 'm', 'male', 'boy', 'boys', 'men'].includes(value)) return 'boys';
+  if (['g', 'f', 'female', 'girl', 'girls', 'women'].includes(value)) return 'girls';
+  return null;
+}
+
+function mockDivisionAlias(divisions, label, gender) {
+  const key = String(label ?? '')
+    .trim()
+    .toLowerCase();
+  if (!key) return { division: null };
+  const aliases = divisions.filter((d) => d.import_aliases?.some((a) => a.toLowerCase() === key));
+  if (!aliases.length) return { division: null };
+  const policy = importGenderPolicy(gender);
+  const possible = aliases.filter(
+    (d) => !d.gender_policy || d.gender_policy === 'coed' || d.gender_policy === policy
+  );
+  if (possible.length === 1 && (aliases.length === 1 || policy)) return { division: possible[0] };
+  return {
+    division: null,
+    error: {
+      code: '22023',
+      message: 'Choose the current division explicitly for this registration.',
+    },
+  };
+}
+
 function seasonNotActiveError(seasonId, status, noun) {
   return {
     code: '22023',
@@ -5186,12 +5217,19 @@ export const mockSupabase = {
         };
       }
       db.divisions = db.divisions || [];
-      let division = db.divisions.find(
+      const seasonDivisions = db.divisions.filter(
         (item) =>
           String(item.organization_id) === String(p_organization_id) &&
-          String(item.season_settings_id) === String(p_season_settings_id) &&
-          String(item.name).toLowerCase() === String(p_name).toLowerCase()
+          String(item.season_settings_id) === String(p_season_settings_id)
       );
+      const canonical = seasonDivisions.find(
+        (item) => item.name.toLowerCase() === String(p_name).trim().toLowerCase()
+      );
+      const resolved = canonical
+        ? { division: canonical }
+        : mockDivisionAlias(seasonDivisions, p_name, p_gender);
+      if (resolved.error) return { data: null, error: resolved.error };
+      let division = resolved.division;
       if (division) {
         // 20261111010000: the band of a division that bears a window is part of the age rule, fixed
         // once the season has players or while an import is pending (refused, never ignored); the
@@ -5204,14 +5242,14 @@ export const mockSupabase = {
         if (bandRefusal) return bandRefusal;
         division.min_age = nextBand.min_age;
         division.max_age = nextBand.max_age;
-        if (p_gender) division.gender_policy = p_gender;
+        division.gender_policy = importGenderPolicy(p_gender) ?? 'coed';
       } else {
         division = {
           id: mockId(),
           organization_id: p_organization_id,
           season_settings_id: p_season_settings_id,
           name: p_name,
-          gender_policy: p_gender || 'coed',
+          gender_policy: importGenderPolicy(p_gender) ?? 'coed',
           // The trigger on divisions (20261101020000): a new division joins its season's default program.
           program_id: defaultProgramOf(db, p_season_settings_id)?.id ?? null,
           // The column defaults (20261105010000): one practice a week, any slot length.
@@ -5220,6 +5258,19 @@ export const mockSupabase = {
           created_at: new Date().toISOString(),
         };
         db.divisions.push(division);
+      }
+      if (params.p_birthdate_start != null || params.p_birthdate_end != null) {
+        const { error } = handleSeasonRpc(
+          db,
+          'admin_set_division_birthdate_window',
+          {
+            p_division_id: division.id,
+            p_birthdate_start: params.p_birthdate_start ?? division.birthdate_start,
+            p_birthdate_end: params.p_birthdate_end ?? division.birthdate_end,
+          },
+          { currentUserId, isOrgAdmin }
+        );
+        if (error) return { data: null, error };
       }
       saveDB(db);
       return { data: { ...division }, error: null };
@@ -5512,7 +5563,7 @@ export const mockSupabase = {
         naturalAgeText(importPayloadText(payload, ['natural_age'])) ??
         naturalAgeText(importPayloadText(payload, ['age group', 'age_group', 'age']));
 
-      stagedRows.forEach((row) => {
+      for (const row of stagedRows) {
         const payload = row.normalized_payload || {};
         const externalId =
           payload.external_registration_id ||
@@ -5549,6 +5600,11 @@ export const mockSupabase = {
           name && seasonDivisions.find((item) => item.name?.toLowerCase() === name.toLowerCase());
         let division =
           seasonDivisions.find((item) => item.id === explicitId) || byName(namedDivision?.name);
+        if (!division && !explicitId) {
+          const resolved = mockDivisionAlias(seasonDivisions, namedDivision?.name, payload.gender);
+          if (resolved.error) return { data: null, error: resolved.error };
+          division = resolved.division;
+        }
         if (!division && explicitId) division = byName(derived?.name);
         if (!division && namedDivision && !explicitId && seasonRow) {
           division = {
@@ -5682,7 +5738,7 @@ export const mockSupabase = {
 
         row.promoted_at = now;
         row.promoted_by = 'mock-admin-id';
-      });
+      }
 
       const status = validationErrors.length > 0 ? 'completed_with_warnings' : 'completed';
       Object.assign(job, {

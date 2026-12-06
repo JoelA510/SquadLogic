@@ -1,3 +1,4 @@
+import { checkDivisionIdentity } from './installed-division-identity.mjs';
 import { checkWeeklyFields } from './installed-weekly-fields.mjs';
 import assert from 'node:assert/strict';
 import { randomInt } from 'node:crypto';
@@ -184,6 +185,10 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
         exact: true,
       })
     ).toBeVisible();
+    const identityLeague = 'Division identity ' + marker;
+    await createLeague(page, identityLeague);
+    const identity = await checkDivisionIdentity(page, null);
+    await closeLeague(page);
     const second = await createLeague(page, leagueB);
     await expect(page.getByText(/\b0 registered players · draft$/)).toBeVisible();
     await checkWeeklyFields(page, appPid, path.dirname(evidence), true);
@@ -335,12 +340,18 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
       second,
       secondSeasonStatus: 'draft',
       checkedWeeklyFields: true,
+      identity,
       teams,
       pin,
       name: leagueA,
       themeButtonAfterRestart,
     };
   } else {
+    if (saved.identity) {
+      await page.getByRole('button', { name: 'Division identity ' + marker, exact: true }).click();
+      await checkDivisionIdentity(page, saved.identity);
+      await closeLeague(page);
+    }
     const second = page.getByRole('button', { name: leagueB, exact: true });
     await expect(second).toHaveAttribute('data-league-id', saved.second);
     await second.click();

@@ -240,3 +240,42 @@ describe('local schedule file workflow', () => {
     expect(client.rollback.mock.calls[0][4]).toBe(client.rollback.mock.calls[1][4]);
   });
 });
+
+it('matches the original division label in both schedule formats after a rename', () => {
+  const renamed = {
+    ...snapshot,
+    divisions: [
+      { ...division, name: 'Junior league', importAliases: [division.name, 'Junior  league'] },
+    ],
+  };
+  const game = resolveLocalScheduleFile('games', flat([header, row]), renamed, facilities);
+  expect(game.accepted).toBe(1);
+  expect(game.plan.games[0].division).toBe(division.id);
+  const practice = {
+    Team: 'North',
+    Division: division.name,
+    Day: 'Monday',
+    Start: '16:00',
+    Length: '60',
+    Location: 'Park',
+    Field: 'West',
+    Use: '',
+  };
+  const checked = resolveLocalScheduleFile(
+    'practices',
+    { headers: Object.keys(practice), rows: [practice] },
+    renamed,
+    facilities
+  );
+  expect(checked.accepted).toBe(1);
+  expect(checked.plan.practices[0].division).toBe(division.id);
+  const canonicalRow = [...row];
+  canonicalRow[5] = 'Junior league';
+  const canonical = resolveLocalScheduleFile(
+    'games',
+    flat([header, canonicalRow]),
+    renamed,
+    facilities
+  );
+  expect(canonical.plan.games[0].division).toBe(division.id);
+});

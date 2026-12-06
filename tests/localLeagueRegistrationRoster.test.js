@@ -427,3 +427,73 @@ it('keeps inactive and pending out of new seats, preserves a reviewed inactive s
     ])
   );
 });
+
+it('holds conflicting registration placement and does not interpret Mixed as male', () => {
+  const available = {
+    ...initial,
+    divisions: [
+      { id: 'boys', name: 'U10 Boys', gender_policy: 'boys' },
+      { id: 'girls', name: 'U10 Girls', gender_policy: 'girls' },
+    ],
+  };
+  const csv = [
+    'Registration ID,First Name,Last Name,Age Group,Gender,Division,Date of Birth',
+    'R1,First,Example,9,F,U10 Boys,2016-04-01',
+    'R2,Second,Example,9,Mixed,,2016-04-01',
+    'R3,Third,Example,9,M,U10 Boys,2016-04-01',
+  ].join('\n');
+  const prepared = prepareLocalRegistrationRows(csv, available);
+  expect(prepared.rows.map((row) => row.division_name)).toEqual([null, null, 'U10 Boys']);
+  expect(prepared.divisionQuestions.map((question) => question.rowIndex)).toEqual([0, 1]);
+});
+
+it('resolves a renamed division through its source label and season gender policy', () => {
+  const snapshot = {
+    ...initial,
+    divisions: [
+      { id: 'girls', name: 'Falcons', gender_policy: 'girls', importAliases: ['U10'] },
+      { id: 'boys', name: 'Owls', gender_policy: 'boys', importAliases: ['U10'] },
+    ],
+  };
+  const csv =
+    'Registration ID,First Name,Last Name,Gender,Division,Date of Birth\nR1,First,Example,F,U10,2016-04-01';
+  const prepared = prepareLocalRegistrationRows(csv, snapshot);
+  expect(prepared.rows[0].division_name).toBe('Falcons');
+  expect(prepared.divisionQuestions).toEqual([]);
+});
+
+it('reviews a gender conflict on a derived import alias before native assignment', () => {
+  const divisions = [
+    { id: 'girls', name: 'Falcons', gender_policy: 'girls', importAliases: ['U10B'] },
+  ];
+  const csv =
+    'Registration ID,First Name,Last Name,Age Group,Gender,Date of Birth\nR1,First,Example,9,M,2016-04-01';
+  const prepared = prepareLocalRegistrationRows(csv, { ...initial, divisions });
+  expect(prepared.rows[0].division_name).toBeNull();
+  expect(prepared.divisionQuestions.map((q) => q.rowIndex)).toEqual([0]);
+});
+
+it.each([
+  { id: 'open', name: 'U10', gender_policy: 'coed' },
+  { id: 'open', name: 'Juniors', gender_policy: 'coed', importAliases: ['U10'] },
+])('reviews competing age-derived destinations while preserving an explicit choice', (open) => {
+  const boys = { id: 'boys', name: 'U10B', gender_policy: 'boys' };
+  const csv = [
+    'Registration ID,First Name,Last Name,Age Group,Gender,Division,Date of Birth',
+    'R1,First,Example,9,M,,2016-04-01',
+    'R2,Second,Example,9,M,U10,2016-04-01',
+  ].join('\n');
+  const result = prepareLocalRegistrationRows(csv, { ...initial, divisions: [open, boys] });
+  expect(result.rows.map((row) => row.division_name)).toEqual([null, open.name]);
+  expect(result.divisionQuestions.map((question) => question.rowIndex)).toEqual([0]);
+  const single = prepareLocalRegistrationRows(csv, { ...initial, divisions: [boys] });
+  expect(single.rows[0].division_name).toBe(boys.name);
+});
+
+it('keeps a sole unlabelled-gender division for an age-only registration', () => {
+  const csv =
+    'Registration ID,First Name,Last Name,Age Group,Date of Birth\nR1,First,Example,9,2016-04-01';
+  const prepared = prepareLocalRegistrationRows(csv, { ...initial, divisions: [{ name: 'U10' }] });
+  expect(prepared.rows[0].division_name).toBe('U10');
+  expect(prepared.divisionQuestions).toEqual([]);
+});

@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import { getMockData, mockSupabase as supabase } from '../frontend/src/lib/mockSupabaseClient.js';
+import { readImportDivisions } from '../frontend/src/utils/importClientCommon.js';
+import { readGameImportLeague } from '../frontend/src/utils/gameImportClient.js';
+import { readPracticeImportLeague } from '../frontend/src/utils/practiceImportClient.js';
 import { MOCK_ORG_ID } from '../frontend/src/lib/mockSeedIds.js';
 
 /**
@@ -181,4 +184,88 @@ describe('the mock import stores a natural age and no birth date (R5)', () => {
       'date_of_birth'
     );
   });
+});
+
+it('reuses a former division label for hosted schedule reads, registration and division upsert', async () => {
+  await signIn();
+  const db = JSON.parse(sessionStorage.getItem('__MOCK_DB__'));
+  const season = db.season_settings.find(
+    (row) => row.organization_id === MOCK_ORG_ID && row.status === 'active'
+  );
+  const division = {
+    id: crypto.randomUUID(),
+    name: 'Falcons',
+    organization_id: MOCK_ORG_ID,
+    season_settings_id: season.id,
+    gender_policy: 'coed',
+    import_aliases: ['Travel'],
+  };
+  db.divisions.push(division);
+  window.__saveMockDB__(db);
+  for (const read of [readGameImportLeague, readPracticeImportLeague]) {
+    const view = await read(supabase, { organizationId: MOCK_ORG_ID, seasonSettingsId: season.id });
+    expect(view.divisions.find((d) => d.id === division.id)).toMatchObject({
+      importAliases: ['Travel'],
+    });
+  }
+  const refused = await supabase.rpc('upsert_division_for_import', {
+    p_organization_id: MOCK_ORG_ID,
+    p_season_settings_id: season.id,
+    p_name: 'Travel',
+    p_birthdate_start: '2016-01-01',
+  });
+  expect(refused).toMatchObject({ data: null, error: { details: 'window_incomplete' } });
+  const result = await supabase.rpc('upsert_division_for_import', {
+    p_organization_id: MOCK_ORG_ID,
+    p_season_settings_id: season.id,
+    p_name: 'Travel',
+    p_min_age: 8,
+    p_max_age: 10,
+  });
+  expect(result.error).toBeNull();
+  expect(result.data).toMatchObject({ id: division.id, name: 'Falcons', min_age: 8, max_age: 10 });
+  await importPlayers('alias-player-import', [
+    {
+      'Registration ID': 'ALIAS-1',
+      'Date of Birth': '2016-04-01',
+      'First Name': 'New',
+      'Last Name': 'Player',
+      Division: 'Travel',
+      'Age Group': '9',
+    },
+  ]);
+  expect(player('ALIAS-1').division_id).toBe(division.id);
+  expect(
+    getMockData('divisions').some((d) => d.season_settings_id === season.id && d.name === 'Travel')
+  ).toBe(false);
+});
+
+it('only falls back to the older division columns when the alias column is unavailable', async () => {
+  const columns = [];
+  let code = '42703';
+  const client = {
+    from: () => ({
+      select(selection) {
+        columns.push(selection);
+        const query = {
+          eq: () => query,
+          order: () => query,
+          range: async () =>
+            selection.includes('import_aliases')
+              ? { error: { code, message: 'divisions.import_aliases is unavailable' } }
+              : { data: [{ id: 'older', name: 'U10' }] },
+        };
+        return query;
+      },
+    }),
+  };
+  await expect(readImportDivisions(client, 'org', 'season', 'id, name')).resolves.toEqual([
+    { id: 'older', name: 'U10' },
+  ]);
+  expect(columns).toEqual(['id, name, import_aliases', 'id, name']);
+  code = '42501';
+  await expect(readImportDivisions(client, 'org', 'season', 'id, name')).rejects.toMatchObject({
+    code,
+  });
+  expect(columns).toHaveLength(3);
 });

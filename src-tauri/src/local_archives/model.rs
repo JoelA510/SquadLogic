@@ -41,6 +41,8 @@ pub(super) enum Content {
     Division {
         season: String,
         name: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        import_aliases: Vec<String>,
         roster_limits: Option<Value>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         eligibility: Option<Value>,
@@ -617,6 +619,7 @@ pub(super) fn validate_graph<'a>(
             Content::Division {
                 season,
                 name,
+                import_aliases,
                 roster_limits,
                 eligibility,
                 schedule_rules,
@@ -633,7 +636,9 @@ pub(super) fn validate_graph<'a>(
                 if let Some(value) = roster_limits {
                     crate::local_domain::validate_portable_limits(value)?;
                 }
-                kind(season, "season") && text_ok(name, 160)
+                kind(season, "season")
+                    && text_ok(name, 160)
+                    && crate::local_domain::valid_division_aliases(name, import_aliases)
             }
             Content::PracticeException { season, data }
             | Content::PracticeLighting { season, data } => super::dated_practice::graph(

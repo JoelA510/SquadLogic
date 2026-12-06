@@ -116,6 +116,25 @@ export function createLocalFacilityClient(session, invoke = invokeDesktop) {
         cutoff,
         operationId,
       }),
+    renameDivision: (
+      leagueId,
+      seasonId,
+      expectedRevision,
+      divisionId,
+      name,
+      genderPolicy,
+      operationId = crypto.randomUUID()
+    ) =>
+      action({
+        type: 'renameDivision',
+        leagueId,
+        seasonId,
+        expectedRevision,
+        divisionId,
+        name,
+        genderPolicy,
+        operationId,
+      }),
     createDivision: (
       leagueId,
       seasonId,

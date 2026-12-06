@@ -16,12 +16,14 @@ export default function DesktopRegistrationImport({ client, snapshot, profile, o
   const [confirmation, setConfirmation] = useState(false);
   const [pickerVersion, setPickerVersion] = useState(0);
   const [book, setBook] = useState(null);
+  const [ambiguities, setAmbiguities] = useState(null);
   const [sheet, setSheet] = useState('');
   const action = useDesktopAction();
   const { league } = snapshot;
 
   function clear() {
     setReview(null);
+    setAmbiguities(null);
     setBook(null);
     setSheet('');
     setConfirmation(false);
@@ -30,6 +32,7 @@ export default function DesktopRegistrationImport({ client, snapshot, profile, o
   }
   function choose(file) {
     setReview(null);
+    setAmbiguities(null);
     setBook(null);
     setSheet('');
     setConfirmation(false);
@@ -46,8 +49,30 @@ export default function DesktopRegistrationImport({ client, snapshot, profile, o
       await preview(file.name, await prepareLocalRegistrations(file, snapshot));
     });
   }
-  async function preview(fileName, { rows, warnings }, sourceLabel = fileName) {
+  async function preview(
+    fileName,
+    { rows, warnings, divisionQuestions = [] },
+    sourceLabel = fileName
+  ) {
+    if (divisionQuestions.length) {
+      const groups = new Map();
+      for (const question of divisionQuestions) {
+        const key = JSON.stringify([question.source, question.gender]);
+        const group = groups.get(key) ?? { ...question, key, indexes: [], choice: '' };
+        group.indexes.push(question.rowIndex);
+        groups.set(key, group);
+      }
+      setAmbiguities({
+        fileName,
+        rows,
+        warnings,
+        sourceLabel,
+        groups: Array.from(groups.values()),
+      });
+      return;
+    }
     const result = await client.previewRegistrations(league.id, league.revision, rows);
+    setAmbiguities(null);
     setReview({
       fileName,
       sourceLabel,
@@ -101,6 +126,7 @@ export default function DesktopRegistrationImport({ client, snapshot, profile, o
               disabled={action.busy}
               onChange={(event) => {
                 setSheet(event.target.value);
+                setAmbiguities(null);
                 setReview(null);
                 setConfirmation(false);
                 action.clearError();
@@ -114,7 +140,7 @@ export default function DesktopRegistrationImport({ client, snapshot, profile, o
               ))}
             </select>
           </label>
-          {!review && (
+          {!review && !ambiguities && (
             <div className="local-actions">
               <Button
                 variant="secondary"
@@ -137,6 +163,77 @@ export default function DesktopRegistrationImport({ client, snapshot, profile, o
             </div>
           )}
         </div>
+      )}
+      {ambiguities && (
+        <fieldset className="local-fields" disabled={action.busy}>
+          <legend>Resolve division matches</legend>
+          <p>Choose where these registrations belong before previewing the import.</p>
+          {ambiguities.groups.map((group) => (
+            <label key={group.key}>
+              {group.source} · {group.gender || 'No gender provided'} · {group.indexes.length}{' '}
+              {group.indexes.length === 1 ? 'player' : 'players'}
+              <select
+                value={group.choice}
+                onChange={(event) => {
+                  const choice = event.target.value;
+                  setAmbiguities({
+                    ...ambiguities,
+                    groups: ambiguities.groups.map((item) =>
+                      item.key === group.key ? { ...item, choice } : item
+                    ),
+                  });
+                }}
+              >
+                <option value="">Choose a division</option>
+                {snapshot.divisions.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {row.name}
+                  </option>
+                ))}
+                {!snapshot.divisions.some((row) =>
+                  [row.name, ...(row.importAliases ?? [])].some(
+                    (name) => name.toLowerCase() === group.source.toLowerCase()
+                  )
+                ) && <option value="source">Use file label “{group.source}”</option>}
+                <option value="keep">
+                  Keep existing assignment or leave new players unassigned
+                </option>
+              </select>
+            </label>
+          ))}
+          <div className="local-actions">
+            <Button
+              disabled={ambiguities.groups.some((group) => !group.choice)}
+              onClick={() =>
+                void action.run(async () => {
+                  const rows = [...ambiguities.rows];
+                  for (const group of ambiguities.groups) {
+                    const name =
+                      group.choice === 'source'
+                        ? group.source
+                        : group.choice === 'keep'
+                          ? null
+                          : snapshot.divisions.find((row) => row.id === group.choice)?.name;
+                    if (name === undefined)
+                      throw new Error('The division changed. Review the file again.');
+                    for (const index of group.indexes)
+                      rows[index] = { ...rows[index], division_name: name };
+                  }
+                  await preview(
+                    ambiguities.fileName,
+                    { rows, warnings: ambiguities.warnings },
+                    ambiguities.sourceLabel
+                  );
+                })
+              }
+            >
+              Preview matched registrations
+            </Button>
+            <Button variant="ghost" onClick={clear}>
+              Cancel import
+            </Button>
+          </div>
+        </fieldset>
       )}
       {review && (
         <>

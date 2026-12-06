@@ -242,6 +242,13 @@ const requestSchemas = {
     ...writes,
     cutoff: CutoffSchema,
   }),
+  renameDivision: z.strictObject({
+    type: z.literal('renameDivision'),
+    ...writes,
+    divisionId: id,
+    name: label,
+    genderPolicy: z.enum(['coed', 'boys', 'girls']),
+  }),
   createDivision: z.strictObject({ type: z.literal('createDivision'), ...writes, name: label }),
   listSeasons: z.strictObject({ type: z.literal('listSeasons'), leagueId: id }),
   readFacilities: z.strictObject({ type: z.literal('readFacilities'), ...seasonContext }),
@@ -330,6 +337,7 @@ const responseSchemas = {
         minAge: age,
         maxAge: age,
         genderPolicy: z.string().nullable(),
+        importAliases: z.array(label).optional(),
         rosterLimits: z.object({
           minRosterSize: count,
           maxRosterSize: count,
@@ -367,6 +375,13 @@ const responseSchemas = {
   }),
   createSeasonFrom: seasonReceipt,
   saveSeasonCutoff: seasonReceipt,
+  renameDivision: z.object({
+    divisionId: id,
+    name: label,
+    genderPolicy: z.enum(['coed', 'boys', 'girls']),
+    importAliases: z.array(label),
+    revision: count,
+  }),
   createDivision: z.object({ divisionId: id, revision: count }),
   previewActivation: z.object({
     target: seasonIdentity,
@@ -483,6 +498,11 @@ export function checkLocalFacilityResponse(request, value) {
       'saveSeasonSettings',
     ].includes(type) &&
       parsed.data.seasonId !== request.seasonId) ||
+    (type === 'renameDivision' &&
+      (parsed.data.divisionId !== request.divisionId ||
+        parsed.data.name !== request.name ||
+        parsed.data.genderPolicy !== request.genderPolicy ||
+        parsed.data.revision !== request.expectedRevision + 1)) ||
     (type === 'saveDivisionAgeBand' && parsed.data.divisionId !== request.divisionId) ||
     (type.endsWith('AvailabilitySharing') &&
       (parsed.data.id !== request.change.recordId ||

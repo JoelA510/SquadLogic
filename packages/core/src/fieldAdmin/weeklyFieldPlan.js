@@ -117,7 +117,9 @@ export function planWeeklyFieldImport(rows, league, divisions, facilities, creat
     try {
       const destination = division
         ? exactlyOne(
-            divisions.filter((d) => folded(d.name) === folded(division)),
+            divisions.filter((d) =>
+              [d.name, ...(d.importAliases ?? [])].some((name) => folded(name) === folded(division))
+            ),
             'divisions'
           )
         : null;

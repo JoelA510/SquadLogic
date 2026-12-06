@@ -87,7 +87,7 @@ mod scheduling;
 mod season_lifecycle;
 mod seasons;
 pub(crate) use division_rules::validate_portable_band;
-pub(crate) use division_rules::validate_portable_limits;
+pub(crate) use division_rules::{valid_division_aliases, validate_portable_limits};
 pub(crate) fn check_portable_ground_end(
     db: &Connection,
     league: &str,
@@ -187,7 +187,7 @@ pub(crate) fn migrate(connection: &mut Connection) -> std::result::Result<(), St
             [],
             |row| row.get(0),
         )?;
-        if version > 16 {
+        if version > 17 {
             return Err(Error(
                 "VERSION: This league database needs a newer desktop application.".into(),
             ));
@@ -276,6 +276,12 @@ pub(crate) fn migrate(connection: &mut Connection) -> std::result::Result<(), St
                 INSERT INTO local_domain_migrations(version) VALUES(16);",
             )?;
         }
+        if version < 17 {
+            tx.execute_batch(
+                "ALTER TABLE local_divisions ADD COLUMN import_aliases TEXT NOT NULL DEFAULT '[]';
+            INSERT INTO local_domain_migrations(version) VALUES(17);",
+            )?;
+        }
         tx.commit()?;
         Ok(())
     };
@@ -348,6 +354,15 @@ enum Action {
         expected_revision: i64,
         operation_id: String,
         cutoff: season_lifecycle::Cutoff,
+    },
+    RenameDivision {
+        operation_id: String,
+        league_id: String,
+        season_id: String,
+        expected_revision: i64,
+        division_id: String,
+        name: String,
+        gender_policy: String,
     },
     CreateDivision {
         league_id: String,
@@ -1010,7 +1025,8 @@ fn perform(db: &mut Connection, profile: &str, request: Value) -> Result<Value> 
             tx.commit()?;
             return Ok(receipt);
         }
-        Action::CreateDivision { operation_id, .. }
+        Action::RenameDivision { operation_id, .. }
+        | Action::CreateDivision { operation_id, .. }
         | Action::ActivateSeason { operation_id, .. }
         | Action::CreateSeasonFrom { operation_id, .. }
         | Action::SaveSeasonCutoff { operation_id, .. }
@@ -1472,6 +1488,32 @@ fn perform(db: &mut Connection, profile: &str, request: Value) -> Result<Value> 
             let (receipt, changes) =
                 season_lifecycle::cutoff(&tx, &season_id, cutoff, expected_revision + 1)?;
             (league_id, expected_revision + 1, receipt, changes)
+        }
+        Action::RenameDivision {
+            league_id,
+            season_id,
+            expected_revision,
+            division_id,
+            name,
+            gender_policy,
+            ..
+        } => {
+            seasons::write_scope(
+                &tx,
+                profile,
+                &league_id,
+                expected_revision,
+                Some(&season_id),
+            )?;
+            let (result, changes) = division_rules::rename(
+                &tx,
+                &season_id,
+                &division_id,
+                &name,
+                &gender_policy,
+                expected_revision + 1,
+            )?;
+            (league_id, expected_revision + 1, result, changes)
         }
         Action::CreateDivision {
             league_id,

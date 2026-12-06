@@ -657,6 +657,28 @@ pub(super) fn validate_change(action: &str, changes: &Value) -> Result<()> {
             teams(&changes["before"])?;
             teams(&changes["after"])
         }
+        "renameDivision" => {
+            fields(changes, &["seasonId", "divisionId", "before", "after"])?;
+            check(id(&changes["seasonId"]) && id(&changes["divisionId"]))?;
+            for key in ["before", "after"] {
+                let image = &changes[key];
+                fields(image, &["name", "genderPolicy", "importAliases"])?;
+                let name = image["name"].as_str().ok_or(INVALID)?;
+                check(
+                    super::model::text_ok(name, 160)
+                        && ((key == "before"
+                            && image.get("genderPolicy").is_some_and(Value::is_null))
+                            || matches!(
+                                image["genderPolicy"].as_str(),
+                                Some("boys" | "girls" | "coed")
+                            )),
+                )?;
+                let aliases: Vec<String> =
+                    serde_json::from_value(image["importAliases"].clone()).map_err(|_| INVALID)?;
+                check(crate::local_domain::valid_division_aliases(name, &aliases))?;
+            }
+            Ok(())
+        }
         "saveDivisionRosterLimits" => {
             fields(changes, &["divisionId", "before", "after"])?;
             check(id(&changes["divisionId"]))?;

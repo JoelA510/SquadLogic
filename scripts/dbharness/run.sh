@@ -1374,6 +1374,7 @@ REVERT_CHECKS+=(20261207150000)
 REVERT_CHECKS+=(20261207160000)
 REVERT_CHECKS+=(20261207170000 20261207180000 20261207190000)
 REVERT_CHECKS+=(20261207200000)
+REVERT_CHECKS+=(20261207210000)
 
 # Every migration that must carry a smoke must carry a revert too, and the
 # reverts named for execution must exist. The first is the coverage the old

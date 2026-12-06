@@ -143,6 +143,19 @@ pub(super) fn apply(
             Some(name) => {
                 let division_id=db.query_row("SELECT id FROM local_divisions WHERE season_id=? AND name=? COLLATE NOCASE",
                     params![season,name],|r|r.get::<_,String>(0)).optional()?;
+                let division_id = match division_id {
+                    Some(id) => Some(id),
+                    None => {
+                        let mut stmt=db.prepare("SELECT d.id FROM local_divisions d WHERE d.season_id=? AND EXISTS(SELECT 1 FROM json_each(d.import_aliases) a WHERE a.value=? COLLATE NOCASE) ORDER BY d.id LIMIT 2")?;
+                        let ids = stmt
+                            .query_map(params![season, name], |r| r.get::<_, String>(0))?
+                            .collect::<rusqlite::Result<Vec<_>>>()?;
+                        if ids.len() > 1 {
+                            return Err(invalid("The imported division label matches more than one division. Choose its current name in the import preview."));
+                        }
+                        ids.into_iter().next()
+                    }
+                };
                 if let Some(division_id) = division_id {
                     Some(division_id)
                 } else {
@@ -163,6 +176,15 @@ pub(super) fn apply(
             prior
         {
             let old: Value = serde_json::from_str(&old_json)?;
+            // A renamed division still owns the original registration. Keep its
+            // source label when the same player and division are re-imported.
+            if old_division.is_some()
+                && old_division == division_id
+                && old["division_name"].is_string()
+                && attributes["division_name"].is_string()
+            {
+                attributes["division_name"] = old["division_name"].clone();
+            }
             // The GotSport waitlist bit cannot reactivate an inactive or pending enrollment.
             // This follows the hosted season_enrollment merge, including an explicit waitlist row.
             if player.status == "active"

@@ -1,5 +1,9 @@
 import Papa from 'papaparse';
-import { importNaturalAge } from '@squadlogic/core/ageGroups.js';
+import {
+  importNaturalAge,
+  parseAgeNumbersFromName,
+  parseGenderFromName,
+} from '@squadlogic/core/ageGroups.js';
 import {
   canonicalImportKey,
   importPayloadText,
@@ -19,6 +23,44 @@ function registrationKey(header) {
   return !isAllowedImportKey('players', key) && isAllowedImportKey('players', spaced)
     ? spaced
     : key;
+}
+
+function matchDivision(divisions, label, ageGroup, gender) {
+  const policy = /^(m|male|b|boy|boys)$/i.test(gender ?? '')
+    ? 'boys'
+    : /^(f|female|g|girl|girls)$/i.test(gender ?? '')
+      ? 'girls'
+      : null;
+  const age = /^\d{1,2}$/.test(ageGroup ?? '') ? Number(ageGroup) + 1 : null;
+  const source = label || (age ? 'U' + age : null);
+  if (!source) return { name: null };
+  const key = source.toLowerCase();
+  const exact = divisions.filter((row) =>
+    [row.name, ...(row.importAliases ?? [])].some((name) => name.toLowerCase() === key)
+  );
+  const candidatePolicy = (row) => row.gender_policy || parseGenderFromName(row.name);
+  const matchesGender = (row) =>
+    !candidatePolicy(row) || candidatePolicy(row) === 'coed' || candidatePolicy(row) === policy;
+  const matching = exact.filter(matchesGender);
+  if (matching.length === 1 && (exact.length === 1 || policy)) return { name: matching[0].name };
+  const namedPolicy = parseGenderFromName(source);
+  if (exact.length || (namedPolicy && namedPolicy !== 'coed' && namedPolicy !== policy)) {
+    return { name: null, question: source };
+  }
+  if (!label && age) {
+    const candidates = divisions.filter((row) => {
+      const parsed = parseAgeNumbersFromName(row.name);
+      const min = row.min_age ?? parsed?.minAge;
+      const max = row.max_age ?? parsed?.maxAge;
+      return min != null && max != null && min <= age && age <= max;
+    });
+    const fitting = candidates.filter(matchesGender);
+    if (fitting.length === 1 && (policy || candidatePolicy(fitting[0]) === 'coed'))
+      return { name: fitting[0].name };
+    if (candidates.length || (gender && !policy)) return { name: null, question: source };
+    return { name: source + (policy === 'boys' ? 'B' : policy === 'girls' ? 'G' : '') };
+  }
+  return { name: source };
 }
 
 /** The native command accepts only finalizer columns. An input birth date never reaches the vault. */
@@ -41,6 +83,7 @@ export function prepareLocalRegistrationRows(text, snapshot) {
   if (roles.length > 1)
     throw new Error('The file has multiple Role columns. Choose one before importing.');
   const rows = [];
+  const divisionQuestions = [];
   const warnings = [];
   const seen = new Set();
   let unkeyed = 0;
@@ -79,17 +122,27 @@ export function prepareLocalRegistrationRows(text, snapshot) {
     else unkeyed += 1;
     const ageGroup = take('age_group', 'age group', 'age');
     const gender = take('gender');
-    const suffix = /^[mb]/i.test(gender || '') ? 'B' : /^[fg]/i.test(gender || '') ? 'G' : '';
     const explicitId = take('division_id');
-    let division = take('division_name', 'division', 'group', 'program');
+    const sourceDivision = take('division_name', 'division', 'group', 'program');
+    let division;
     if (explicitId) {
       const existing = snapshot.divisions.find((item) => item.id === explicitId);
       if (!existing) throw new Error(`Row ${index + 2} names a division outside this season.`);
       division = existing.name;
-    } else if (!division && /^\d{1,2}$/.test(ageGroup || '')) {
-      division = `U${Number(ageGroup) + 1}${suffix}`;
+    } else {
+      const match = matchDivision(snapshot.divisions, sourceDivision, ageGroup, gender);
+      division = match.name;
+      if (match.question) {
+        divisionQuestions.push({
+          rowIndex: rows.length,
+          rowNumber: index + 2,
+          source: match.question,
+          gender: gender ?? '',
+        });
+      } else if (!division) {
+        warnings.push(`Row ${index + 2} has no division for teaming.`);
+      }
     }
-    if (!division) warnings.push(`Row ${index + 2} has no division for teaming.`);
     const experience = take(
       'years_played',
       'years played',
@@ -164,7 +217,7 @@ export function prepareLocalRegistrationRows(text, snapshot) {
     warnings.push(
       `${unkeyed} ${unkeyed === 1 ? 'row has' : 'rows have'} no registration ID. Applying the same file again creates new players for those rows.`
     );
-  return { rows, warnings };
+  return { rows, warnings, divisionQuestions };
 }
 
 export async function prepareLocalRegistrations(file, snapshot) {

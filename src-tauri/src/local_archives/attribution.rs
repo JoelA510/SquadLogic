@@ -77,7 +77,7 @@ pub(super) fn recorded<'a>(
             "createSeason" => record(changes["after"]["id"].as_str()),
             "setActiveSeason" => record(Some(&archive.league_lineage)),
             "saveSeasonSettings" => record(changes["seasonId"].as_str()),
-            "saveDivisionRosterLimits" | "saveDivisionAgeBand" => {
+            "renameDivision" | "saveDivisionRosterLimits" | "saveDivisionAgeBand" => {
                 record(changes["divisionId"].as_str())
             }
             "setTeamCoaches" | "saveFacilityPermit" | "setFacilityPermitFile" | "changeTeam" => {

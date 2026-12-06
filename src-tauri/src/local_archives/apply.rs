@@ -1100,13 +1100,14 @@ pub(super) fn confirm_from(
                 Content::Division {
                     season,
                     name,
+                    import_aliases,
                     roster_limits,
                     eligibility,
                     schedule_rules,
                 } => {
                     let band = eligibility.as_ref().unwrap_or(&Value::Null);
                     let rules = schedule_rules.as_ref();
-                    wrote(tx.execute("INSERT INTO local_divisions(id,season_id,name,roster_limits,min_age,max_age,gender_policy,birthdate_start,birthdate_end,practices_per_week,practice_only,practice_minutes,practice_pairs) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,roster_limits=excluded.roster_limits,min_age=excluded.min_age,max_age=excluded.max_age,gender_policy=excluded.gender_policy,birthdate_start=excluded.birthdate_start,birthdate_end=excluded.birthdate_end,practices_per_week=excluded.practices_per_week,practice_only=excluded.practice_only,practice_minutes=excluded.practice_minutes,practice_pairs=excluded.practice_pairs WHERE season_id=excluded.season_id",params![id,local(season),name,roster_limits.as_ref().map(Value::to_string),band["minAge"].as_i64(),band["maxAge"].as_i64(),band["genderPolicy"].as_str(),band["birthdateStart"].as_str(),band["birthdateEnd"].as_str(),rules.map_or(1,|v|v.practices_per_week),rules.is_some_and(|v|v.practice_only),rules.and_then(|v|v.practice_minutes),serde_json::to_string(rules.map_or(&[][..],|v|v.practice_pairs.as_slice())).map_err(|_|INVALID)?]))?;
+                    wrote(tx.execute("INSERT INTO local_divisions(id,season_id,name,roster_limits,min_age,max_age,gender_policy,birthdate_start,birthdate_end,practices_per_week,practice_only,practice_minutes,practice_pairs,import_aliases) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET import_aliases=excluded.import_aliases,name=excluded.name,roster_limits=excluded.roster_limits,min_age=excluded.min_age,max_age=excluded.max_age,gender_policy=excluded.gender_policy,birthdate_start=excluded.birthdate_start,birthdate_end=excluded.birthdate_end,practices_per_week=excluded.practices_per_week,practice_only=excluded.practice_only,practice_minutes=excluded.practice_minutes,practice_pairs=excluded.practice_pairs WHERE season_id=excluded.season_id",params![id,local(season),name,roster_limits.as_ref().map(Value::to_string),band["minAge"].as_i64(),band["maxAge"].as_i64(),band["genderPolicy"].as_str(),band["birthdateStart"].as_str(),band["birthdateEnd"].as_str(),rules.map_or(1,|v|v.practices_per_week),rules.is_some_and(|v|v.practice_only),rules.and_then(|v|v.practice_minutes),serde_json::to_string(rules.map_or(&[][..],|v|v.practice_pairs.as_slice())).map_err(|_|INVALID)?,serde_json::to_string(import_aliases).map_err(|_|INVALID)?]))?;
                 }
                 Content::RemovedFacility { season, before } => {
                     super::operations::facilities::retain(

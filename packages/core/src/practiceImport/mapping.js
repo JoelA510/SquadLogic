@@ -136,7 +136,12 @@ function indexLeague(league) {
     const out = new Map();
     for (const item of list) {
       const key = tuple(scope(item), practiceLabelKey(item.name));
-      out.set(key, [...(out.get(key) ?? []), item]);
+      const matches = out.get(key) ?? [];
+      // The current name and an alias can normalize to the same spelling.
+      if (!matches.some((candidate) => candidate.id === item.id)) {
+        matches.push(item);
+        out.set(key, matches);
+      }
     }
     return out;
   };
@@ -146,7 +151,13 @@ function indexLeague(league) {
     locationsById: new Map(locations.map((l) => [l.id, l])),
     fieldsById: new Map(fields.map((f) => [f.id, f])),
     subunitsById: new Map(subunits.map((s) => [s.id, s])),
-    divisionsByName: groupBy(divisions, () => ''),
+    divisionsByName: groupBy(
+      divisions.flatMap((division) => [
+        division,
+        ...(division.importAliases ?? []).map((alias) => ({ ...division, name: alias })),
+      ]),
+      () => ''
+    ),
     locationsByName: groupBy(locations, () => ''),
     // an outside club is never a practice team: it is not a candidate, and not a trusted `map`
     teamsByName: groupBy(

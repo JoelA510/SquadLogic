@@ -86,12 +86,13 @@ fn effective(stored: Option<String>) -> Result<RosterLimits> {
 }
 
 pub(super) fn read(db: &Connection, season: &str) -> Result<Vec<Value>> {
-    let mut stmt=db.prepare("SELECT id,name,roster_limits,min_age,max_age,gender_policy,birthdate_start,birthdate_end,practices_per_week,practice_only,practice_minutes,practice_pairs FROM local_divisions WHERE season_id=? ORDER BY name COLLATE NOCASE,id")?;
+    let mut stmt=db.prepare("SELECT id,name,roster_limits,min_age,max_age,gender_policy,birthdate_start,birthdate_end,practices_per_week,practice_only,practice_minutes,practice_pairs,import_aliases FROM local_divisions WHERE season_id=? ORDER BY name COLLATE NOCASE,id")?;
     let mut rows = stmt.query([season])?;
     let mut divisions = Vec::new();
     while let Some(r) = rows.next()? {
         divisions.push(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"rosterLimits":effective(r.get(2)?)?,
         "min_age":r.get::<_,Option<u8>>(3)?,"max_age":r.get::<_,Option<u8>>(4)?,"gender_policy":r.get::<_,Option<String>>(5)?,"birthdate_start":r.get::<_,Option<String>>(6)?,"birthdate_end":r.get::<_,Option<String>>(7)?,
+        "importAliases":serde_json::from_str::<Vec<String>>(&r.get::<_,String>(12)?)?,
         "practices_per_week":r.get::<_,u8>(8)?,"practice_only":r.get::<_,bool>(9)?,"practice_minutes":r.get::<_,Option<u16>>(10)?,"practice_pairs":serde_json::from_str::<Vec<String>>(&r.get::<_,String>(11)?)?}));
     }
     Ok(divisions)
@@ -218,5 +219,51 @@ pub(super) fn save(
     Ok((
         json!({"divisionId":division,"revision":revision,"rosterLimits":limits}),
         json!({"divisionId":division,"before":before,"after":limits}),
+    ))
+}
+
+pub(crate) fn valid_division_aliases(name: &str, aliases: &[String]) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    seen.insert(name.to_lowercase());
+    aliases.iter().all(|alias| {
+        !alias.is_empty()
+            && alias.trim() == alias
+            && alias.chars().count() <= 160
+            && !alias.chars().any(char::is_control)
+            && seen.insert(alias.to_lowercase())
+    })
+}
+
+pub(super) fn rename(
+    db: &Connection,
+    season: &str,
+    division: &str,
+    name: &str,
+    gender: &str,
+    revision: i64,
+) -> Result<(Value, Value)> {
+    let name = label(name, 160)?;
+    if !matches!(gender, "boys" | "girls" | "coed") {
+        return Err(invalid("Choose boys, girls or coed."));
+    }
+    let (prior,previous_gender,stored): (String,Option<String>,String) = db.query_row(
+        "SELECT name,gender_policy,import_aliases FROM local_divisions WHERE id=? AND season_id=?",
+        params![id(division)?,season], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?
+        .ok_or_else(||Error("NOT_FOUND: Choose a division in this season.".into()))?;
+    if db.query_row("SELECT EXISTS(SELECT 1 FROM local_divisions WHERE season_id=? AND id<>? AND name=? COLLATE NOCASE)",params![season,division,name],|r|r.get::<_,bool>(0))?{
+        return Err(Error("CONFLICT: Another division in this season already has that name.".into()));
+    }
+    let old_aliases: Vec<String> = serde_json::from_str(&stored)?;
+    let mut aliases = old_aliases.clone();
+    if !name.eq_ignore_ascii_case(&prior) && !aliases.iter().any(|v| v.eq_ignore_ascii_case(&prior))
+    {
+        aliases.push(prior.clone());
+    }
+    aliases.retain(|v| !v.eq_ignore_ascii_case(&name));
+    db.execute("UPDATE local_divisions SET name=?,gender_policy=?,import_aliases=? WHERE id=? AND season_id=?",
+        params![name,gender,serde_json::to_string(&aliases)?,division,season])?;
+    Ok((
+        json!({"divisionId":division,"name":name,"genderPolicy":gender,"importAliases":aliases,"revision":revision}),
+        json!({"seasonId":season,"divisionId":division,"before":{"name":prior,"genderPolicy":previous_gender,"importAliases":old_aliases},"after":{"name":name,"genderPolicy":gender,"importAliases":aliases}}),
     ))
 }

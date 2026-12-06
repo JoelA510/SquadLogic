@@ -4516,3 +4516,83 @@ fn assigned_division_and_player_history_survive_an_encrypted_copy_and_restart() 
         .unwrap()
         .contains("registration division"));
 }
+
+#[test]
+fn renamed_division_reopens_in_an_independent_copy_with_its_previous_import_label() {
+    let f = Fixture::new();
+    let source = f.vault("division-identity-source");
+    let owner = source.create("Registrar".into(), None, None).unwrap();
+    let league = new_league(&source, &owner.session, "Division identity");
+    let id = league["id"].as_str().unwrap();
+    let rows = json!([{"first_name":"Example","last_name":"Player","status":"active","division_name":"U10","external_registration_id":"REG-01"}]);
+    let send = |vault: &LocalVault, session: &str, league_id: &str, mut request: Value| {
+        let current = read(vault, session, league_id);
+        request["leagueId"] = json!(league_id);
+        request["seasonId"] = current["league"]["seasonId"].clone();
+        request["expectedRevision"] = current["league"]["revision"].clone();
+        if !request["type"].as_str().unwrap().starts_with("preview") {
+            request["operationId"] = json!(uuid());
+        }
+        act(vault, session, request)
+    };
+    let previewed = send(
+        &source,
+        &owner.session,
+        id,
+        json!({"type":"previewRegistrations","rows":rows}),
+    );
+    send(
+        &source,
+        &owner.session,
+        id,
+        json!({"type":"applyRegistrations","rows":rows,"previewToken":previewed["previewToken"]}),
+    );
+    let current = read(&source, &owner.session, id);
+    let division = &current["divisions"][0]["id"];
+    send(
+        &source,
+        &owner.session,
+        id,
+        json!({"type":"renameDivision","divisionId":division,"name":"Falcons","genderPolicy":"coed"}),
+    );
+    let image = json!({"name":"U10","genderPolicy":null,"importAliases":[]});
+    let mut change = json!({"seasonId":league["seasonId"],"divisionId":division,"before":image,"after":{"name":"Falcons","genderPolicy":"coed","importAliases":["U10"]}});
+    history::validate_change("renameDivision", &change).unwrap();
+    change["before"]
+        .as_object_mut()
+        .unwrap()
+        .remove("genderPolicy");
+    assert!(history::validate_change("renameDivision", &change).is_err());
+    export(&source, &owner.session, id, &f.file());
+    let copy = f.vault("division-identity-copy");
+    let recipient = copy
+        .create("Receiving registrar".into(), None, None)
+        .unwrap();
+    let reviewed = preview(&copy, &recipient.session, None, &f.file());
+    let saved = confirm(&copy, &recipient.session, &reviewed, &uuid(), &[]).unwrap();
+    copy.lock(&recipient.session).unwrap();
+    drop(copy);
+    let copy = f.vault("division-identity-copy");
+    let unlocked = copy.unlock(recipient.profile.id, None).unwrap();
+    let copied_id = saved["leagueId"].as_str().unwrap();
+    let reviewed = send(
+        &copy,
+        &unlocked.session,
+        copied_id,
+        json!({"type":"previewRegistrations","rows":rows}),
+    );
+    send(
+        &copy,
+        &unlocked.session,
+        copied_id,
+        json!({"type":"applyRegistrations","rows":rows,"previewToken":reviewed["previewToken"]}),
+    );
+    let restored = read(&copy, &unlocked.session, copied_id);
+    assert_eq!(restored["divisions"].as_array().unwrap().len(), 1);
+    let new = &restored["divisions"][0];
+    assert_ne!(new["id"], *division);
+    assert_eq!(new["name"], "Falcons");
+    assert_eq!(new["importAliases"], json!(["U10"]));
+    assert_eq!(restored["players"].as_array().unwrap().len(), 1);
+    assert_eq!(restored["players"][0]["division_id"], new["id"]);
+}

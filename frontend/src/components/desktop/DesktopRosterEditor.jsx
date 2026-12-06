@@ -18,6 +18,17 @@ import DesktopTeamActions from './DesktopTeamActions.jsx';
 import DesktopRecordHistory from './DesktopRecordHistory.jsx';
 import DesktopPlayerStatus from './DesktopPlayerStatus.jsx';
 
+function suggestedTeamName(team, division) {
+  for (const alias of division.importAliases ?? []) {
+    const prefix = alias + ' Team ';
+    if (team.name.startsWith(prefix)) {
+      const number = team.name.slice(prefix.length);
+      if (/^(?:0[1-9]|[1-9]\d+)$/.test(number)) return division.name + ' Team ' + number;
+    }
+  }
+  return null;
+}
+
 export default function DesktopRosterEditor({
   client,
   facilityClient = undefined,
@@ -343,6 +354,39 @@ export default function DesktopRosterEditor({
           {saved.length > 0 && (
             <section className="local-fields" aria-labelledby="saved-rosters">
               <h3 id="saved-rosters">Saved teams</h3>
+              {saved.some((team) => suggestedTeamName(team, division)) && (
+                <details>
+                  <summary>Review generated team names</summary>
+                  <ul>
+                    {saved.map((team) => {
+                      const name = suggestedTeamName(team, division);
+                      if (!name) return null;
+                      return (
+                        <li key={team.id}>
+                          <Button
+                            variant="secondary"
+                            disabled={action.busy}
+                            onClick={() =>
+                              void action.run(async () => {
+                                await client.renameTeam(
+                                  snapshot.league.id,
+                                  snapshot.league.seasonId,
+                                  snapshot.league.revision,
+                                  { teamId: team.id, name },
+                                  crypto.randomUUID()
+                                );
+                                onSaved('Team renamed to ' + name + '.');
+                              })
+                            }
+                          >
+                            Rename {team.name} to {name}
+                          </Button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </details>
+              )}
               <ul className="local-list">
                 {saved.map((team) => (
                   <li className="local-row" key={team.id}>

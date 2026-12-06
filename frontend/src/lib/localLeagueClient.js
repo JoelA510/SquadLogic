@@ -91,7 +91,8 @@ export function createLocalLeagueClient(session, invoke = invokeDesktop, boundSe
       divisionId,
       rosterLimits,
       operationId = crypto.randomUUID(),
-      clearPlayFormat = false
+      clearPlayFormat = false,
+      formatOnly = false
     ) =>
       action({
         type: 'saveDivisionRosterLimits',
@@ -100,6 +101,7 @@ export function createLocalLeagueClient(session, invoke = invokeDesktop, boundSe
         divisionId,
         rosterLimits,
         ...(clearPlayFormat && { clearPlayFormat: true }),
+        ...(formatOnly && { formatOnly: true }),
         operationId,
       }),
     previewRegistrations: (leagueId, expectedRevision, rows) =>

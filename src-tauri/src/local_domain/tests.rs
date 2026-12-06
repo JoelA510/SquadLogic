@@ -1,6 +1,53 @@
 use super::*;
 
 #[test]
+fn editing_only_a_format_preserves_the_presence_of_numeric_overrides() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db).unwrap();
+    let league = create(&mut db);
+    let request = reviewed(&mut db, import(&league, 0, json!([player("17", "River")])));
+    dispatch(&mut db, PROFILE, request).unwrap();
+    let division = opened(&mut db, &league)["divisions"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let stored = |db: &Connection| {
+        let raw: Option<String> = db
+            .query_row(
+                "SELECT roster_limits FROM local_divisions WHERE id=?",
+                [&division],
+                |row| row.get(0),
+            )
+            .unwrap();
+        raw.map(|text| serde_json::from_str::<Value>(&text).unwrap())
+    };
+    let limits = json!({"minRosterSize":10,"targetTeamSize":12,"maxRosterSize":14});
+    let set = |revision, format: Option<&str>, format_only| {
+        let mut input = limits.clone();
+        if let Some(format) = format {
+            input["playFormat"] = json!(format);
+        }
+        json!({"type":"saveDivisionRosterLimits","leagueId":league["id"],"operationId":uuid(),
+            "expectedRevision":revision,"divisionId":division,"rosterLimits":input,
+            "clearPlayFormat":format.is_none(),"formatOnly":format_only})
+    };
+    assert_eq!(stored(&db), None);
+    dispatch(&mut db, PROFILE, set(1, Some("7v6"), true)).unwrap();
+    dispatch(&mut db, PROFILE, set(2, Some("9v9"), true)).unwrap();
+    assert_eq!(stored(&db), Some(json!({"playFormat":"9v9"})));
+    let mut contradictory = set(3, Some("5v5"), true);
+    contradictory["rosterLimits"]["maxRosterSize"] = json!(15);
+    assert!(dispatch(&mut db, PROFILE, contradictory)
+        .unwrap_err()
+        .starts_with("INVALID"));
+    dispatch(&mut db, PROFILE, set(3, None, true)).unwrap();
+    assert_eq!(stored(&db), None);
+    dispatch(&mut db, PROFILE, set(4, Some("7v7"), false)).unwrap();
+    dispatch(&mut db, PROFILE, set(5, None, true)).unwrap();
+    assert_eq!(stored(&db), Some(limits));
+}
+
+#[test]
 fn play_format_survives_older_size_edits_until_explicitly_cleared() {
     let mut db = Connection::open_in_memory().unwrap();
     migrate(&mut db).unwrap();

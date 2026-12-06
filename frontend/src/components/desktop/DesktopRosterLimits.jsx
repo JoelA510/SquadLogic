@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { parseAgeNumbersFromName } from '@squadlogic/core/ageGroups.js';
-import { deriveDivisionRosterConfigs } from '@squadlogic/core/rosterSizing.js';
+import { calculateMaxRosterSize, parsePlayableCount } from '@squadlogic/core/rosterSizing.js';
 import Button from '../ui/Button.jsx';
 import { useDesktopAction } from './useDesktopAction.js';
 
@@ -34,17 +34,13 @@ export default function DesktopRosterLimits({
   const [operationId, setOperation] = useState(() => crypto.randomUUID());
   const action = useDesktopAction();
   const age = division.max_age ?? parseAgeNumbersFromName(division.name)?.maxAge;
-  const suggested = division.practice_only
-    ? 'Minis'
-    : Number.isInteger(age) && age > 0
+  const suggested =
+    Number.isInteger(age) && age > 0
       ? formatsByAge.find(([upper]) => age <= upper)?.[1]
       : undefined;
   const format = limits.playFormat || suggested;
-  const match = format?.match(/\b([1-9]\d?)\s*v\s*\1\b/i);
-  const guideline = match
-    ? deriveDivisionRosterConfigs([{ id: division.id, playFormat: match[0] }])[division.id]
-        .maxRosterSize
-    : null;
+  const count = format ? parsePlayableCount(format, { invalidCountAsNull: true }) : null;
+  const guideline = count === null ? null : calculateMaxRosterSize(count);
   function changeLimits(next) {
     setLimits(next);
     onPreview(next);
@@ -62,13 +58,15 @@ export default function DesktopRosterLimits({
         throw new Error('The target must fall between the minimum and maximum roster sizes.');
       }
       if (limits.playFormat) values.playFormat = limits.playFormat;
+      const formatOnly = fields.every(([field]) => values[field] === initial[field]);
+      const clear = Boolean(initial.playFormat && !limits.playFormat);
       await client.saveDivisionRosterLimits(
         league.id,
         league.revision,
         division.id,
         values,
         operationId,
-        ...(initial.playFormat && !limits.playFormat ? [true] : [])
+        ...(formatOnly ? [clear, true] : clear ? [true] : [])
       );
       onSaved('Roster limits saved for ' + division.name + '.');
     });
@@ -110,7 +108,7 @@ export default function DesktopRosterLimits({
             {format ? (
               <p>
                 {format}
-                {!limits.playFormat && !division.practice_only ? ' based on age' : ''}
+                {!limits.playFormat ? ' based on age' : ''}
                 {guideline
                   ? ' · roster guideline of ' + guideline + ' players per team.'
                   : ' · use the division’s own roster limits.'}

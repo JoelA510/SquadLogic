@@ -166,6 +166,7 @@ pub(super) fn save(
     division: &str,
     mut limits: RosterLimits,
     clear_play_format: bool,
+    format_only: bool,
     revision: i64,
 ) -> Result<(Value, Value)> {
     limits.validate()?;
@@ -179,16 +180,40 @@ pub(super) fn save(
         .ok_or_else(|| {
             Error("NOT_FOUND: This division does not belong to the selected season.".into())
         })?;
-    let before = effective(previous)?;
+    let previous: Option<Value> = previous.as_deref().map(serde_json::from_str).transpose()?;
+    let before = match previous.as_ref() {
+        Some(value) => stored_limits(value)?,
+        None => default_limits(),
+    };
+    if format_only
+        && (limits.min_roster_size != before.min_roster_size
+            || limits.max_roster_size != before.max_roster_size
+            || limits.target_team_size != before.target_team_size)
+    {
+        return Err(invalid(
+            "A format-only change must keep the current roster sizes.",
+        ));
+    }
     if clear_play_format && limits.play_format.is_some() {
         return Err(invalid("Choose either a format or the age guideline."));
     }
     if !clear_play_format && limits.play_format.is_none() {
         limits.play_format.clone_from(&before.play_format);
     }
+    let configured = previous
+        .as_ref()
+        .is_some_and(|value| value.get("minRosterSize").is_some());
+    let stored = if format_only && !configured {
+        limits
+            .play_format
+            .as_ref()
+            .map(|format| json!({"playFormat":format}).to_string())
+    } else {
+        Some(serde_json::to_string(&limits)?)
+    };
     db.execute(
         "UPDATE local_divisions SET roster_limits=? WHERE id=? AND season_id=?",
-        params![serde_json::to_string(&limits)?, division, season],
+        params![stored, division, season],
     )?;
     Ok((
         json!({"divisionId":division,"revision":revision,"rosterLimits":limits}),

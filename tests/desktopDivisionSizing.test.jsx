@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { assessTeamCount } from '@squadlogic/core/rosterSizing.js';
+import DesktopRosterLimits from '../frontend/src/components/desktop/DesktopRosterLimits.jsx';
 import DesktopRosterEditor from '../frontend/src/components/desktop/DesktopRosterEditor.jsx';
 import DesktopRosterBalance from '../frontend/src/components/desktop/DesktopRosterBalance.jsx';
 
@@ -255,7 +256,51 @@ it('previews the age guideline and saves an explicit format without enforcing it
       3,
       division.id,
       { ...division.rosterLimits, playFormat: '9v9' },
-      expect.any(String)
+      expect.any(String),
+      false,
+      true
     )
   );
 });
+
+it.each([
+  ['7v6', '7v6 · roster guideline of 12', true],
+  ['0v0', '0v0 · use the division’s own roster limits', false],
+  [null, '9v9 based on age · roster guideline of 16', false],
+])(
+  'uses the shared count and age for a practice-only division with format %s',
+  (format, text, warn) => {
+    render(
+      <DesktopRosterLimits
+        division={{
+          id: 'junior',
+          name: 'U12',
+          practice_only: true,
+          rosterLimits: {
+            minRosterSize: 10,
+            targetTeamSize: 12,
+            maxRosterSize: 14,
+            ...(format && { playFormat: format }),
+          },
+        }}
+        league={{ id: 'league', revision: 1 }}
+        teams={[
+          {
+            id: 'river',
+            name: 'River',
+            playerIds: Array.from({ length: 13 }, (_, i) => String(i)),
+          },
+        ]}
+        client={{}}
+        onSaved={vi.fn()}
+        onPreview={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByText('Roster limits for U12'));
+    expect(screen.getByText(text, { exact: false })).toBeVisible();
+    if (warn) {
+      expect(screen.getByText(/River has 13 players, above the 7v6 guideline of 12/)).toBeVisible();
+      expect(screen.getByText(/maximum of 14 exceeds the 7v6 guideline of 12/)).toBeVisible();
+    }
+  }
+);

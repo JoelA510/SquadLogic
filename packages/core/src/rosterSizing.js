@@ -18,9 +18,10 @@ export const DEFAULT_ROSTER_LIMITS = Object.freeze({
  * limits apply instead (`deriveDivisionRosterConfigs`).
  *
  * @param {string} playFormat - Format describing on-field players per side.
+ * @param {{invalidCountAsNull?: boolean}} [options] - A display-only guideline can fall back to the division's settings.
  * @returns {number|null}
  */
-export function parsePlayableCount(playFormat) {
+export function parsePlayableCount(playFormat, { invalidCountAsNull = false } = {}) {
   if (typeof playFormat !== 'string') {
     throw new TypeError('playFormat must be a string');
   }
@@ -37,6 +38,7 @@ export function parsePlayableCount(playFormat) {
 
   const playable = Number.parseInt(match[1], 10);
   if (!Number.isFinite(playable) || playable <= 0) {
+    if (invalidCountAsNull) return null;
     throw new Error(`invalid playable count extracted from format: ${playFormat}`);
   }
 

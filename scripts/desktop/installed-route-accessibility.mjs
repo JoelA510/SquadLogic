@@ -3,6 +3,87 @@ import axe from 'axe-core';
 import { expect } from '@playwright/test';
 import { DESKTOP_SECTIONS } from '../../frontend/src/constants/desktopNavigation.js';
 
+// Compare the pixels of the focused ring with the same focused control painted with its
+// resting outline and shadow. This also detects rings drawn by a containing label or group.
+async function hasPaintedFocus(page) {
+  const marker = 'data-squadlogic-focus-probe';
+  const freeze = await page.addStyleTag({ content: '* { transition: none !important; }' });
+  try {
+    const probes = await page.evaluate((marker) => {
+      const target = document.activeElement;
+      if (
+        !(target instanceof HTMLElement) ||
+        !target.matches(':focus-visible') ||
+        !target.getClientRects().length ||
+        getComputedStyle(target).visibility !== 'visible'
+      )
+        return null;
+      const chain = [];
+      for (let node = target; node; node = node.parentElement) chain.push(node);
+      const ring = (node) => {
+        const css = getComputedStyle(node);
+        return { outline: css.outline, offset: css.outlineOffset, shadow: css.boxShadow };
+      };
+      const focused = chain.map(ring);
+      target.blur();
+      const resting = chain.map(ring);
+      target.focus({ preventScroll: true });
+      if (document.activeElement !== target) return null;
+      const candidates = [];
+      for (const [i, node] of chain.entries()) {
+        const on = focused[i],
+          off = resting[i];
+        if (on.outline === off.outline && on.offset === off.offset && on.shadow === off.shadow)
+          continue;
+        const rect = node.getBoundingClientRect();
+        const x = Math.max(0, Math.floor(rect.left) - 8),
+          y = Math.max(0, Math.floor(rect.top) - 8);
+        const width = Math.min(innerWidth, Math.ceil(rect.right) + 8) - x;
+        const height = Math.min(innerHeight, Math.ceil(rect.bottom) + 8) - y;
+        if (width <= 0 || height <= 0) continue;
+        node.setAttribute(marker, String(i));
+        candidates.push({
+          clip: { x, y, width, height },
+          resting: `[${marker}="${i}"] { outline: ${off.outline} !important;
+          outline-offset: ${off.offset} !important; box-shadow: ${off.shadow} !important; }`,
+        });
+      }
+      return candidates;
+    }, marker);
+    for (const probe of probes ?? []) {
+      const options = { clip: probe.clip, animations: 'disabled', caret: 'hide' };
+      const focused = await page.screenshot(options);
+      const resting = await page.screenshot({ ...options, style: probe.resting });
+      if (!focused.equals(resting)) return true;
+    }
+    return false;
+  } finally {
+    await page
+      .locator('[' + marker + ']')
+      .evaluateAll((nodes, attr) => nodes.forEach((node) => node.removeAttribute(attr)), marker);
+    await freeze.evaluate((node) => node.remove());
+  }
+}
+
+async function checkFocusIndicator(page, label, plant) {
+  assert.ok(await hasPaintedFocus(page), 'No painted keyboard focus on ' + label);
+  if (!plant) return;
+  // The focused element still matches :focus-visible and has a nonzero outline width.
+  // The transparent ring must produce no visible change on the control or its wrapper.
+  const suppressed = await page.addStyleTag({
+    content: `
+    * { outline: none !important; box-shadow: none !important; }
+    :focus-visible, :focus-within { outline: 2px solid transparent !important; }
+  `,
+  });
+  try {
+    assert.ok(await page.evaluate(() => document.activeElement.matches(':focus-visible')));
+    assert.equal(await hasPaintedFocus(page), false, 'An invisible ring passed on ' + label);
+  } finally {
+    await suppressed.evaluate((node) => node.remove());
+  }
+}
+
 export async function checkRouteAccessibility(page) {
   const nav = page.getByRole('navigation', { name: 'Primary', exact: true });
   const themeOfPage = async () =>
@@ -32,10 +113,10 @@ export async function checkRouteAccessibility(page) {
       await page.keyboard.press('Tab');
       await page.keyboard.press('Shift+Tab');
       await expect(link).toBeFocused();
-      assert.equal(
-        await link.evaluate((a) => a.matches(':focus-visible')),
-        true,
-        'Keyboard focus on ' + section.label
+      await checkFocusIndicator(
+        page,
+        section.label + ' navigation link in ' + theme,
+        section === DESKTOP_SECTIONS[0]
       );
       await link.press('Enter');
       await expect(
@@ -52,16 +133,11 @@ export async function checkRouteAccessibility(page) {
         await page.keyboard.press('Tab');
       }
       assert.ok(await contentFocused(), 'Tab could not reach ' + section.label);
-      assert.ok(
-        await page.evaluate(() => {
-          const target = document.activeElement;
-          return (
-            target.matches(':focus-visible') &&
-            target.getClientRects().length > 0 &&
-            getComputedStyle(target).visibility === 'visible'
-          );
-        }),
-        'Keyboard focus is hidden on ' + section.label
+      // The file picker draws its ring on the surrounding label.
+      await checkFocusIndicator(
+        page,
+        section.label + ' content in ' + theme,
+        section.path === '/coaches'
       );
       const audit = await page.evaluate(async () => {
         await document.fonts.ready;

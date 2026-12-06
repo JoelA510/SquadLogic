@@ -465,9 +465,10 @@ pub(super) fn template_record(
             "day_of_week"
         };
         let field = proposed["field_id"].as_str();
+        let settings = seasons::settings(db, season)?;
         let latest_use = match proposed["slot_date"].as_str() {
             Some(day) => {
-                if seasons::settings(db, season)?.is_none() {
+                if settings.is_none() {
                     return Err(invalid(
                         "Set both season dates before importing weekly game availability.",
                     ));
@@ -477,7 +478,7 @@ pub(super) fn template_record(
             None => proposed["valid_until"]
                 .as_str()
                 .map(str::to_owned)
-                .or(seasons::settings(db, season)?.map(|s| s.end_date)),
+                .or_else(|| settings.as_ref().map(|s| s.end_date.clone())),
         };
         let retirement: Option<String> = db.query_row(
             "SELECT min(until) FROM (SELECT json_extract(f.data,'$.effective_to') AS until FROM local_fields f WHERE f.id=?1 AND f.league_id=?2
@@ -488,25 +489,48 @@ pub(super) fn template_record(
                 "This window extends beyond the field or venue retirement.",
             ));
         }
-        let overlap = db.query_row(
-            &format!(
-                "SELECT EXISTS(SELECT 1 FROM {table} WHERE league_id=?1 AND {} AND field_id=?3
-             AND id IS NOT ?4 AND json_extract(data,'$.{day_key}')=?5
-             AND json_extract(data,'$.start_time')<?6 AND ?7<json_extract(data,'$.end_time'))",
-                availability::predicate(table, "?2")
-            ),
-            params![
-                league,
-                season,
-                field,
-                original_id,
-                proposed[day_key].as_str(),
-                proposed["end_time"].as_str(),
-                proposed["start_time"].as_str()
-            ],
-            |r| r.get::<_, bool>(0),
-        )?;
-        if overlap {
+        let mut matches = db.prepare(&format!(
+            "SELECT json_extract(data,'$.valid_from'),json_extract(data,'$.valid_until')
+             FROM {table} WHERE league_id=?1 AND {} AND field_id=?3 AND id IS NOT ?4
+             AND json_extract(data,'$.{day_key}')=?5
+             AND json_extract(data,'$.start_time')<?6 AND ?7<json_extract(data,'$.end_time')",
+            availability::predicate(table, "?2")
+        ))?;
+        let mut windows = matches.query(params![
+            league,
+            season,
+            field,
+            original_id,
+            proposed[day_key].as_str(),
+            proposed["end_time"].as_str(),
+            proposed["start_time"].as_str()
+        ])?;
+        while let Some(other) = windows.next()? {
+            if let Some(day) = proposed["day_of_week"].as_str() {
+                let other_start: Option<String> = other.get(0)?;
+                let other_end: Option<String> = other.get(1)?;
+                let first = [
+                    other_start.as_deref(),
+                    proposed["valid_from"].as_str(),
+                    settings.as_ref().map(|s| s.start_date.as_str()),
+                ]
+                .into_iter()
+                .flatten()
+                .max();
+                let last = [
+                    other_end.as_deref(),
+                    proposed["valid_until"].as_str(),
+                    settings.as_ref().map(|s| s.end_date.as_str()),
+                ]
+                .into_iter()
+                .flatten()
+                .min();
+                if let (Some(first), Some(last)) = (first, last) {
+                    if !scheduling::practice_has_occurrence(first, last, day)? {
+                        continue;
+                    }
+                }
+            }
             return Err(invalid(
                 "This window overlaps existing availability. Review it in Fields.",
             ));

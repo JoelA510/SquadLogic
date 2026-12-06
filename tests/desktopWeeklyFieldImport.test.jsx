@@ -58,4 +58,25 @@ it('reviews the sample before writing and validates a receipt spanning several n
   expect(
     changes[0].edits.filter((e) => e.record.kind === 'gameSlot').map((e) => e.record.slot_date)
   ).toEqual(['2027-04-03', '2027-04-10']);
+  const saved = changes[0].edits.map(({ newId, record }) => ({ ...record, id: newId }));
+  client.readFacilities.mockResolvedValue({
+    leagueId: id,
+    seasonId,
+    revision: 3,
+    locations: saved.filter((r) => r.kind === 'location'),
+    fields: saved.filter((r) => r.kind === 'field'),
+    gameSlots: saved.filter((r) => r.kind === 'gameSlot'),
+    practiceSlots: saved.filter((r) => r.kind === 'practiceSlot'),
+  });
+  const revised = (
+    await readFile('frontend/public/templates/squadlogic-weekly-fields.csv', 'utf8')
+  ).replace('Monday,16:00,18:00', 'Monday,16:30,18:00');
+  fireEvent.change(screen.getByLabelText('Weekly field file'), {
+    target: { files: [new File([revised], 'revised.csv')] },
+  });
+  const single = within(await screen.findByRole('region', { name: 'Weekly field import review' }));
+  expect(single.getByText('1 change to save. 0 rows excluded.')).toBeVisible();
+  fireEvent.click(single.getByRole('checkbox'));
+  fireEvent.click(single.getByRole('button', { name: 'Apply field import' }));
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith('Field import saved 1 change.'));
 });

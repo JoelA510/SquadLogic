@@ -123,3 +123,57 @@ it.each(['practice', 'game'])(
     ).toEqual([]);
   }
 );
+
+it('retimes practices only against dates sharing the same weekday, including pending rows', () => {
+  const data = rows({ day: 'Monday', type: 'practice' });
+  const base = plan(data).changes.map((x) => x.record);
+  const initial = base.find((x) => x.kind === 'practiceSlot');
+  const early = { ...initial, valid_from: '2027-04-01', valid_until: '2027-04-10' };
+  const late = {
+    ...initial,
+    id: 'late',
+    division_id: 'u12',
+    start_time: '12:00',
+    end_time: '13:00',
+    valid_from: '2027-04-09',
+    valid_until: '2027-04-30',
+  };
+  const divisions = [
+    { id: 'u10', name: 'U10' },
+    { id: 'u12', name: 'U12' },
+  ];
+  const retime = (slots, hour, both = false) => {
+    const edit = { day: 'Monday', type: 'practice', start: hour + ':00', end: hour + ':45' };
+    return planWeeklyFieldImport(
+      rows(edit, ...(both ? [{ ...edit, division_name: 'U12' }] : [])),
+      league,
+      divisions,
+      { locations: [base[0]], fields: [base[1]], practiceSlots: slots, gameSlots: [] },
+      () => crypto.randomUUID()
+    );
+  };
+  // April 9–10 overlap on Friday and Saturday only.
+  expect(retime([early, late], '12').rows[0].errors).toEqual([]);
+  expect(retime([early, late], '11', true).rows.flatMap((row) => row.errors)).toEqual([]);
+  const untilMonday = { ...early, valid_until: '2027-04-12' };
+  expect(retime([untilMonday, late], '12').rows[0].errors.join()).toMatch(/overlap/);
+  expect(retime([untilMonday, late], '11', true).rows[1].errors.join()).toMatch(/overlap/);
+  expect(
+    retime(
+      [
+        { ...early, valid_until: null },
+        { ...late, valid_from: '2027-04-13' },
+      ],
+      '12'
+    ).rows[0].errors
+  ).toEqual([]);
+  expect(
+    retime(
+      [
+        { ...early, valid_until: null },
+        { ...late, valid_from: null },
+      ],
+      '12'
+    ).rows[0].errors.join()
+  ).toMatch(/overlap/);
+});

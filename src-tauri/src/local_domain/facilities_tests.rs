@@ -421,3 +421,64 @@ fn weekly_template_keeps_existing_names_windows_and_retirement_dates() {
     assert_eq!(intact["practiceSlots"].as_array().unwrap().len(), 1);
     assert_eq!(intact["locations"][0]["effective_to"], "2027-10-01");
 }
+
+#[test]
+fn weekly_practice_retime_checks_shared_mondays_and_keeps_date_limits() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db).unwrap();
+    let league = make(&mut db, "Bounded practices");
+    let (l, s) = (&league["id"], &league["seasonId"]);
+    let park = call(
+        &mut db,
+        facility(l, s, 0, json!({"kind":"location","name":"Park"})),
+    );
+    let ground = call(
+        &mut db,
+        facility(
+            l,
+            s,
+            1,
+            json!({"kind":"field","name":"East","location_id":park["id"],"active":true,"supports_halves":false,"priority_rating":1}),
+        ),
+    );
+    let slot = |time: &str, end: &str, from: &str, until: &str| json!({"kind":"practiceSlot","field_id":ground["id"],"start_time":time,"end_time":end,"day_of_week":"mon","capacity":1,"valid_from":from,"valid_until":until});
+    let mut early = slot("09:00", "10:00", "2027-04-01", "2027-04-10");
+    let saved = call(&mut db, facility(l, s, 2, early.clone()));
+    call(
+        &mut db,
+        facility(l, s, 3, slot("12:00", "13:00", "2027-04-09", "2027-04-30")),
+    );
+    call(
+        &mut db,
+        facility(l, s, 4, slot("15:00", "16:00", "2027-04-05", "2027-04-05")),
+    );
+    early["id"] = saved["id"].clone();
+    let review = |record: &Value| json!({"type":"previewFieldTemplate","leagueId":l,"seasonId":s,"expectedRevision":5,"edits":[{"line":2,"newId":null,"record":record}]});
+    early["start_time"] = json!("15:10");
+    early["end_time"] = json!("15:50");
+    assert!(call(&mut db, review(&early))["blocked"][0]["reason"]
+        .as_str()
+        .unwrap()
+        .contains("overlap"));
+    early["start_time"] = json!("12:10");
+    early["end_time"] = json!("12:50");
+    let mut request = review(&early);
+    let preview = call(&mut db, request.clone());
+    assert!(
+        preview["blocked"].as_array().unwrap().is_empty(),
+        "{preview}"
+    );
+    request["type"] = json!("applyFieldTemplate");
+    request["operationId"] = json!(op());
+    request["previewToken"] = preview["previewToken"].clone();
+    call(&mut db, request);
+    let facilities = read(&mut db, l, s);
+    let moved = facilities["practiceSlots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == saved["id"])
+        .unwrap();
+    assert_eq!(moved["start_time"], "12:10");
+    assert_eq!(moved["valid_until"], "2027-04-10");
+}

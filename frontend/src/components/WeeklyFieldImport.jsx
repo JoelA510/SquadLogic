@@ -7,6 +7,10 @@ import { useDesktopAction } from './desktop/useDesktopAction.js';
 import { readWeeklyFieldRows } from '../utils/weeklyFieldFile.js';
 import { importFileSizeProblem } from '../utils/importFileLimits.js';
 
+function countLabel(count, word) {
+  return count + ' ' + word + (count === 1 ? '' : 's');
+}
+
 function windowRows(matrix) {
   const [headers, ...cells] = matrix;
   if (!headers || headers.some((header) => typeof header !== 'string' || !header.trim()))
@@ -194,7 +198,8 @@ export default function WeeklyFieldImport({ snapshot, client, onSaved }) {
         <section aria-label="Weekly field import review">
           <h3>Review {source}</h3>
           <p>
-            {review.changes.length} changes to save. {excluded.length} rows excluded.
+            {countLabel(review.changes.length, 'change')} to save.{' '}
+            {countLabel(excluded.length, 'row')} excluded.
           </p>
           <ol>
             {review.rows.map((r) => (
@@ -330,7 +335,7 @@ export default function WeeklyFieldImport({ snapshot, client, onSaved }) {
                     setReview(null);
                     setBook(null);
                     setRows(null);
-                    onSaved('Field import saved ' + receipt.applied + ' changes.');
+                    onSaved('Field import saved ' + countLabel(receipt.applied, 'change') + '.');
                   })
                 }
               >

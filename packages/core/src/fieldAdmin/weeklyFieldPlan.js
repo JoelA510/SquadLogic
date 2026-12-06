@@ -1,3 +1,4 @@
+import { practiceWindowsOverlap } from '../practiceImport/slotKey.js';
 import { fromDayNumber, isoDayOfWeek, isoDayOfWeekName, toDayNumber } from './consequences.js';
 
 const folded = (value) => value.trim().toLowerCase();
@@ -16,6 +17,16 @@ function calendarDates(league, day) {
   if (!dates.length)
     throw new FieldWindowError('No such weekday falls within the selected season.');
   return dates;
+}
+
+function practiceWindow(slot, season) {
+  return {
+    day: slot.day_of_week,
+    startTime: slot.start_time,
+    endTime: slot.end_time,
+    validFrom: [slot.valid_from, season.startDate].filter(Boolean).sort().at(-1) ?? null,
+    validUntil: [slot.valid_until, season.endDate].filter(Boolean).sort()[0] ?? null,
+  };
 }
 
 function exactlyOne(rows, description) {
@@ -172,7 +183,14 @@ export function planWeeklyFieldImport(rows, league, divisions, facilities, creat
         const slotKind = kind === 'gameSlot' ? 'game' : 'practice';
         const unique = demand.get(bucket(row.value, slotKind)).size === 1 && matches.length === 1;
         const candidate = exact ?? (unique ? matches[0] : null);
-        const overlaps = (x) => x.start_time < end && start < x.end_time;
+        const proposedPractice =
+          kind === 'practiceSlot'
+            ? practiceWindow({ ...candidate, ...slotBase, day_of_week: day }, league)
+            : null;
+        const overlaps = (slot) =>
+          proposedPractice
+            ? practiceWindowsOverlap(proposedPractice, practiceWindow(slot, league))
+            : slot.start_time < end && start < slot.end_time;
         if (onGround.some((slot) => slot.id !== candidate?.id && overlaps(slot)))
           throw new FieldWindowError(
             'An existing window overlaps these times. Review it in Fields before importing.'

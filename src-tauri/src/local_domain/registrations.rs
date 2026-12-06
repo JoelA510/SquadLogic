@@ -249,6 +249,37 @@ pub(super) fn review_token(
     Ok(format!("{:x}", Sha256::digest(data)))
 }
 
+pub(super) fn assign_division(
+    db: &Connection,
+    profile: &str,
+    season: &str,
+    player: &str,
+    division: &str,
+    revision: i64,
+) -> Result<(Value, Value)> {
+    let name: String = db
+        .query_row(
+            "SELECT name FROM local_divisions WHERE id=? AND season_id=?",
+            params![super::id(division)?, season],
+            |row| row.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| invalid("Choose a division in the selected season."))?;
+    let changed = db.execute(
+        "UPDATE local_players SET division_id=?1,attributes=json_set(attributes,'$.division_name',?2),
+         modified_by=?3,modified_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id=?4 AND season_id=?5 AND division_id IS NULL",
+        params![division, name, profile, super::id(player)?, season],
+    )?;
+    if changed != 1 {
+        return Err(invalid("Choose a player without a division in the selected season. Reload to see the current assignment."));
+    }
+    Ok((
+        json!({"id":player,"divisionId":division,"revision":revision}),
+        json!({"action":"player.division_assigned","seasonId":season,"playerId":player,"before":null,"after":{"divisionId":division}}),
+    ))
+}
+
 fn known_status(value: &str) -> bool {
     matches!(value, "active" | "pending" | "inactive" | "waitlist")
 }

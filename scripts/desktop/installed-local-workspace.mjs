@@ -198,7 +198,7 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
         p.first,
         p.last,
         index === 0 ? '2019-02-01' : '2016-02-01',
-        'U10',
+        index === fixture.length - 1 ? '' : 'U10',
         '',
         index % 2 ? 'Male' : 'Female',
       ].join(',')
@@ -238,6 +238,17 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     await page
       .getByRole('combobox', { name: 'Division', exact: true })
       .selectOption({ label: 'U10' });
+    const unassigned = page.getByRole('region', { name: 'Players without a division' });
+    const selected = fixture.at(-1);
+    await expect(
+      unassigned.getByText(selected.first + ' ' + selected.last, { exact: true })
+    ).toBeVisible();
+    await unassigned.getByRole('button', { name: 'Assign a division' }).press('Enter');
+    await unassigned.getByRole('combobox').selectOption({ label: 'U10' });
+    await unassigned.getByRole('button', { name: 'Save division assignment' }).press('Enter');
+    await expect(unassigned).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Review roster' })).toBeVisible();
+    await expect(page.locator('button[data-team-id]')).toHaveCount(0);
     await page.getByText('Roster limits for U10', { exact: true }).click();
     await page.getByLabel('Minimum players per team', { exact: true }).fill('10');
     await page.getByLabel('Target players per team', { exact: true }).fill('12');

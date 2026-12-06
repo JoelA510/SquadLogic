@@ -54,6 +54,20 @@ function setup(client, onSaved = vi.fn()) {
   return onSaved;
 }
 describe('local record history', () => {
+  it('labels a registration division change and keeps roster restore actions off that event', async () => {
+    setup({
+      list: vi.fn().mockResolvedValue({
+        ...page,
+        entries: [
+          { ...entry, action: 'setPlayerDivision', before: null, after: { divisionId: team } },
+        ],
+      }),
+    });
+    fireEvent.click(await screen.findByText(/Lake admin · Division assigned/));
+    expect(screen.getByText('West')).toBeVisible();
+    expect(screen.getByText('Registration division assignment')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Review before values' })).toBeNull();
+  });
   it('identifies the archive actor and requires a separate confirmation before restoring an affected roster', async () => {
     const client = {
       list: vi.fn().mockResolvedValue(page),

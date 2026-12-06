@@ -12,6 +12,7 @@ import PlacementReviewList from '../teaming/PlacementReviewList.jsx';
 import PlayUpList from '../teaming/PlayUpList.jsx';
 import Button from '../ui/Button.jsx';
 import { useDesktopAction } from './useDesktopAction.js';
+import DesktopUnassignedPlayers from './DesktopUnassignedPlayers.jsx';
 import DesktopRosterLimits from './DesktopRosterLimits.jsx';
 import DesktopTeamActions from './DesktopTeamActions.jsx';
 import DesktopRecordHistory from './DesktopRecordHistory.jsx';
@@ -82,7 +83,7 @@ export default function DesktopRosterEditor({
 
   function preview(source, count, proposal = null) {
     const result = proposal ?? prepareLocalTeams(source, { divisionId, teamCount: Number(count) });
-    setRequestedCount({ divisionId, value: String(count) });
+    setRequestedCount({ divisionId: result.divisionId, value: String(count) });
     setDraft({
       ...result,
       operationId: crypto.randomUUID(),
@@ -126,17 +127,56 @@ export default function DesktopRosterEditor({
   return (
     <section className="card local-panel" aria-labelledby="local-teams">
       <h2 id="local-teams">Teams</h2>
-      {undivided.length > 0 && (
-        <section aria-labelledby="local-unassigned">
-          <h3 id="local-unassigned">Players without a division</h3>
-          <p>These registrations need a division before they can be placed on a team.</p>
-          <ul>
-            {undivided.map((row) => (
-              <li key={row.id}>{playerName(row.id)}</li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <DesktopUnassignedPlayers
+        players={undivided}
+        divisions={snapshot.divisions}
+        busy={action.busy}
+        clearError={action.clearError}
+        onAssign={
+          client.setPlayerDivision &&
+          (({ playerId, divisionId: chosen, operationId }) =>
+            void action.run(async () => {
+              const receipt = await client.setPlayerDivision(
+                snapshot.league.id,
+                snapshot.league.seasonId,
+                snapshot.league.revision,
+                playerId,
+                chosen,
+                operationId
+              );
+              setDraft(null);
+              const target = snapshot.divisions.find((d) => d.id === receipt.divisionId);
+              const fresh = await onPlacementSaved(
+                'Division assignment saved for ' + playerName(receipt.id) + '.'
+              );
+              if (fresh.league.revision !== receipt.revision) {
+                throw new Error(
+                  'The season changed again. Review the saved assignment and generate teams again.'
+                );
+              }
+              if (target.id === divisionId && limitsChanged) return;
+              const savedCount = fresh.teams.filter((team) => team.divisionId === target.id).length;
+              const count =
+                target.id === divisionId &&
+                Number.isInteger(Number(teamCount)) &&
+                Number(teamCount) >= Math.max(1, savedCount)
+                  ? Number(teamCount)
+                  : savedCount ||
+                    sizeLocalDivision(
+                      fresh,
+                      target,
+                      localDivisionEnrollment(fresh).get(target.id),
+                      0,
+                      null
+                    )?.recommendedTeamCount ||
+                    1;
+              const next = prepareLocalTeams(fresh, { divisionId: target.id, teamCount: count });
+              onChooseDivision(target.id);
+              onChooseTeam(null);
+              preview(fresh, count, next);
+            }))
+        }
+      />
       {snapshot.divisions.length ? (
         <>
           <form onSubmit={generate} className="local-fields">
@@ -282,7 +322,10 @@ export default function DesktopRosterEditor({
                 </section>
               )}
               <div className="local-actions">
-                <Button disabled={action.busy || !draft.teams.length} onClick={save}>
+                <Button
+                  disabled={action.busy || limitsChanged || !draft.teams.length}
+                  onClick={save}
+                >
                   Save roster
                 </Button>
                 <Button variant="secondary" disabled={action.busy} onClick={() => setDraft(null)}>

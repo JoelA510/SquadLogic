@@ -4353,3 +4353,92 @@ fn the_shared_and_local_copies_of_one_change_compare_equal_both_ways() {
     replaced_now["file"]["sha256"] = json!("d".repeat(64));
     assert!(!connected::same_content(&rows[0]["content"], &replaced_now));
 }
+
+#[test]
+fn assigned_division_and_player_history_survive_an_encrypted_copy_and_restart() {
+    let f = Fixture::new();
+    let source = f.vault("division-source");
+    let owner = source.create("Registrar".into(), None, None).unwrap();
+    let session = &owner.session;
+    let league = new_league(&source, session, "Division assignment");
+    let league_id = league["id"].as_str().unwrap();
+    let submit = |mut request: Value| {
+        request["leagueId"] = json!(league_id);
+        request["seasonId"] = league["seasonId"].clone();
+        request["expectedRevision"] =
+            read(&source, session, league_id)["league"]["revision"].clone();
+        if !request["type"].as_str().unwrap().starts_with("preview") {
+            request["operationId"] = json!(uuid());
+        }
+        act(&source, session, request)
+    };
+    let rows = json!([{"first_name":"Same","last_name":"Player","status":"active","natural_age":8},
+                      {"first_name":"Same","last_name":"Player","status":"active","natural_age":10}]);
+    let previewed = submit(json!({"type":"previewRegistrations","rows":rows}));
+    submit(
+        json!({"type":"applyRegistrations","rows":rows,"previewToken":previewed["previewToken"]}),
+    );
+    let division = submit(json!({"type":"createDivision","name":"U10"}))["divisionId"].clone();
+    let by_age = |snap: &Value, age: i64| {
+        snap["players"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["natural_age"] == age)
+            .unwrap()
+            .clone()
+    };
+    let chosen = by_age(&read(&source, session, league_id), 10)["id"].clone();
+    submit(json!({"type":"setPlayerDivision","divisionId":division,"playerId":chosen}));
+    let mut event = json!({"action":"player.division_assigned","seasonId":league["seasonId"],"playerId":chosen,"before":null,"after":{"divisionId":division}});
+    history::validate_change("setPlayerDivision", &event).unwrap();
+    event.as_object_mut().unwrap().remove("before");
+    assert!(
+        history::validate_change("setPlayerDivision", &event).is_err(),
+        "a missing old value must be refused on both sides of a transfer"
+    );
+    export(&source, session, league_id, &f.file());
+    let copy = f.vault("division-copy");
+    let recipient = copy
+        .create("Receiving registrar".into(), None, None)
+        .unwrap();
+    let reviewed = preview(&copy, &recipient.session, None, &f.file());
+    let saved = confirm(&copy, &recipient.session, &reviewed, &uuid(), &[]).unwrap();
+    copy.lock(&recipient.session).unwrap();
+    drop(copy);
+    let copy = f.vault("division-copy");
+    let unlocked = copy.unlock(recipient.profile.id, None).unwrap();
+    let restored = read(
+        &copy,
+        &unlocked.session,
+        saved["leagueId"].as_str().unwrap(),
+    );
+    assert_eq!(restored["players"].as_array().unwrap().len(), 2);
+    let selected = by_age(&restored, 10);
+    assert!(by_age(&restored, 8)["division_id"].is_null());
+    assert_ne!(selected["id"], chosen);
+    let dest = &restored["divisions"][0];
+    assert_ne!(dest["id"], division);
+    assert_eq!(selected["division_id"], dest["id"]);
+    let mut query = json!({"type":"list","leagueId":saved["leagueId"],"seasonId":restored["league"]["seasonId"],"kind":"playerAssignment","entityId":selected["id"]});
+    let versions = timeline(&copy, &unlocked.session, query.clone()).unwrap();
+    let event = versions["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["action"] == "setPlayerDivision")
+        .unwrap();
+    assert!(event["before"].is_null());
+    assert_eq!(event["after"]["divisionId"], dest["id"]);
+    assert_eq!(versions["labels"][dest["id"].as_str().unwrap()], "U10");
+    query["type"] = json!("previewRestore");
+    query["versionId"] = event["versionId"].clone();
+    query["side"] = json!("before");
+    let refused = timeline(&copy, &unlocked.session, query).unwrap();
+    assert!(refused["previewId"].is_null());
+    assert!(refused["changes"].as_array().unwrap().is_empty());
+    assert!(refused["blockedReason"]
+        .as_str()
+        .unwrap()
+        .contains("registration division"));
+}

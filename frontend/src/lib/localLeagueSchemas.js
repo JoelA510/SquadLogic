@@ -173,6 +173,7 @@ const schemas = {
   applyRegistrations: registrationReceipt,
   saveRoster: z.object({ revision: count, runId: id }),
   changeTeam: z.object({ revision: count, id }),
+  setPlayerDivision: z.object({ id, divisionId: id, revision: count }),
   setPlayerStatus: z.object({ id, revision: count, status: enrollmentStatus }),
   saveDivisionRosterLimits: z.object({ revision: count, divisionId: id, rosterLimits }),
 };
@@ -195,6 +196,10 @@ export function parseLocalLeagueResponse(request, value) {
         ['minRosterSize', 'maxRosterSize', 'targetTeamSize'].some(
           (key) => result.data.rosterLimits[key] !== request.rosterLimits[key]
         ))) ||
+    (operation === 'setPlayerDivision' &&
+      (result.data.id !== request.playerId ||
+        result.data.divisionId !== request.divisionId ||
+        result.data.revision !== request.expectedRevision + 1)) ||
     (operation === 'setPlayerStatus' &&
       (result.data.id !== request.playerId ||
         result.data.status !== request.status ||

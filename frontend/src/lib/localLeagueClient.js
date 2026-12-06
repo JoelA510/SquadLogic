@@ -20,6 +20,23 @@ export function createLocalLeagueClient(session, invoke = invokeDesktop, boundSe
       action({ type: 'createLeague', operationId, name, seasonName, seasonYear }),
     readLeague: (leagueId, seasonId = undefined) =>
       action({ type: 'readLeague', leagueId, ...(seasonId ? { seasonId } : {}) }),
+    setPlayerDivision: (
+      leagueId,
+      seasonId,
+      expectedRevision,
+      playerId,
+      divisionId,
+      operationId = crypto.randomUUID()
+    ) =>
+      action({
+        type: 'setPlayerDivision',
+        leagueId,
+        seasonId,
+        expectedRevision,
+        playerId,
+        divisionId,
+        operationId,
+      }),
     setPlayerStatus: (
       leagueId,
       seasonId,

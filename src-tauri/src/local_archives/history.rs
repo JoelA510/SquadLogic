@@ -554,6 +554,20 @@ pub(super) fn validate_change(action: &str, changes: &Value) -> Result<()> {
             }
             Ok(())
         }
+        "setPlayerDivision" => {
+            fields(
+                changes,
+                &["action", "seasonId", "playerId", "before", "after"],
+            )?;
+            fields(&changes["after"], &["divisionId"])?;
+            check(
+                changes["action"] == "player.division_assigned"
+                    && id(&changes["seasonId"])
+                    && id(&changes["playerId"])
+                    && changes.get("before") == Some(&Value::Null)
+                    && id(&changes["after"]["divisionId"]),
+            )
+        }
         "setPlayerStatus" => {
             fields(
                 changes,

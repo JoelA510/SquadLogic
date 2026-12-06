@@ -488,14 +488,24 @@ pub(super) fn template_record(
                 "This window extends beyond the field or venue retirement.",
             ));
         }
-        let overlap = db.query_row(&format!(
-            "SELECT EXISTS(SELECT 1 FROM {table} WHERE league_id=?1 AND {} AND field_id=?3 AND division_id IS ?4 AND field_subunit_id IS NULL
-             AND id IS NOT ?5 AND json_extract(data,'$.{day_key}')=?6
-             AND json_extract(data,'$.start_time')<?7 AND ?8<json_extract(data,'$.end_time'))",
-             availability::predicate(table,"?2")),
-             params![league,season,field,proposed["division_id"].as_str(),original_id,
-                proposed[day_key].as_str(),proposed["end_time"].as_str(),proposed["start_time"].as_str()],
-             |r| r.get::<_,bool>(0))?;
+        let overlap = db.query_row(
+            &format!(
+                "SELECT EXISTS(SELECT 1 FROM {table} WHERE league_id=?1 AND {} AND field_id=?3
+             AND id IS NOT ?4 AND json_extract(data,'$.{day_key}')=?5
+             AND json_extract(data,'$.start_time')<?6 AND ?7<json_extract(data,'$.end_time'))",
+                availability::predicate(table, "?2")
+            ),
+            params![
+                league,
+                season,
+                field,
+                original_id,
+                proposed[day_key].as_str(),
+                proposed["end_time"].as_str(),
+                proposed["start_time"].as_str()
+            ],
+            |r| r.get::<_, bool>(0),
+        )?;
         if overlap {
             return Err(invalid(
                 "This window overlaps existing availability. Review it in Fields.",

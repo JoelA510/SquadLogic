@@ -44,6 +44,10 @@ it('reviews the sample before writing and validates a receipt spanning several n
   });
   const review = within(await screen.findByRole('region', { name: 'Weekly field import review' }));
   expect(review.getByText('Row 4')).toBeVisible();
+  expect(review.getAllByText('Field equipment · Game equipment').length).toBeGreaterThan(0);
+  expect(review.getAllByText('Field equipment · Practice only').length).toBeGreaterThan(0);
+  expect(review.getAllByText('Division · All divisions').length).toBeGreaterThan(0);
+  expect(review.getAllByText('Half fields · No').length).toBeGreaterThan(0);
   const button = review.getByRole('button', { name: 'Apply field import' });
   expect(button).toBeDisabled();
   expect(changes).toHaveLength(0);

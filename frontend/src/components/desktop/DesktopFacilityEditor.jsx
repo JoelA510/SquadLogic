@@ -32,6 +32,7 @@ function initial(kind) {
       name: '',
       location_id: '',
       surface_type: 'Grass',
+      equipment: undefined,
       size: '11v11',
       max_age: null,
       effective_to: null,

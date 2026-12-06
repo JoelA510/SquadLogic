@@ -387,10 +387,17 @@ fn weekly_template_keeps_existing_names_windows_and_retirement_dates() {
     );
     let lesson = json!({"kind":"practiceSlot","field_id":ground["id"],"day_of_week":"sat","start_time":"09:00","end_time":"10:00","capacity":1,"valid_until":"2027-09-30"});
     call(&mut db, facility(l, s, 2, lesson.clone()));
-    let review = |record: Value| json!({"type":"previewFieldTemplate","leagueId":l,"seasonId":s,"expectedRevision":3,"edits":[{"line":2,"newId":op(),"record":record}]});
+    let division = call(
+        &mut db,
+        json!({"type":"createDivision","leagueId":l,"seasonId":s,"expectedRevision":3,"operationId":op(),"name":"Another division"}),
+    );
+    let mut other_division = lesson.clone();
+    other_division["division_id"] = division["divisionId"].clone();
+    let review = |record: Value| json!({"type":"previewFieldTemplate","leagueId":l,"seasonId":s,"expectedRevision":4,"edits":[{"line":2,"newId":op(),"record":record}]});
     for (record, reason) in [
         (venue, "already exists"),
         (lesson.clone(), "overlaps"),
+        (other_division, "overlaps"),
         (
             {
                 let mut later = lesson;

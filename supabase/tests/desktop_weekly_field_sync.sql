@@ -1,7 +1,7 @@
 BEGIN;
 \set squadlogic_fixture_include 1
 \ir _fixtures.sql
-SELECT plan(28);
+SELECT plan(37);
 \set admin '11111111-1111-1111-1111-111111111111'
 SELECT gen_random_uuid() AS org,gen_random_uuid() AS season,gen_random_uuid() AS existing,
  gen_random_uuid() AS park,gen_random_uuid() AS ground,gen_random_uuid() AS section,
@@ -31,6 +31,28 @@ GRANT SELECT ON new_fields TO authenticated;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub',:'admin',true);
 SELECT public.desktop_begin_organization_snapshot(:'org') AS frame \gset
+-- A registrar can edit a new field more than once before the first shared sync.
+SELECT gen_random_uuid() AS first_edit,gen_random_uuid() AS last_edit,gen_random_uuid() AS chain_op \gset
+WITH ground AS (SELECT content->'data' AS original FROM new_fields WHERE lineage=:'ground'),
+ images AS (SELECT original,jsonb_set(original,'{surface_type}','"Turf"') AS middle,
+   jsonb_set(original,'{surface_type}','"Clay"') AS final FROM ground),
+ resources AS (SELECT jsonb_agg(CASE WHEN e->>'lineage'=:'ground'
+    THEN jsonb_set(e,'{incoming,data}',i.final) ELSE e END) records FROM images i,jsonb_array_elements(:'edits'::jsonb)e),
+ history AS (SELECT jsonb_agg(jsonb_build_object('lineage',h.id,'base',null,'incoming',
+   jsonb_build_object('kind','history','league',:'family','actor',:'admin','revision',h.rev,'occurred','2027-09-03T12:00:00Z','action','saveFacility',
+    'changes',jsonb_build_object('source','admin','seasonId',:'season','before',h.prior,'after',h.after)))) records
+   FROM images i CROSS JOIN LATERAL (VALUES(:'first_edit',20,i.original,i.middle),(:'last_edit',21,i.middle,i.final)) h(id,rev,prior,after))
+SELECT resources.records||history.records AS offline_edits FROM resources,history \gset
+SELECT public.desktop_preview_organization_changes(:'org',:'chain_op',:'family',(:'frame'::jsonb->>'revision')::bigint,:'offline_edits') AS chain_preview \gset
+SELECT is((SELECT count(*)::int FROM jsonb_array_elements(:'chain_preview'::jsonb->'changes') r WHERE r->>'blockedReason' IS NULL),11,'a new field with two offline edits can be shared at its current surface along with every earlier image');
+SELECT jsonb_agg(CASE WHEN e->>'lineage'=:'first_edit' THEN jsonb_set(e,'{incoming,changes,after,surface_type}','"Unrelated"') ELSE e END) AS broken_chain
+ FROM jsonb_array_elements(:'offline_edits'::jsonb)e \gset
+SELECT public.desktop_preview_organization_changes(:'org',gen_random_uuid(),:'family',(:'frame'::jsonb->>'revision')::bigint,:'broken_chain') AS mismatch \gset
+SELECT ok(EXISTS(SELECT FROM jsonb_array_elements(:'mismatch'::jsonb->'changes')r WHERE r->>'blockedReason' IS NOT NULL),'a disconnected history chain is held');
+SAVEPOINT chain_confirmation;
+SELECT public.desktop_apply_organization_changes(:'org',(:'chain_preview'::jsonb->>'previewId')::uuid,:'chain_op','{}') AS chain_receipt \gset
+SELECT ok((:'chain_receipt'::jsonb->>'applied')::int=11 AND EXISTS(SELECT FROM public.fields WHERE organization_id=:'org' AND surface_type='Clay'),'confirmation preserves the latest field and accepts all eleven records');
+ROLLBACK TO chain_confirmation;
 SELECT public.desktop_preview_organization_changes(:'org',:'op',:'family',(:'frame'::jsonb->>'revision')::bigint,:'edits') AS review \gset
 SELECT is((SELECT count(*)::int FROM jsonb_array_elements(:'review'::jsonb->'changes') r WHERE r->>'blockedReason' IS NULL AND r->>'action'='add'),9,'every weekly facility and history row can join a populated organization');
 SELECT ok(NOT EXISTS(SELECT FROM public.fields WHERE organization_id=:'org'),'preview has no lasting field write');
@@ -39,6 +61,40 @@ SELECT is((:'receipt'::jsonb->>'applied')::int,9,'all nine independently identif
 SELECT is(public.desktop_apply_organization_changes(:'org',(:'review'::jsonb->>'previewId')::uuid,:'op','{}'),:'receipt'::jsonb,'retrying confirms the same operation');
 SELECT ok(EXISTS(SELECT FROM public.locations WHERE id=:'existing' AND name='Existing Park'),'an unrelated existing venue survives');
 SELECT ok(EXISTS(SELECT FROM public.game_slots g JOIN public.fields f ON f.id=g.field_id WHERE g.organization_id=:'org' AND f.equipment='game' AND g.start='2027-10-02 16:00Z'::timestamptz),'the linked field and game open with the reviewed civil time');
+SAVEPOINT existing_field_history;
+SELECT gen_random_uuid() AS existing_history_op \gset
+WITH g AS (
+  SELECT content, content->'data' original FROM new_fields WHERE lineage=:'ground'
+), images AS (
+  SELECT content, original, jsonb_set(original,'{surface_type}','"Turf"') middle,
+    jsonb_set(original,'{surface_type}','"Clay"') final FROM g
+), updates AS (
+  SELECT jsonb_build_object('lineage',:'ground','base',content,
+    'incoming',jsonb_set(content,'{data}',final)) e FROM images
+  UNION ALL
+  SELECT jsonb_build_object('lineage',gen_random_uuid(),'base',null,'incoming',
+    jsonb_build_object('kind','history','league',:'family','actor',:'admin','revision',v.rev,
+      'occurred','2027-10-03T10:00:00Z','action','saveFacility',
+      'changes',jsonb_build_object('source','admin','seasonId',:'season','before',v.prior,'after',v.later)))
+  FROM images i CROSS JOIN LATERAL (VALUES(20,i.original,i.middle),(21,i.middle,i.final)) v(rev,prior,later)
+)
+SELECT jsonb_agg(e) AS existing_history_changes FROM updates \gset
+SELECT public.desktop_begin_organization_snapshot(:'org') AS current_frame \gset
+SELECT public.desktop_preview_organization_changes(:'org',:'existing_history_op',:'family',
+  (:'current_frame'::jsonb->>'revision')::bigint,:'existing_history_changes') AS history_probe \gset
+SELECT is((SELECT count(*)::int FROM jsonb_array_elements(:'history_probe'::jsonb->'changes') r
+  WHERE r->>'blockedReason' IS NULL),3,'both intermediate and final edits to an existing field can be shared');
+SELECT public.desktop_apply_organization_changes(:'org',(:'history_probe'::jsonb->>'previewId')::uuid,
+    :'existing_history_op','{}') AS existing_history_receipt \gset
+SELECT is((:'existing_history_receipt'::jsonb->>'applied')::int,3,
+  'confirmation accepts the field and both history entries');
+SELECT public.desktop_begin_organization_snapshot(:'org') AS history_result \gset
+SELECT is((SELECT count(*)::int FROM jsonb_array_elements(public.desktop_read_organization_snapshot(
+  :'org',(:'history_result'::jsonb->>'snapshotId')::uuid,NULL,100)->'records') r
+  JOIN jsonb_array_elements(:'existing_history_changes'::jsonb) c ON r->>'lineage'=c->>'lineage'
+  AND r->'content'=c->'incoming'),3,'all three exact field and history images reach the next device');
+ROLLBACK TO existing_field_history;
+
 SELECT public.desktop_begin_organization_snapshot(:'org') AS received \gset
 SELECT is((SELECT count(*)::int FROM jsonb_array_elements(public.desktop_read_organization_snapshot(:'org',(:'received'::jsonb->>'snapshotId')::uuid,NULL,100)->'records') r JOIN new_fields s ON s.lineage=(r->>'lineage')::uuid AND s.content=r->'content'),9,'a second device receives the exact field and history images under their portable identities');
 -- A second file may describe another venue with the same name, or omit a new
@@ -66,6 +122,38 @@ SELECT ok(NOT EXISTS(SELECT FROM jsonb_array_elements(:'split_review'::jsonb->'c
 SELECT public.desktop_apply_organization_changes(:'org',(:'split_review'::jsonb->>'previewId')::uuid,:'half_op','{}') AS split_receipt \gset
 SELECT is((:'split_receipt'::jsonb->>'applied')::int,4,'the receiving field retains all three portable section identities');
 SELECT is((SELECT count(*)::int FROM public.field_subunits u JOIN public.fields f ON f.id=u.field_id WHERE f.organization_id=:'org' AND f.name='Split field' AND u.label IN ('Half A','Half B','Full')),3,'the receiving field has the full surface and both halves exactly once');
+SAVEPOINT independent_field_shapes;
+SELECT gen_random_uuid() AS two_op \gset
+SELECT f.id AS ground_id,f.location_id AS venue_id FROM public.fields f
+  WHERE f.organization_id=:'org' AND f.name='North' \gset
+SELECT public.admin_update_field(:'org',:'ground_id',:'venue_id','North','Turf','9v9',false,1,true);
+SELECT public.desktop_begin_organization_snapshot(:'org') AS current_frame \gset
+WITH records AS (
+  SELECT jsonb_build_object('lineage',:'ground','base',content,'incoming',
+    jsonb_set(jsonb_set(content,'{data,supports_halves}','true'),'{data,surface_type}','"Clay"')) e
+    FROM new_fields WHERE lineage=:'ground'
+  UNION ALL SELECT jsonb_build_object('lineage',gen_random_uuid(),'base',null,'incoming',
+    jsonb_build_object('kind','subfield','label',label,'active',true,'field',:'ground'))
+  FROM unnest(ARRAY['Half A','Half B']) label
+  UNION ALL SELECT jsonb_build_object('lineage',s->'lineage','base',s->'incoming','incoming',
+    CASE WHEN s#>>'{incoming,data,kind}'='field' THEN jsonb_set(s->'incoming','{data,supports_halves}','false')
+    ELSE jsonb_set(s->'incoming','{active}','false') END)
+  FROM jsonb_array_elements(:'split_edits'::jsonb) s WHERE s#>>'{incoming,label}' IS DISTINCT FROM 'Full'
+) SELECT jsonb_agg(e) AS shape_edits FROM records \gset
+SELECT public.desktop_preview_organization_changes(:'org',:'two_op',:'family',
+  (:'current_frame'::jsonb->>'revision')::bigint,:'shape_edits') AS shape_probe \gset
+SELECT is((SELECT count(*)::int FROM jsonb_array_elements(:'shape_probe'::jsonb->'changes') r
+  WHERE (r->>'conflict')::boolean),1,'only the competing surface conflicts across these two fields');
+SELECT public.desktop_apply_organization_changes(:'org',(:'shape_probe'::jsonb->>'previewId')::uuid,
+  :'two_op','{}') AS shape_actual \gset
+SELECT ok((:'shape_actual'::jsonb->>'applied')::int=3 AND (:'shape_actual'::jsonb->>'kept')::int=3,
+  'keeping the conflicting field still applies the unrelated fold and its two sections');
+SELECT ok(EXISTS(SELECT FROM public.fields WHERE organization_id=:'org' AND name='North'
+  AND surface_type='Turf' AND NOT supports_halves) AND EXISTS(SELECT FROM public.fields
+  WHERE organization_id=:'org' AND name='Split field' AND NOT supports_halves),
+  'North retains its hosted surface and the second field folds');
+ROLLBACK TO independent_field_shapes;
+
 SELECT gen_random_uuid() AS update_op \gset
 WITH updated AS (SELECT lineage, content, CASE content#>>'{data,kind}'
  WHEN 'location' THEN jsonb_set(content,'{data,lighting_available}','false')

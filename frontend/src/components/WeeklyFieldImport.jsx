@@ -237,6 +237,40 @@ export default function WeeklyFieldImport({ snapshot, client, onSaved }) {
                             record.start_time +
                             '–' +
                             record.end_time}
+                        {disposition === 'add' && (
+                          <ul>
+                            {record.kind === 'location' && (
+                              <li>
+                                Lighting ·{' '}
+                                {record.lighting_available == null
+                                  ? 'Unspecified'
+                                  : record.lighting_available
+                                    ? 'Yes'
+                                    : 'No'}
+                              </li>
+                            )}
+                            {record.kind === 'field' && (
+                              <>
+                                <li>Surface · {record.surface_type ?? 'Unspecified'}</li>
+                                <li>Size · {record.size ?? 'Unspecified'}</li>
+                                <li>
+                                  Field equipment ·{' '}
+                                  {record.equipment === 'practice_only'
+                                    ? 'Practice only'
+                                    : 'Game equipment'}
+                                </li>
+                                <li>Half fields · {record.supports_halves ? 'Yes' : 'No'}</li>
+                              </>
+                            )}
+                            {(record.kind === 'practiceSlot' || record.kind === 'gameSlot') && (
+                              <li>
+                                Division ·{' '}
+                                {divisions.find((division) => division.id === record.division_id)
+                                  ?.name ?? 'All divisions'}
+                              </li>
+                            )}
+                          </ul>
+                        )}
                         {disposition === 'change' && (
                           <ul>
                             {Object.keys(record)

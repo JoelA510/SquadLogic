@@ -159,12 +159,11 @@ export function planWeeklyFieldImport(rows, league, divisions, facilities, creat
         end_time: end,
       };
       function window(kind, calendarKey, calendarValue) {
-        const matches = all[kind].filter(
-          (x) =>
-            x.field_id === slotBase.field_id &&
-            !x.field_subunit_id &&
-            (x.division_id ?? null) === slotBase.division_id &&
-            x[calendarKey] === calendarValue
+        const onGround = all[kind].filter(
+          (x) => x.field_id === slotBase.field_id && x[calendarKey] === calendarValue
+        );
+        const matches = onGround.filter(
+          (x) => !x.field_subunit_id && (x.division_id ?? null) === slotBase.division_id
         );
         const exact = exactlyOne(
           matches.filter((x) => x.start_time === start && x.end_time === end),
@@ -174,7 +173,7 @@ export function planWeeklyFieldImport(rows, league, divisions, facilities, creat
         const unique = demand.get(bucket(row.value, slotKind)).size === 1 && matches.length === 1;
         const candidate = exact ?? (unique ? matches[0] : null);
         const overlaps = (x) => x.start_time < end && start < x.end_time;
-        if (!candidate && matches.some(overlaps))
+        if (onGround.some((slot) => slot.id !== candidate?.id && overlaps(slot)))
           throw new FieldWindowError(
             'An existing window overlaps these times. Review it in Fields before importing.'
           );
@@ -187,9 +186,7 @@ export function planWeeklyFieldImport(rows, league, divisions, facilities, creat
           end
         );
         const windows =
-          pendingByDay.get(
-            identity(kind, slotBase.field_id, slotBase.division_id, calendarValue)
-          ) ?? new Map();
+          pendingByDay.get(identity(kind, slotBase.field_id, calendarValue)) ?? new Map();
         if ([...windows.entries()].some(([other, slot]) => other !== key && overlaps(slot)))
           throw new FieldWindowError('Two rows propose overlapping windows on the same field.');
         const result = propose(
@@ -203,10 +200,7 @@ export function planWeeklyFieldImport(rows, league, divisions, facilities, creat
           windows.set(key, result.record);
           rollbackWindows.push([windows, key]);
         }
-        pendingByDay.set(
-          identity(kind, slotBase.field_id, slotBase.division_id, calendarValue),
-          windows
-        );
+        pendingByDay.set(identity(kind, slotBase.field_id, calendarValue), windows);
         return result;
       }
       if (use !== 'game') records.push(window('practiceSlot', 'day_of_week', day));

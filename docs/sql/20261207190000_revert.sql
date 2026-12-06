@@ -1,7 +1,7 @@
 DO $patch$ DECLARE fn regprocedure='public.desktop_apply_organization_changes(uuid,uuid,uuid,uuid[])'::regprocedure; stmt text=pg_get_functiondef(fn); BEGIN
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM 'ce5063e78cb7db3566f012e70293e84e' THEN RAISE EXCEPTION 'Unexpected desktop_apply_organization_changes body'; END IF;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM '498629a9ce19652c6f19fa727595a49e' THEN RAISE EXCEPTION 'Unexpected desktop_apply_organization_changes body'; END IF;
   stmt=replace(stmt,$old$            IF shape?(decision->>'id') THEN
-                IF keep_shape THEN kept=kept+1; CONTINUE; END IF;
+                IF NOT accepted_shape?(decision->>'id') THEN kept=kept+1; CONTINUE; END IF;
             ELSIF weekly_adds?(decision->>'id') THEN
                 -- Already written and compared to its portable image as one dependent batch.
                 NULL;
@@ -10,19 +10,24 @@ DO $patch$ DECLARE fn regprocedure='public.desktop_apply_organization_changes(uu
             ELSIF NOT s.adopt_family AND decision->>'kind'='history' AND item.proposal#>>'{after,action}'='saveFacility'
                 AND public.desktop_weekly_window_edit(item.proposal#>'{after,changes,before}',item.proposal#>'{after,changes,after}') THEN
                 weekly_history_snapshot=coalesce(weekly_history_snapshot,(public.desktop_begin_organization_snapshot(p_organization_id)->>'snapshotId')::uuid);
-                IF public.desktop_receive_weekly_edit(p_organization_id,s.family_id,weekly_history_snapshot,(decision->>'id')::uuid,item.proposal->'after',true,'[]') IS NOT NULL THEN
+                IF public.desktop_receive_weekly_edit(p_organization_id,s.family_id,weekly_history_snapshot,(decision->>'id')::uuid,item.proposal->'after',true,
+                    (SELECT coalesce(jsonb_agg(jsonb_build_object('lineage',d->'lineage','incoming',d->'after')),'[]') FROM jsonb_array_elements(s.decisions) d
+                     WHERE d->>'lineage'=item.proposal#>>'{after,changes,after,id}')) IS NOT NULL THEN
                     kept=kept+1; CONTINUE;
                 END IF;
                 INSERT INTO public.desktop_imported_history(organization_id,id,content,accepted_by) VALUES(p_organization_id,(decision->>'id')::uuid,item.proposal->'after',actor);
             ELSIF s.adopt_family AND decision->>'kind'='league' THEN$old$,$new$            IF s.adopt_family AND decision->>'kind'='league' THEN$new$);
   stmt=replace(stmt,$old$ORDER BY CASE WHEN NOT s.adopt_family AND d.proposal#>>'{after,action}'='saveFacility' AND public.desktop_weekly_window_edit(d.proposal#>'{after,changes,before}',d.proposal#>'{after,changes,after}') THEN 2
               WHEN NOT s.adopt_family AND d.proposal#>>'{after,action}'='setPlayerDivision' THEN 1 ELSE 0 END,r.pos LOOP$old$,$new$ORDER BY CASE WHEN NOT s.adopt_family AND d.proposal#>>'{after,action}'='setPlayerDivision' THEN 1 ELSE 0 END,r.pos LOOP$new$);
-  stmt=replace(stmt,$old$    IF shape<>'{}' AND NOT keep_shape THEN PERFORM public.desktop_receive_weekly_shape(p_organization_id,s.family_id,adoption_snapshot,shape,true); END IF;
+  stmt=replace(stmt,$old$    IF accepted_shape<>'{}' THEN PERFORM public.desktop_receive_weekly_shape(p_organization_id,s.family_id,adoption_snapshot,accepted_shape,true); END IF;
     IF weekly_adds<>'{}' THEN PERFORM public.desktop_receive_weekly_fields(p_organization_id,s.family_id,weekly_adds,true); END IF;
     FOR item IN SELECT r.decision,d.proposal$old$,$new$    FOR item IN SELECT r.decision,d.proposal$new$);
   stmt=replace(stmt,$old$    IF NOT s.adopt_family AND EXISTS(SELECT FROM jsonb_array_elements(s.decisions) d WHERE public.desktop_weekly_window_edit(d#>'{before,data}',d#>'{after,data}')) THEN
         SELECT public.desktop_weekly_shape_batch(jsonb_agg(jsonb_build_object('lineage',d->'lineage','base',d->'before','incoming',d->'after'))) INTO shape FROM jsonb_array_elements(s.decisions) d;
-        SELECT EXISTS(SELECT FROM jsonb_array_elements(s.review->'changes') r WHERE shape?(r->>'id') AND (r->>'blockedReason' IS NOT NULL OR ((r->>'conflict')::boolean AND NOT (r->>'id')::uuid=ANY(selected)))) INTO keep_shape;
+        SELECT coalesce(jsonb_object_agg(coalesce(shape->(r->>'id')#>>'{incoming,field}',r->>'id'),true),'{}') INTO held_shape
+          FROM jsonb_array_elements(s.review->'changes') r WHERE shape?(r->>'id') AND (r->>'blockedReason' IS NOT NULL OR ((r->>'conflict')::boolean AND NOT (r->>'id')::uuid=ANY(selected)));
+        SELECT coalesce(jsonb_object_agg(id,e),'{}') INTO accepted_shape FROM jsonb_each(shape) parts(id,e)
+          WHERE NOT held_shape?coalesce(e#>>'{incoming,field}',id);
         adoption_snapshot=(public.desktop_begin_organization_snapshot(p_organization_id)->>'snapshotId')::uuid;
     END IF;
     IF NOT s.adopt_family AND EXISTS(SELECT FROM jsonb_array_elements(s.review->'changes') r WHERE r->>'action'='add'
@@ -35,15 +40,15 @@ DO $patch$ DECLARE fn regprocedure='public.desktop_apply_organization_changes(uu
         weekly_adds=public.desktop_new_weekly_fields(p_organization_id,adoption_snapshot,coalesce(weekly_request,'[]'));
     END IF;
     SELECT coalesce(max(revision),0) INTO prior_history$old$,$new$    SELECT coalesce(max(revision),0) INTO prior_history$new$);
-  stmt=replace(stmt,$old$portfolio jsonb; adoption_snapshot uuid; weekly_adds jsonb='{}'; weekly_request jsonb; weekly_history_snapshot uuid; shape jsonb='{}'; keep_shape boolean=false;$old$,$new$portfolio jsonb; adoption_snapshot uuid;$new$);
+  stmt=replace(stmt,$old$portfolio jsonb; adoption_snapshot uuid; weekly_adds jsonb='{}'; weekly_request jsonb; weekly_history_snapshot uuid; shape jsonb='{}'; held_shape jsonb='{}'; accepted_shape jsonb='{}';$old$,$new$portfolio jsonb; adoption_snapshot uuid;$new$);
   EXECUTE stmt;
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM '13cdb8dea99be7a5a367a09a34729dd5' THEN RAISE EXCEPTION 'Unexpected revised function body'; END IF;
 END $patch$;
 
 DO $patch$ DECLARE fn regprocedure='public.desktop_preview_organization_changes(uuid,uuid,uuid,bigint,jsonb)'::regprocedure; stmt text=pg_get_functiondef(fn); BEGIN
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM 'e68a06178ccd89050c740098eeeb2f0b' THEN RAISE EXCEPTION 'Unexpected desktop_preview_organization_changes body'; END IF;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM 'b13e085b3f813501a78915de6007ec37' THEN RAISE EXCEPTION 'Unexpected desktop_preview_organization_changes body'; END IF;
   stmt=replace(stmt,$old$        ELSIF NOT adoption AND action IN ('add','update') AND shape?row.id::text THEN
-            label='Field and half sections'; blocked=shape_hold;
+            label='Field and half sections'; blocked=shape_hold->>coalesce(shape->(row.id::text)#>>'{incoming,field}',row.id::text);
         ELSIF NOT adoption AND action='add' AND weekly_adds?row.id::text THEN
             label=CASE kind WHEN 'history' THEN 'New field history' WHEN 'subfield' THEN 'New field section' ELSE 'New field or availability' END;
             blocked=weekly_hold;
@@ -55,11 +60,12 @@ DO $patch$ DECLARE fn regprocedure='public.desktop_preview_organization_changes(
   stmt=replace(stmt,$old$    frozen=(snap->>'snapshotId')::uuid;
     IF NOT adoption THEN
       shape=public.desktop_weekly_shape_batch(p_changes);
-      shape_hold=public.desktop_receive_weekly_shape(p_organization_id,p_family_id,frozen,shape,false);
+      SELECT coalesce(jsonb_object_agg(g.ground,public.desktop_receive_weekly_shape(p_organization_id,p_family_id,frozen,g.records,false)),'{}') INTO shape_hold
+      FROM (SELECT coalesce(e#>>'{incoming,field}',id) ground,jsonb_object_agg(id,e) records FROM jsonb_each(shape) parts(id,e) GROUP BY 1) g;
       weekly_adds=public.desktop_new_weekly_fields(p_organization_id,frozen,p_changes);
       weekly_hold=public.desktop_receive_weekly_fields(p_organization_id,p_family_id,weekly_adds,false);
     END IF;$old$,$new$    frozen=(snap->>'snapshotId')::uuid;$new$);
-  stmt=replace(stmt,$old$review jsonb; portfolio jsonb; weekly_adds jsonb; weekly_hold text; shape jsonb; shape_hold text;$old$,$new$review jsonb; portfolio jsonb;$new$);
+  stmt=replace(stmt,$old$review jsonb; portfolio jsonb; weekly_adds jsonb; weekly_hold text; shape jsonb; shape_hold jsonb;$old$,$new$review jsonb; portfolio jsonb;$new$);
   EXECUTE stmt;
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM '7cf61b2fa1c46e6dec84557c9791cbeb' THEN RAISE EXCEPTION 'Unexpected revised function body'; END IF;
 END $patch$;

@@ -137,9 +137,9 @@ BEGIN
      IF weekday IS NULL THEN RAISE EXCEPTION 'Choose a weekday.' USING ERRCODE='22023'; END IF;
      IF adding THEN
        IF least(found_field.effective_to,park.effective_to)<coalesce(season.season_end,'infinity'::date) OR
-          EXISTS(SELECT FROM public.practice_slots p WHERE p.organization_id=org AND p.field_id=parent_id AND p.field_subunit_id IS NULL
-            AND p.division_id IS NOT DISTINCT FROM division AND p.day_of_week=weekday AND p.start_time<end_at AND start_at<p.end_time
-            AND public.availability_scope_allows(org,p.availability_scope_id,season.id,p.division_id IS NOT NULL,p.valid_from,p.valid_until,false)) THEN
+          EXISTS(SELECT FROM public.practice_slot_conflicts(org,parent_id,NULL,weekday,start_at,end_at,season.season_start,season.season_end) conflict
+            JOIN public.practice_slots p ON p.organization_id=org AND p.id=conflict.slot_id
+            WHERE public.availability_scope_allows(org,p.availability_scope_id,season.id,p.division_id IS NOT NULL,p.valid_from,p.valid_until,false)) THEN
           RAISE EXCEPTION 'This window overlaps existing availability or extends beyond the field or venue retirement.' USING ERRCODE='22023'; END IF;
        INSERT INTO public.practice_slots(organization_id,field_id,division_id,day_of_week,start_time,end_time,capacity,availability_scope_id)
          VALUES(org,parent_id,division,weekday,start_at,end_at,1,scope) RETURNING id INTO target;
@@ -168,8 +168,7 @@ BEGIN
      IF start_instant IS NULL OR end_instant IS NULL THEN
        RAISE EXCEPTION 'Choose an unambiguous game time in the season time zone.' USING ERRCODE='22023'; END IF;
      IF EXISTS(SELECT FROM public.game_slots g WHERE g.organization_id=org AND g.field_id=parent_id
-         AND (adding OR g.id<>target) AND g.field_subunit_id IS NULL
-         AND g.division_id IS NOT DISTINCT FROM division AND g.slot_date=day_date AND g.start_time<end_at AND start_at<g.end_time
+         AND (adding OR g.id<>target) AND g.slot_date=day_date AND g.start_time<end_at AND start_at<g.end_time
          AND public.availability_scope_allows(org,g.availability_scope_id,season.id,g.division_id IS NOT NULL,g.slot_date,g.slot_date,true)) THEN
        RAISE EXCEPTION 'This game window overlaps existing availability.' USING ERRCODE='22023'; END IF;
      IF adding THEN

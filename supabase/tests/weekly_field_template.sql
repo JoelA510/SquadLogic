@@ -1,7 +1,7 @@
 BEGIN;
 \set squadlogic_fixture_include 1
 \ir _fixtures.sql
-SELECT plan(22);
+SELECT plan(24);
 \set alice '11111111-1111-1111-1111-111111111111'
 \set bob '22222222-2222-2222-2222-222222222222'
 SELECT gen_random_uuid() AS org,gen_random_uuid() AS season,gen_random_uuid() AS park,gen_random_uuid() AS field,gen_random_uuid() AS practice,gen_random_uuid() AS game,gen_random_uuid() AS operation \gset
@@ -38,6 +38,21 @@ SELECT throws_ok(format('SELECT public.review_weekly_field_import(%L,%L,%L,%L)',
 -- when the admin confirms, even though the field registry itself has not changed.
 SELECT :'fresh'::jsonb#>'{gameSlots,0}' AS saved_game, :'fresh'::jsonb#>'{practiceSlots,0}' AS saved_practice,
        :'fresh'::jsonb#>'{locations,0}' AS saved_park, :'fresh'::jsonb#>>'{fields,0,id}' AS saved_field \gset
+-- One full-field proposal cannot overlap either a different division or a half section.
+SAVEPOINT other_ground_use;
+RESET ROLE;
+INSERT INTO public.divisions(organization_id,season_settings_id,name) VALUES(:'org',:'season','U12') RETURNING id AS another_division \gset
+UPDATE public.practice_slots SET field_subunit_id=(SELECT id FROM public.field_subunits WHERE field_id=:'saved_field' AND label<>'Full' LIMIT 1)
+ WHERE organization_id=:'org' AND id=(:'saved_practice'::jsonb->>'id')::uuid;
+SET LOCAL ROLE authenticated;
+SELECT public.weekly_field_context(:'org',:'season')->>'revision' AS ground_rev \gset
+SELECT public.review_weekly_field_import(:'org',:'season',:'ground_rev',jsonb_build_array(jsonb_build_object('line',2,'newId',gen_random_uuid(),'record',
+  :'saved_practice'::jsonb || jsonb_build_object('id',null,'division_id',:'another_division')))) AS practice_overlap \gset
+SELECT ok(:'practice_overlap'::jsonb#>>'{blocked,0,reason}' ILIKE '%overlap%','a full-field practice refuses a shared time on a half section even across divisions');
+SELECT public.review_weekly_field_import(:'org',:'season',:'ground_rev',jsonb_build_array(jsonb_build_object('line',2,'newId',gen_random_uuid(),'record',
+  :'saved_game'::jsonb || jsonb_build_object('id',null,'division_id',:'another_division')))) AS game_overlap \gset
+SELECT ok(:'game_overlap'::jsonb#>>'{blocked,0,reason}' ILIKE '%overlap%','an existing game window for another division protects the same ground');
+ROLLBACK TO other_ground_use;
 SELECT jsonb_build_array(
   jsonb_build_object('line',2,'newId',NULL,'record',:'saved_practice'::jsonb||'{"start_time":"08:00"}'),
   jsonb_build_object('line',3,'newId',NULL,'record',:'saved_game'::jsonb||'{"end_time":"10:30"}')) AS retime \gset

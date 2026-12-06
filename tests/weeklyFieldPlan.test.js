@@ -89,3 +89,37 @@ it('requires season dates for game availability and keeps weekly practices avail
     'practiceSlot',
   ]);
 });
+
+it.each(['practice', 'game'])(
+  'holds overlapping %s availability across divisions and field sections',
+  (type) => {
+    const data = rows({ type }, { type, division_name: 'U12' });
+    const divisions = [
+      { id: 'u10', name: 'U10' },
+      { id: 'u12', name: 'U12' },
+    ];
+    const preview = (data, grounds) =>
+      planWeeklyFieldImport(data, league, divisions, grounds, () => crypto.randomUUID());
+    const first = preview(data, facilities);
+    expect(first.rows[0].errors).toEqual([]);
+    expect(first.rows[1].errors.join()).toMatch(/overlap/i);
+    const records = first.rows[0].records.map((item) => item.record);
+    const existing = {
+      locations: records.filter((r) => r.kind === 'location'),
+      fields: records.filter((r) => r.kind === 'field'),
+      practiceSlots: records
+        .filter((r) => r.kind === 'practiceSlot')
+        .map((r) => ({ ...r, field_subunit_id: 'half-a' })),
+      gameSlots: records
+        .filter((r) => r.kind === 'gameSlot')
+        .map((r) => ({ ...r, field_subunit_id: 'half-a' })),
+    };
+    expect(preview(rows({ type, division_name: 'U12' }), existing).rows[0].errors.join()).toMatch(
+      /overlap/i
+    );
+    expect(
+      preview(rows({ type, start: '10:00', end: '11:00', division_name: 'U12' }), existing).rows[0]
+        .errors
+    ).toEqual([]);
+  }
+);

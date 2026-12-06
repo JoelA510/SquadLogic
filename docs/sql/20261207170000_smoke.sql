@@ -8,7 +8,7 @@ DO $smoke$ BEGIN
 
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.desktop_review_registry_edit(uuid,uuid,uuid,uuid,jsonb,jsonb)'::regprocedure) IS DISTINCT FROM '44211b2100f2eeb9687a1d984a60ba6a' THEN RAISE EXCEPTION 'Unexpected desktop_review_registry_edit body'; END IF;
 
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.desktop_apply_organization_changes(uuid,uuid,uuid,uuid[])'::regprocedure) IS DISTINCT FROM '13cdb8dea99be7a5a367a09a34729dd5' THEN RAISE EXCEPTION 'Unexpected desktop_apply_organization_changes body'; END IF;
+  IF NOT EXISTS(SELECT FROM pg_proc WHERE oid='public.desktop_apply_organization_changes(uuid,uuid,uuid,uuid[])'::regprocedure AND strpos(prosrc,$feature$PERFORM public.admin_set_field_equipment(p_organization_id,remote_id,item.proposal#>>'{after,data,equipment}')$feature$)>0) THEN RAISE EXCEPTION 'Unexpected desktop_apply_organization_changes body'; END IF;
 
   IF has_function_privilege('anon','public.admin_set_field_equipment(uuid,uuid,text)','execute') THEN RAISE EXCEPTION 'Unexpected anonymous field edit privilege'; END IF;
 

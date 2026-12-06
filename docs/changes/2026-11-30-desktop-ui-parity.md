@@ -75,7 +75,7 @@ Standing rule that applies: AGENTS.md rule 14. D5, D6, D7 and D10 change persist
 | D5 | Play format and the max-roster guideline | (c), rule 14 | Offline save and restart verified, review pending. | | 2026-12-05 |
 | D6 | Rename a division | (c), rule 14 | Installed rename, registration choice and restart validated. Hosted windowed rename and rollover tested locally. | #821 | 2026-12-06 |
 | D7 | Include one player despite the age range | (c), rule 14 | Validated with a populated season, an independent encrypted profile and an installed restart. | | 2026-12-06 |
-| D8 | Home | (a) | not started | | |
+| D8 | Home | (a) | Validated on the installed desktop with the saved league and copied roster. | | 2026-12-06 |
 | D9 | Accessibility scans, installer, installed check | (a) | not started | | |
 | D10 | Field and availability import with a sample template | (c), rule 14 | Verified in the installed app and both hosted import views. PR in review. | #819 | 2026-12-05 |
 
@@ -220,3 +220,5 @@ Done means: from an empty league, saving the template, filling it in and importi
 - 2026-12-06. D6. _Executed_: with a registered player and a birthdate window, the organization accepted a rename that made the same two implicit age bounds explicit. The window and import revision stayed unchanged. A real band change was refused. The same tests retained the division and roster through rollover and a second organization. _Fully validated on Windows_: the registration preview asked for a destination when coed and boys-only divisions qualified. Cancel preserved the roster and the choice was offered again after restart.
 
 - 2026-12-06. D7. _Fully validated on Windows_. The installed workspace granted and removed the exception for one player. The saved team and player IDs survived restart. The database suite exercised 23 grant, removal, transfer and conflict checks.
+
+- 2026-12-06. D8. _Fully validated on Windows_. Home opened on the selected season after restart. Its Teams link reopened the retained roster, including the roster in a separate encrypted copy.

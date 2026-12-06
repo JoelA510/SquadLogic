@@ -102,6 +102,7 @@ export async function checkLeagueArchive(
   const name = (await heading.innerText()).trim();
   const leagueId = await heading.getAttribute('data-league-id');
   assert.ok(leagueId && leagueId !== source.first && leagueId !== source.second);
+  await openSection(page, 'Teams');
   const copied = await readRoster(page);
   const sourceIds = new Set(
     source.teams.flatMap((team) => [team.id, ...team.players.map((p) => p.id)])

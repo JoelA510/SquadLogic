@@ -128,6 +128,10 @@ const CODE_REGISTRY = {
     class: 'ready',
     why: 'K3: the mock create_import_job takes practice_schedule, and the mock serves the practice import RPCs',
   },
+  'frontend/src/components/desktop/DesktopImports.jsx': {
+    class: 'not-a-list',
+    why: 'chooses a local import screen; desktopShell tests which local file types open',
+  },
   'frontend/src/components/desktop/DesktopPeople.jsx': {
     class: 'not-a-list',
     why: 'the desktop people screen chooses a staff or player evaluation file',

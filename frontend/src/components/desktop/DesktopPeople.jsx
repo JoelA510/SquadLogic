@@ -100,7 +100,7 @@ function TeamCoaches({ team, coaches, league, client, onSaved }) {
           )}
         </div>
       </fieldset>
-      {team.locked && <p>Unlock this roster in Registration and teams to change its coaches.</p>}
+      {team.locked && <p>Unlock this roster in Teams to change its coaches.</p>}
       {action.error && <p role="alert">{action.error}</p>}
     </form>
   );

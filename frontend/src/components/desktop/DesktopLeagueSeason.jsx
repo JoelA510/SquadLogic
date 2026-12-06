@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { ExternalLink } from 'lucide-react';
 import Button from '../ui/Button.jsx';
 import Page from '../chrome/Page.jsx';
@@ -11,7 +11,7 @@ import {
   DESKTOP_START_PATH,
 } from '../../constants/desktopNavigation.js';
 import { OFFICIAL_SITE_URL } from '../../env.js';
-import DesktopRegistrationImport from './DesktopRegistrationImport.jsx';
+import DesktopImports from './DesktopImports.jsx';
 import DesktopRosterEditor from './DesktopRosterEditor.jsx';
 import DesktopFacilities from './DesktopFacilities.jsx';
 import DesktopSeasonSettings from './DesktopSeasonSettings.jsx';
@@ -202,15 +202,26 @@ export default function DesktopLeagueSeason({
           {snapshot && (
             <Routes>
               <Route
+                path="/import"
+                element={
+                  <DesktopImports
+                    snapshot={snapshot}
+                    profile={profile}
+                    client={seasonClient}
+                    peopleClient={peopleClient}
+                    scheduleImportClient={scheduleImportClient}
+                    facilityClient={facilityClient}
+                    preferenceClient={preferenceClient}
+                    archive={archive}
+                    onSaved={reload}
+                  />
+                }
+              />
+              <Route
                 path="/teams"
                 element={
                   <div className="local-grid">
-                    <DesktopRegistrationImport
-                      client={seasonClient}
-                      snapshot={snapshot}
-                      profile={profile}
-                      onSaved={reload}
-                    />
+                    <Link to="/import">Import player registrations</Link>
                     <DesktopRosterEditor
                       historyClient={historyClient}
                       client={seasonClient}

@@ -69,7 +69,7 @@ Standing rule that applies: AGENTS.md rule 14. D5, D6, D7 and D10 change persist
 | ---- | ---- | ----- | ------ | ------------ | ---- |
 | D0 | This plan and the C18 row | docs | done | #807 | 2026-11-30 |
 | D1 | Shell: sidebar, top bar, routes, theme | (a) | Shell merged. Theme repair verified on this PC. CI and merge pending. | #808, #809; this change | 2026-12-05 |
-| D2 | Import, export and league file screens | (a) | not started | | |
+| D2 | Import, export and league file screens | (a) | Windows import, relaunch, report controls and league file dialog verified. CI pending. | | 2026-12-05 |
 | D3 | Team sizing: summary, recommendation, balance, warnings | (a) | not started | | |
 | D4 | Actions on unplaced players | (a) | not started | | |
 | D5 | Play format and the max-roster guideline | (c), rule 14 | not started | | |
@@ -187,6 +187,8 @@ Done means: from an empty league, saving the template, filling it in and importi
 - Why a mixed-gender age group landed in one gendered division in an owner test. The importer should split by each player's gender unless the file names the division. To be answered in D6 with a synthetic file.
 
 ## Log
+
+- 2026-12-05. D2 on `codex/desktop-import-screens`. Moved player registration into Import. Coach and schedule imports also remain available beside their directories and schedules. The shared file chooser supports keyboard selection and dropping CSV or Excel files. Encrypted league files use the Windows picker so the native process opens only the file the operator selects. The league file screen explains backup, transfer, passphrase and merge. Reports identify the recipient and contents. _Executed_: import, archive, report and navigation tests, including axe checks on the three routes. _Fully validated on this PC_: opened the Windows picker by keyboard, imported one synthetic player, exited, reopened the same league, and selected the same file. The review showed one unchanged and disabled Apply. Both processes opened the report controls and encrypted merge dialog with zero outbound requests observed. The full suite also identified the two hosted pipeline registries that must classify this desktop chooser. CI pending.
 
 - 2026-12-05. _Fully validated on the previous Windows build_: every sidebar section opened offline, but reopening the same league after quitting reset its theme. The offline WebView uses private browsing. Store the light/dark choice for the Windows account so it is also available before profile selection. _Fully validated on the repaired Windows QA installation_: the same saved league reopened with its chosen theme after a process exit. All 11 sidebar routes opened during both launches, with zero external requests observed. The installed CI smoke now changes the theme with the keyboard and checks it in the next process. Branch: `codex/fix-offline-theme`.
 

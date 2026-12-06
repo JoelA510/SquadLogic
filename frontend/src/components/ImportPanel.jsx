@@ -1,3 +1,4 @@
+import FileDropArea from './ui/FileDropArea.jsx';
 import React, { Suspense, lazy, useEffect, useReducer, useRef, useState } from 'react';
 import Papa from 'papaparse';
 import {
@@ -159,8 +160,6 @@ const SmartBadge = ({ score, rationale }) => {
  */
 export default function ImportPanel({ onImport }) {
   const notifyCheckboxId = React.useId();
-  const fileInputId = React.useId();
-  const [isDragging, setIsDragging] = useState(false);
   const [file, setFile] = useState(null);
   // A repeated rejection is a new alert even when its wording is identical.
   const [{ message: error, attempt: errorAttempt }, setError] = useReducer(
@@ -267,36 +266,11 @@ export default function ImportPanel({ onImport }) {
         importedFieldAvailability?.persistence?.durable &&
         !(importedFieldAvailability?.persistence?.rollback?.status === 'rolled_back')));
 
-  const handleDragOver = (e) => {
-    e.preventDefault();
-    setIsDragging(true);
-  };
-
-  const handleDragLeave = () => {
-    setIsDragging(false);
-  };
-
-  const handleDrop = (e) => {
-    e.preventDefault();
-    setIsDragging(false);
-    if (isDemo) {
-      setDemoNoticeOpen(true);
-      return;
-    }
-    const droppedFile = e.dataTransfer.files[0];
-    validateAndReadFile(droppedFile);
-  };
-
-  const handleFileSelect = (e) => {
-    if (isDemo) {
-      setDemoNoticeOpen(true);
-      return;
-    }
-    const selectedFile = e.target.files[0];
-    // Let the browser report a new selection if the same file is chosen again.
-    e.target.value = '';
-    validateAndReadFile(selectedFile);
-  };
+  function allowFileSelection() {
+    if (!isDemo) return true;
+    setDemoNoticeOpen(true);
+    return false;
+  }
 
   const validateAndReadFile = (file) => {
     if (!file) return;
@@ -998,66 +972,25 @@ export default function ImportPanel({ onImport }) {
             onCancel={handleMappingCancel}
           />
         ) : !previewData ? (
-          <div
-            className={`border-2 border-dashed rounded-xl p-6 sm:p-12 text-center transition-all duration-300 max-w-full min-w-0 ${
-              isDragging
-                ? 'border-blue-400 bg-blue-500/10 scale-[1.02]'
-                : 'border-border-subtle hover:border-border-highlight bg-bg-surface hover:bg-bg-surface-hover'
-            }`}
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
+          <FileDropArea
+            label="browse files"
+            help="Drag and drop your CSV file here"
+            accept=".csv"
+            beforeChoose={allowFileSelection}
+            onFile={validateAndReadFile}
           >
-            <div className="flex flex-col items-center gap-6 animate-fadeIn">
+            {error && (
               <div
-                className={`p-6 rounded-full transition-colors duration-300 ${isDragging ? 'bg-blue-500/20' : 'bg-bg-surface'}`}
+                key={errorAttempt}
+                role="alert"
+                data-testid="import-error-banner"
+                className="bg-red-500/10 border border-red-500/20 text-status-error-text px-4 py-2 rounded-lg text-sm mt-2 animate-slideUp flex items-center gap-2"
               >
-                <UploadCloud
-                  className={`w-12 h-12 transition-colors duration-300 ${isDragging ? 'text-text-accent' : 'text-text-muted'}`}
-                />
+                <AlertCircle size={16} />
+                {error}
               </div>
-              <div>
-                <p className="text-xl font-medium text-text-primary mb-2">
-                  Drag and drop your CSV file here
-                </p>
-                <p className="text-sm text-text-secondary">
-                  or{' '}
-                  <label
-                    htmlFor={fileInputId}
-                    className="text-text-accent cursor-pointer font-semibold hover:underline transition-colors rounded-sm focus-within:outline-none focus-within:ring-2 focus-within:ring-blue-400/80 focus-within:ring-offset-2 focus-within:ring-offset-bg-surface"
-                  >
-                    browse files
-                    <input
-                      id={fileInputId}
-                      type="file"
-                      className="sr-only"
-                      accept=".csv"
-                      onChange={handleFileSelect}
-                      onClick={(event) => {
-                        // Before the picker opens, so a demo visitor never sees it (keyboard
-                        // activation fires this click too).
-                        if (isDemo) {
-                          event.preventDefault();
-                          setDemoNoticeOpen(true);
-                        }
-                      }}
-                    />
-                  </label>
-                </p>
-              </div>
-              {error && (
-                <div
-                  key={errorAttempt}
-                  role="alert"
-                  data-testid="import-error-banner"
-                  className="bg-red-500/10 border border-red-500/20 text-status-error-text px-4 py-2 rounded-lg text-sm mt-2 animate-slideUp flex items-center gap-2"
-                >
-                  <AlertCircle size={16} />
-                  {error}
-                </div>
-              )}
-            </div>
-          </div>
+            )}
+          </FileDropArea>
         ) : (
           <div
             data-testid="import-preview-card"

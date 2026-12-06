@@ -106,6 +106,10 @@ export default function DesktopLeagueFiles({ archive, league, profile, onImporte
   }
   return (
     <>
+      <p>
+        An encrypted league file backs up your league or transfers it to another PC. The recipient
+        needs the file and its passphrase.
+      </p>
       <div className="local-actions">
         {league && (
           <Button variant="secondary" onClick={() => open('export')}>
@@ -113,7 +117,7 @@ export default function DesktopLeagueFiles({ archive, league, profile, onImporte
           </Button>
         )}
         <Button variant="secondary" onClick={() => open(league ? 'update' : 'copy')}>
-          {league ? 'Update from league file' : 'Open league file as a copy'}
+          {league ? 'Merge a file into this league' : 'Open league file as a copy'}
         </Button>
       </div>
       {message && <p role="status">{message}</p>}

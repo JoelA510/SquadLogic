@@ -31,6 +31,31 @@ function file(name, text) {
   return { name, size: text.length, text: async () => text };
 }
 describe('local coaching and evaluations', () => {
+  it.each([
+    ['Coach file', 'first_name,last_name,email,status\nSample,Coach,sample@example.test,active'],
+    ['Evaluation file', 'external_registration_id,rating\nPLAYER-ONE,4'],
+  ])('explains a multiple-file drop and clears the old review for %s', async (label, csv) => {
+    const preview = vi.fn().mockResolvedValue({
+      created: 1,
+      updated: 0,
+      unchanged: 0,
+      unmatched: 0,
+      warnings: [],
+      changes: [],
+    });
+    view({ previewCoaches: preview, previewEvaluations: preview });
+    const source = file('one.csv', csv);
+    const input = screen.getByLabelText(label);
+    fireEvent.change(input, { target: { files: [source] } });
+    expect(await screen.findByRole('heading', { name: 'Review one.csv' })).toBeVisible();
+    fireEvent.drop(screen.getByLabelText(label), { dataTransfer: { files: [source, source] } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose one file at a time.');
+    expect(screen.queryByRole('heading', { name: 'Review one.csv' })).toBeNull();
+    expect(preview).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByLabelText(label), { target: { files: [source] } });
+    expect(await screen.findByRole('heading', { name: 'Review one.csv' })).toBeVisible();
+    expect(screen.queryByText('Choose one file at a time.')).toBeNull();
+  });
   it('reviews permitted coach details and requires confirmation to replace a previous edit', async () => {
     const review = {
       created: 0,

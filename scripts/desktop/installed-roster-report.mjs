@@ -11,9 +11,7 @@ export async function checkRosterExport(page, appPid, directory, leagueName, tea
   const button = (name) => page.getByRole('button', { name, exact: true });
   await openSection(page, 'Reports and exports');
   await expect(page.getByRole('heading', { name: 'Season reports' })).toBeVisible();
-  const reportType = page.getByRole('combobox', { name: 'Report', exact: true });
-  await expect(reportType).toBeVisible();
-  await reportType.selectOption({ label: 'Team rosters' });
+  await page.getByRole('radio', { name: 'Team rosters', exact: true }).check();
   await button('Prepare report').click();
   await expect(
     page.getByRole('status').filter({ hasText: players.length + ' report rows' })

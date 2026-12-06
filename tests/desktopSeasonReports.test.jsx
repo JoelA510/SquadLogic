@@ -228,7 +228,7 @@ describe('offline reports', () => {
         onReload={vi.fn()}
       />
     );
-    fireEvent.change(screen.getByLabelText('Report'), { target: { value: 'equipment' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Field setup and teardown' }));
     fireEvent.click(screen.getByRole('button', { name: 'Prepare report' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Save CSV file' }));
     expect(await screen.findByText('Save canceled.')).toBeVisible();

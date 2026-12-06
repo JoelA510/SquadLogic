@@ -350,3 +350,4 @@ evolves. If you are about to make a decision one of these covers, read it first.
 ### Weekly field imports and bookings
 
 A field register can keep the same revision while a team books one of its windows. A weekly import must check occupancy again when it confirms and roll back the entire batch when a later row is blocked. A dated game also needs exactly one instant for each local endpoint. A skipped or repeated hour during a clock change must appear in the row review. The weekly field database tests cover both clock changes, a booking made after preview, and preservation of an earlier row in the same confirmation.
+A division can have a play format before anyone chooses roster sizes. Preserve both states through a transfer. The editor can display default sizes and an age-based format suggestion without writing either value into a received league.

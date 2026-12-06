@@ -46,6 +46,7 @@ it('sizes from eligible players and previews team count and unsaved roster limit
   fireEvent.click(screen.getByRole('button', { name: 'Use 3 teams' }));
   expect(count).toHaveValue(3);
   fireEvent.click(screen.getByText('Roster limits for U10'));
+  expect(screen.getByText(/7v7 based on age.*12 players/i)).toBeVisible();
   fireEvent.change(screen.getByLabelText('Target players per team'), { target: { value: '6' } });
   expect(screen.getByRole('button', { name: 'Use 4 teams' })).toBeVisible();
   expect(screen.getByRole('button', { name: 'Generate teams' })).toBeDisabled();
@@ -192,4 +193,69 @@ it('counts imported gender labels and leaves unknown values out of both totals',
     />
   );
   expect(screen.getByText('1B·1G')).toBeVisible();
+});
+
+it('previews the age guideline and saves an explicit format without enforcing its roster maximum', async () => {
+  const saveDivisionRosterLimits = vi.fn().mockResolvedValue({});
+  const division = {
+    id: 'age-nine',
+    name: 'Juniors',
+    max_age: 10,
+    rosterLimits: { minRosterSize: 5, targetTeamSize: 8, maxRosterSize: 14 },
+  };
+  render(
+    <DesktopRosterEditor
+      snapshot={{
+        league: { id: 'league', revision: 3 },
+        players: Array.from({ length: 13 }, (_, index) => ({
+          id: 'p' + index,
+          first_name: 'Player',
+          last_name: String(index),
+          natural_age: 9,
+          division_id: division.id,
+          status: 'active',
+        })),
+        teams: [
+          {
+            id: 'returning',
+            divisionId: division.id,
+            name: 'Returning squad',
+            playerIds: Array.from({ length: 13 }, (_, index) => 'p' + index),
+          },
+        ],
+        divisions: [division],
+        runs: [],
+      }}
+      divisionChoice={division.id}
+      client={{ saveDivisionRosterLimits }}
+      onSaved={vi.fn()}
+      onChooseDivision={vi.fn()}
+      selectedTeamId={null}
+      onChooseTeam={vi.fn()}
+      onTeamSaved={vi.fn()}
+      teamHeadingRef={{ current: null }}
+    />
+  );
+  expect(
+    screen.getByText(/Returning squad has 13 players, above the 7v7 guideline of 12/)
+  ).toBeVisible();
+  fireEvent.click(screen.getByText('Roster limits for Juniors'));
+  expect(screen.getByText(/7v7 based on age.*12 players/i)).toBeVisible();
+  expect(screen.getByText(/maximum of 14 exceeds/i)).toBeVisible();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Play format' }), {
+    target: { value: '9v9' },
+  });
+  expect(screen.getByText(/9v9.*16 players/i)).toBeVisible();
+  expect(screen.queryByText(/maximum of 14 exceeds/i)).not.toBeInTheDocument();
+  expect(saveDivisionRosterLimits).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Save roster limits' }));
+  await waitFor(() =>
+    expect(saveDivisionRosterLimits).toHaveBeenCalledWith(
+      'league',
+      3,
+      division.id,
+      { ...division.rosterLimits, playFormat: '9v9' },
+      expect.any(String)
+    )
+  );
 });

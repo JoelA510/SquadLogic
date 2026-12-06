@@ -7,10 +7,22 @@ pub(super) struct RosterLimits {
     min_roster_size: u32,
     max_roster_size: u32,
     target_team_size: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    play_format: Option<String>,
 }
 
 impl RosterLimits {
     fn validate(&self) -> Result<()> {
+        if self.play_format.as_ref().is_some_and(|format| {
+            format.trim().is_empty()
+                || format.trim() != format
+                || format.chars().count() > 80
+                || format.chars().any(char::is_control)
+        }) {
+            return Err(invalid(
+                "Choose a play format of 1 to 80 printable characters.",
+            ));
+        }
         if self.min_roster_size == 0
             || self.min_roster_size > self.target_team_size
             || self.target_team_size > self.max_roster_size
@@ -22,25 +34,55 @@ impl RosterLimits {
     }
 }
 
-pub(crate) fn validate_portable_limits(value: &Value) -> std::result::Result<(), String> {
-    let limits: RosterLimits = serde_json::from_value(value.clone())
-        .map_err(|_| "ARCHIVE_INVALID: A division has unknown roster limits.")?;
-    limits.validate().map_err(|error| error.0)
-}
-
-// The same initial values as packages/core/src/rosterSizing.js::DEFAULT_ROSTER_LIMITS.
-// An unconfigured division stores NULL; no rewrite of existing teams is required.
-fn effective(stored: Option<String>) -> Result<RosterLimits> {
-    let limits = match stored {
-        Some(s) => serde_json::from_str(&s)?,
-        None => RosterLimits {
-            min_roster_size: 10,
-            max_roster_size: 14,
-            target_team_size: 12,
-        },
+// A hosted division may have a format and no configured sizes. Its portable
+// image stays sparse. Only its editor uses the program's default sizes.
+fn stored_limits(value: &Value) -> Result<RosterLimits> {
+    if value.get("playFormat").is_some_and(Value::is_null) {
+        return Err(invalid("Omit an unset play format from the league file."));
+    }
+    let limits = if let Some(format) = value
+        .as_object()
+        .filter(|v| v.len() == 1)
+        .and_then(|v| v.get("playFormat"))
+    {
+        RosterLimits {
+            play_format: Some(
+                format
+                    .as_str()
+                    .ok_or_else(|| invalid("Choose a text play format."))?
+                    .to_owned(),
+            ),
+            ..default_limits()
+        }
+    } else {
+        serde_json::from_value(value.clone())
+            .map_err(|_| invalid("The division has unknown roster limits."))?
     };
     limits.validate()?;
     Ok(limits)
+}
+
+pub(crate) fn validate_portable_limits(value: &Value) -> std::result::Result<(), String> {
+    stored_limits(value)
+        .map(|_| ())
+        .map_err(|error| format!("ARCHIVE_INVALID: {}", error.0))
+}
+
+// Same initial values as packages/core/src/rosterSizing.js::DEFAULT_ROSTER_LIMITS.
+fn default_limits() -> RosterLimits {
+    RosterLimits {
+        min_roster_size: 10,
+        max_roster_size: 14,
+        target_team_size: 12,
+        play_format: None,
+    }
+}
+
+fn effective(stored: Option<String>) -> Result<RosterLimits> {
+    match stored {
+        Some(s) => stored_limits(&serde_json::from_str(&s)?),
+        None => Ok(default_limits()),
+    }
 }
 
 pub(super) fn read(db: &Connection, season: &str) -> Result<Vec<Value>> {
@@ -122,7 +164,8 @@ pub(super) fn save(
     db: &Connection,
     season: &str,
     division: &str,
-    limits: RosterLimits,
+    mut limits: RosterLimits,
+    clear_play_format: bool,
     revision: i64,
 ) -> Result<(Value, Value)> {
     limits.validate()?;
@@ -137,6 +180,12 @@ pub(super) fn save(
             Error("NOT_FOUND: This division does not belong to the selected season.".into())
         })?;
     let before = effective(previous)?;
+    if clear_play_format && limits.play_format.is_some() {
+        return Err(invalid("Choose either a format or the age guideline."));
+    }
+    if !clear_play_format && limits.play_format.is_none() {
+        limits.play_format.clone_from(&before.play_format);
+    }
     db.execute(
         "UPDATE local_divisions SET roster_limits=? WHERE id=? AND season_id=?",
         params![serde_json::to_string(&limits)?, division, season],

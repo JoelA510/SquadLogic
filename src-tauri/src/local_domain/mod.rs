@@ -543,6 +543,8 @@ enum Action {
         operation_id: String,
         division_id: String,
         roster_limits: division_rules::RosterLimits,
+        #[serde(default)]
+        clear_play_format: bool,
     },
     PreviewRegistrations {
         league_id: String,
@@ -1089,6 +1091,7 @@ fn perform(db: &mut Connection, profile: &str, request: Value) -> Result<Value> 
             expected_revision,
             division_id,
             roster_limits,
+            clear_play_format,
             ..
         } => {
             let season = seasons::write_scope(
@@ -1103,6 +1106,7 @@ fn perform(db: &mut Connection, profile: &str, request: Value) -> Result<Value> 
                 &season,
                 &division_id,
                 roster_limits,
+                clear_play_format,
                 expected_revision + 1,
             )?;
             (league_id, expected_revision + 1, result, change)

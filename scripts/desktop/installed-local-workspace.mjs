@@ -252,6 +252,8 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     await expect(page.getByRole('heading', { name: 'Review roster' })).toBeVisible();
     await expect(page.locator('button[data-team-id]')).toHaveCount(0);
     await page.getByText('Roster limits for U10', { exact: true }).click();
+    await page.getByRole('combobox', { name: 'Play format', exact: true }).selectOption('5v5');
+    await expect(page.getByText(/5v5.*guideline of 8 players per team/)).toBeVisible();
     await page.getByLabel('Minimum players per team', { exact: true }).fill('10');
     await page.getByLabel('Target players per team', { exact: true }).fill('12');
     await page.getByLabel('Maximum players per team', { exact: true }).fill('12');
@@ -361,6 +363,10 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     await expect(reopened).toHaveAttribute('data-league-id', saved.first);
     observed = (await reopened.innerText()).slice('Amber '.length);
     await page.getByText('Roster limits for U10', { exact: true }).click();
+    await expect(page.getByRole('combobox', { name: 'Play format', exact: true })).toHaveValue(
+      '5v5'
+    );
+    await expect(page.getByText(/maximum of 12 exceeds the 5v5 guideline of 8/)).toBeVisible();
     await expect(page.getByLabel('Minimum players per team', { exact: true })).toHaveValue('10');
     await expect(page.getByLabel('Target players per team', { exact: true })).toHaveValue('12');
     await expect(page.getByLabel('Maximum players per team', { exact: true })).toHaveValue('12');

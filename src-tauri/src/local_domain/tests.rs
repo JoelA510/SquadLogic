@@ -1,6 +1,40 @@
 use super::*;
 
 #[test]
+fn play_format_survives_older_size_edits_until_explicitly_cleared() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db).unwrap();
+    let league = create(&mut db);
+    let import = reviewed(&mut db, import(&league, 0, json!([player("17", "River")])));
+    dispatch(&mut db, PROFILE, import).unwrap();
+    let division = opened(&mut db, &league)["divisions"][0]["id"].clone();
+    let limits = json!({"minRosterSize":5,"targetTeamSize":8,"maxRosterSize":14});
+    let mut set = json!({"type":"saveDivisionRosterLimits","operationId":uuid(),"leagueId":league["id"],"expectedRevision":1,"divisionId":division,"rosterLimits":limits});
+    set["rosterLimits"]["playFormat"] = json!("7v7");
+    dispatch(&mut db, PROFILE, set.clone()).unwrap();
+    let mut older = set.clone();
+    older["operationId"] = json!(uuid());
+    older["expectedRevision"] = json!(2);
+    older["rosterLimits"] = limits.clone();
+    assert_eq!(
+        dispatch(&mut db, PROFILE, older.clone()).unwrap()["rosterLimits"]["playFormat"],
+        "7v7"
+    );
+    older["operationId"] = json!(uuid());
+    older["expectedRevision"] = json!(3);
+    older["clearPlayFormat"] = json!(true);
+    dispatch(&mut db, PROFILE, older).unwrap();
+    assert_eq!(
+        opened(&mut db, &league)["divisions"][0]["rosterLimits"],
+        limits
+    );
+    assert!(validate_portable_limits(&json!({"playFormat":"9v9"})).is_ok());
+    assert!(validate_portable_limits(&json!({"playFormat":"   "})).is_err());
+    assert!(validate_portable_limits(&json!({"playFormat":null})).is_err());
+    assert!(validate_portable_limits(&json!({"playFormat":"9v9","maxRosterSize":18})).is_err());
+}
+
+#[test]
 fn saving_division_rules_keeps_each_division_separate_and_checks_retries() {
     let mut db = Connection::open_in_memory().unwrap();
     migrate(&mut db).unwrap();

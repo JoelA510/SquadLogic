@@ -59,7 +59,11 @@ export default function DesktopRosterEditor({
   const limits = editLimits?.divisionId === divisionId ? editLimits.values : undefined;
   const limitsChanged = Boolean(
     limits &&
-    Object.keys(limits).some((key) => Number(limits[key]) !== Number(division.rosterLimits[key]))
+    ((limits.playFormat !== undefined &&
+      (limits.playFormat || null) !== (division.rosterLimits.playFormat || null)) ||
+      ['minRosterSize', 'maxRosterSize', 'targetTeamSize'].some(
+        (key) => Number(limits[key]) !== Number(division.rosterLimits[key])
+      ))
   );
   const override = requestedCount?.divisionId === divisionId ? requestedCount.value : null;
   const assessment = useMemo(() => {
@@ -240,8 +244,10 @@ export default function DesktopRosterEditor({
                 division.rosterLimits.minRosterSize,
                 division.rosterLimits.targetTeamSize,
                 division.rosterLimits.maxRosterSize,
+                division.rosterLimits.playFormat,
               ].join(':')}
               disabled={action.busy}
+              teams={draft?.teams ?? saved}
               onPreview={(values) => {
                 setEditLimits({ divisionId, values });
                 setDraft(null);

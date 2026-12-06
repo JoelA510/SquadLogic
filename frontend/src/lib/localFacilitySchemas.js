@@ -334,6 +334,7 @@ const responseSchemas = {
           minRosterSize: count,
           maxRosterSize: count,
           targetTeamSize: count,
+          playFormat: z.string().min(1).max(80).optional(),
         }),
         practicesPerWeek: count,
         practiceOnly: z.boolean(),

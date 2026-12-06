@@ -23,7 +23,12 @@ const league = z.object({
 const record = z.object({ id, name: label });
 const rosterSize = z.number().int().min(1).max(10000);
 const rosterLimits = z
-  .object({ minRosterSize: rosterSize, maxRosterSize: rosterSize, targetTeamSize: rosterSize })
+  .object({
+    minRosterSize: rosterSize,
+    maxRosterSize: rosterSize,
+    targetTeamSize: rosterSize,
+    playFormat: z.string().min(1).max(80).optional(),
+  })
   .refine((v) => v.minRosterSize <= v.targetTeamSize && v.targetTeamSize <= v.maxRosterSize);
 const enrollmentStatus = z.enum(['active', 'waitlist', 'pending', 'inactive']);
 const player = z.object({
@@ -193,6 +198,9 @@ export function parseLocalLeagueResponse(request, value) {
           request.rows.length)) ||
     (operation === 'saveDivisionRosterLimits' &&
       (result.data.divisionId !== request.divisionId ||
+        (request.clearPlayFormat && result.data.rosterLimits.playFormat !== undefined) ||
+        (request.rosterLimits.playFormat !== undefined &&
+          result.data.rosterLimits.playFormat !== request.rosterLimits.playFormat) ||
         ['minRosterSize', 'maxRosterSize', 'targetTeamSize'].some(
           (key) => result.data.rosterLimits[key] !== request.rosterLimits[key]
         ))) ||

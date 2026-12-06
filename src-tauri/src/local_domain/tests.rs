@@ -1,6 +1,87 @@
 use super::*;
 
 #[test]
+fn editing_only_a_format_preserves_the_presence_of_numeric_overrides() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db).unwrap();
+    let league = create(&mut db);
+    let request = reviewed(&mut db, import(&league, 0, json!([player("17", "River")])));
+    dispatch(&mut db, PROFILE, request).unwrap();
+    let division = opened(&mut db, &league)["divisions"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let stored = |db: &Connection| {
+        let raw: Option<String> = db
+            .query_row(
+                "SELECT roster_limits FROM local_divisions WHERE id=?",
+                [&division],
+                |row| row.get(0),
+            )
+            .unwrap();
+        raw.map(|text| serde_json::from_str::<Value>(&text).unwrap())
+    };
+    let limits = json!({"minRosterSize":10,"targetTeamSize":12,"maxRosterSize":14});
+    let set = |revision, format: Option<&str>, format_only| {
+        let mut input = limits.clone();
+        if let Some(format) = format {
+            input["playFormat"] = json!(format);
+        }
+        json!({"type":"saveDivisionRosterLimits","leagueId":league["id"],"operationId":uuid(),
+            "expectedRevision":revision,"divisionId":division,"rosterLimits":input,
+            "clearPlayFormat":format.is_none(),"formatOnly":format_only})
+    };
+    assert_eq!(stored(&db), None);
+    dispatch(&mut db, PROFILE, set(1, Some("7v6"), true)).unwrap();
+    dispatch(&mut db, PROFILE, set(2, Some("9v9"), true)).unwrap();
+    assert_eq!(stored(&db), Some(json!({"playFormat":"9v9"})));
+    let mut contradictory = set(3, Some("5v5"), true);
+    contradictory["rosterLimits"]["maxRosterSize"] = json!(15);
+    assert!(dispatch(&mut db, PROFILE, contradictory)
+        .unwrap_err()
+        .starts_with("INVALID"));
+    dispatch(&mut db, PROFILE, set(3, None, true)).unwrap();
+    assert_eq!(stored(&db), None);
+    dispatch(&mut db, PROFILE, set(4, Some("7v7"), false)).unwrap();
+    dispatch(&mut db, PROFILE, set(5, None, true)).unwrap();
+    assert_eq!(stored(&db), Some(limits));
+}
+
+#[test]
+fn play_format_survives_older_size_edits_until_explicitly_cleared() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db).unwrap();
+    let league = create(&mut db);
+    let import = reviewed(&mut db, import(&league, 0, json!([player("17", "River")])));
+    dispatch(&mut db, PROFILE, import).unwrap();
+    let division = opened(&mut db, &league)["divisions"][0]["id"].clone();
+    let limits = json!({"minRosterSize":5,"targetTeamSize":8,"maxRosterSize":14});
+    let mut set = json!({"type":"saveDivisionRosterLimits","operationId":uuid(),"leagueId":league["id"],"expectedRevision":1,"divisionId":division,"rosterLimits":limits});
+    set["rosterLimits"]["playFormat"] = json!("7v7");
+    dispatch(&mut db, PROFILE, set.clone()).unwrap();
+    let mut older = set.clone();
+    older["operationId"] = json!(uuid());
+    older["expectedRevision"] = json!(2);
+    older["rosterLimits"] = limits.clone();
+    assert_eq!(
+        dispatch(&mut db, PROFILE, older.clone()).unwrap()["rosterLimits"]["playFormat"],
+        "7v7"
+    );
+    older["operationId"] = json!(uuid());
+    older["expectedRevision"] = json!(3);
+    older["clearPlayFormat"] = json!(true);
+    dispatch(&mut db, PROFILE, older).unwrap();
+    assert_eq!(
+        opened(&mut db, &league)["divisions"][0]["rosterLimits"],
+        limits
+    );
+    assert!(validate_portable_limits(&json!({"playFormat":"9v9"})).is_ok());
+    assert!(validate_portable_limits(&json!({"playFormat":"   "})).is_err());
+    assert!(validate_portable_limits(&json!({"playFormat":null})).is_err());
+    assert!(validate_portable_limits(&json!({"playFormat":"9v9","maxRosterSize":18})).is_err());
+}
+
+#[test]
 fn saving_division_rules_keeps_each_division_separate_and_checks_retries() {
     let mut db = Connection::open_in_memory().unwrap();
     migrate(&mut db).unwrap();

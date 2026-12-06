@@ -134,6 +134,8 @@ Done means: the case of players younger than a division's minimum is resolved wi
 
 ### D5. Play format and the max-roster guideline (rule 14)
 
+The owner approved an optional play format. Store it with the division’s roster limits in its encrypted league and portable files. Keep explicit hosted formats even when the organization has never set numeric roster limits. For an older league, show a suggestion from the oldest eligible age using the existing demo season’s age bands. If an older division has no saved ages, read the U-code in its name. An administrator can change the format or return to the age suggestion. Use the existing roster formula and allow an administrator to exceed its guideline.
+
 Tasks: add a play format per division locally (extend the roster-limits JSON or add a column; decide in the design note), carry it through archive and transfer validation (`validate_portable_limits`) and organization sync to hosted `play_format`; derive defaults by age with `deriveDivisionRosterConfigs`; show the guideline beside the maximum and warn when the maximum exceeds it.
 Tests: Rust tests for old and new shapes (an archive written before this change still opens); sync round trip; the warning.
 Done means: a league file from the previous build opens, and the guideline shows for every division with a format.

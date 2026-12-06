@@ -4356,6 +4356,79 @@ fn the_shared_and_local_copies_of_one_change_compare_equal_both_ways() {
 }
 
 #[test]
+fn an_explicit_play_format_and_an_older_unconfigured_division_survive_a_copy() {
+    let f = Fixture::new();
+    let source = f.vault("format-source");
+    let owner = source.create("Origin".into(), None, None).unwrap();
+    let league = new_league(&source, &owner.session, "Format round trip");
+    let league_id = league["id"].as_str().unwrap();
+    let submit = |mut request: Value| {
+        request["leagueId"] = json!(league_id);
+        request["seasonId"] = league["seasonId"].clone();
+        request["expectedRevision"] =
+            read(&source, &owner.session, league_id)["league"]["revision"].clone();
+        request["operationId"] = json!(uuid());
+        act(&source, &owner.session, request)
+    };
+    let division = submit(json!({"type":"createDivision","name":"Juniors"}))["divisionId"].clone();
+    submit(json!({"type":"createDivision","name":"Unconfigured"}));
+    submit(
+        json!({"type":"saveDivisionRosterLimits","divisionId":division,
+        "rosterLimits":{"minRosterSize":5,"targetTeamSize":8,"maxRosterSize":14,"playFormat":"7v7"}}),
+    );
+    let format_only =
+        submit(json!({"type":"createDivision","name":"Format only"}))["divisionId"].clone();
+    for format in ["7v7", "7v6"] {
+        submit(
+            json!({"type":"saveDivisionRosterLimits","divisionId":format_only,"formatOnly":true,
+            "rosterLimits":{"minRosterSize":10,"targetTeamSize":12,"maxRosterSize":14,"playFormat":format}}),
+        );
+    }
+    export(&source, &owner.session, league_id, &f.file());
+    let copy = f.vault("format-copy");
+    let recipient = copy.create("Recipient".into(), None, None).unwrap();
+    let reviewed = preview(&copy, &recipient.session, None, &f.file());
+    let saved = confirm(&copy, &recipient.session, &reviewed, &uuid(), &[]).unwrap();
+    drop(copy);
+    let copy = f.vault("format-copy");
+    let unlocked = copy.unlock(recipient.profile.id, None).unwrap();
+    let restored = read(
+        &copy,
+        &unlocked.session,
+        saved["leagueId"].as_str().unwrap(),
+    );
+    let divisions = restored["divisions"].as_array().unwrap();
+    assert_eq!(divisions.len(), 3);
+    let limits_for =
+        |name: &str| &divisions.iter().find(|row| row["name"] == name).unwrap()["rosterLimits"];
+    assert_eq!(
+        limits_for("Juniors"),
+        &json!({"minRosterSize":5,"targetTeamSize":8,"maxRosterSize":14,"playFormat":"7v7"})
+    );
+    assert!(limits_for("Unconfigured").get("playFormat").is_none());
+    assert_eq!(limits_for("Format only")["playFormat"], "7v6");
+    let again = f.0.join("Recipient.squadlogic");
+    export(
+        &copy,
+        &unlocked.session,
+        saved["leagueId"].as_str().unwrap(),
+        &again,
+    );
+    let archive = open(&again, PASSPHRASE).unwrap();
+    let rows: Vec<_> = archive.records.iter().map(|r| json!(r)).collect();
+    let shared = connected::shared_view(&rows).unwrap();
+    let exported = shared
+        .rows
+        .iter()
+        .find(|row| row["content"]["name"] == "Format only")
+        .unwrap();
+    assert_eq!(
+        exported["content"]["rosterLimits"],
+        json!({"playFormat":"7v6"})
+    );
+}
+
+#[test]
 fn assigned_division_and_player_history_survive_an_encrypted_copy_and_restart() {
     let f = Fixture::new();
     let source = f.vault("division-source");

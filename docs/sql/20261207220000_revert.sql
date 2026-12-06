@@ -1,4 +1,11 @@
 DO $$ BEGIN IF EXISTS(SELECT FROM public.players WHERE age_exception) THEN RAISE EXCEPTION 'Preserve active player exceptions before reverting.'; END IF; END $$;
+DO $patch$ DECLARE fn regprocedure='public.desktop_registration_edited()'::regprocedure; stmt text=pg_get_functiondef(fn); BEGIN
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM '428b2e442599ff476c114b8f619b0adc' THEN RAISE EXCEPTION 'Unexpected desktop_registration_edited body'; END IF;
+  stmt=replace(stmt,$old$WHEN 'players' THEN ARRAY['age_exception','division_id','first_name'$old$,$new$WHEN 'players' THEN ARRAY['division_id','first_name'$new$);
+  EXECUTE stmt;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM '4d929213caf475e43392a62c78f405db' THEN RAISE EXCEPTION 'Unexpected revised function body'; END IF;
+END $patch$;
+
 DO $patch$ DECLARE fn regprocedure='public.desktop_apply_organization_changes(uuid,uuid,uuid,uuid[])'::regprocedure; stmt text=pg_get_functiondef(fn); BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM '5ca1d9fa2efb351bb485041844d6812d' THEN RAISE EXCEPTION 'Unexpected desktop_apply_organization_changes body'; END IF;
   stmt=replace(stmt,$old$                IF item.proposal#>>'{after,action}'='setPlayerAgeException' AND EXISTS(
@@ -116,7 +123,9 @@ DO $patch$ DECLARE fn regprocedure='public.desktop_registration_history_graph(js
 END $patch$;
 
 DO $patch$ DECLARE fn regprocedure='public.desktop_before_web_job_registration_valid_batch(jsonb)'::regprocedure; stmt text=pg_get_functiondef(fn); BEGIN
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM '3ef623f722d836820a06a5b7cfd9d392' THEN RAISE EXCEPTION 'Unexpected desktop_before_web_job_registration_valid_batch body'; END IF;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM 'a850de839dc86410cbdaead943ee0b92' THEN RAISE EXCEPTION 'Unexpected desktop_before_web_job_registration_valid_batch body'; END IF;
+  stmt=replace(stmt,$old$              "heldSeat": {"type":"boolean"},
+              "ageExceptionApplied": {"type":"boolean"},$old$,$new$              "heldSeat": {"type":"boolean"},$new$);
   stmt=replace(stmt,$old$        "ageExceptionDivision": {"$ref":"#/definitions/id"},
         "rating": {"type":"integer","minimum":1,"maximum":5}$old$,$new$        "rating": {"type":"integer","minimum":1,"maximum":5}$new$);
   stmt=replace(stmt,$old$        {"if":{"properties":{"action":{"const":"setPlayerAgeException"}}},"then":{"properties":{"changes":{"$ref":"#/definitions/setPlayerAgeException"}}}},

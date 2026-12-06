@@ -85,7 +85,13 @@ export function usePlayersData() {
     let snapshot;
     setPlayers((current) => {
       snapshot = current;
-      return current.map((player) => (ids.includes(player.id) ? { ...player, ...patch } : player));
+      return current.map((player) => {
+        if (!ids.includes(player.id)) return player;
+        const updated = { ...player, ...patch };
+        if (Object.hasOwn(patch, 'division_id') && player.division_id !== patch.division_id)
+          updated.age_exception = false;
+        return updated;
+      });
     });
     try {
       const { error: rpcError } = await runRpc();

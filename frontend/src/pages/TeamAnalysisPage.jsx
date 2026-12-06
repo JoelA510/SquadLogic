@@ -285,6 +285,7 @@ function buildDivisionDescriptors({ programs, divisionRows, selectedProgramKey, 
     if (row?.id) programRowIds.add(String(row.id));
     return {
       id: programKey,
+      savedDivisionId: row?.id,
       name: program.name,
       min_age: row?.min_age ?? null,
       max_age: row?.max_age ?? null,
@@ -298,6 +299,7 @@ function buildDivisionDescriptors({ programs, divisionRows, selectedProgramKey, 
     .filter((row) => row?.id && !programRowIds.has(String(row.id)))
     .map((row) => ({
       id: String(row.id),
+      savedDivisionId: row.id,
       name: row.name,
       min_age: row.min_age ?? null,
       max_age: row.max_age ?? null,
@@ -306,6 +308,18 @@ function buildDivisionDescriptors({ programs, divisionRows, selectedProgramKey, 
       birthdate_end: row.birthdate_end ?? null,
     }));
   return { divisionDescriptors: [...programDescriptors, ...otherDescriptors], otherDescriptors };
+}
+
+// The file may key a division by name while the organization stores the grant against its UUID.
+function matchAgeExceptions(players, descriptors) {
+  const savedIds = new Map(descriptors.map((division) => [division.id, division.savedDivisionId]));
+  return players.map((player) => {
+    if (!player.ageExceptionDivisionId) return player;
+    const { ageExceptionDivisionId, ...registration } = player;
+    return savedIds.get(player.division) === ageExceptionDivisionId
+      ? { ...registration, ageExceptionDivisionId: player.division }
+      : registration;
+  });
 }
 
 function positiveIntegerOrFallback(value, fallback) {
@@ -714,7 +728,7 @@ function placeImportRows({
   });
   if (divisionDescriptors === null) return players;
   return applyPlayUpEligibility({
-    players,
+    players: matchAgeExceptions(players, divisionDescriptors),
     divisions: divisionDescriptors,
     seasonYear,
     cutoffMode,
@@ -1986,7 +2000,10 @@ export default function TeamAnalysisPage() {
         );
       }
       const prepared = prepareTeamingInput({
-        players: [...generatorPlayers, ...movedIn.map((entry) => entry.player)],
+        players: matchAgeExceptions(
+          [...generatorPlayers, ...movedIn.map((entry) => entry.player)],
+          divisionDescriptors
+        ),
         roster: buddyRoster,
         buddyRule,
         coaches: [...coachesById.values()],

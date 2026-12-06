@@ -3,12 +3,16 @@ BEGIN;
 \ir _fixtures.sql
 \set squadlogic_registration_portfolio_include 1
 \ir _desktop_registration_portfolio.sql
-SELECT plan(23);
+SELECT plan(27);
 \set admin '11111111-1111-1111-1111-111111111111'
 \set family '4b111111-0000-4000-9000-000000000001'
 \set season '4b111111-0000-4000-9000-000000000002'
 \set division '4b111111-0000-4000-9000-000000000003'
 UPDATE registration_rows SET content=jsonb_set(content,'{lifecycle,status}','"draft"') WHERE lineage=:'season';
+UPDATE registration_rows SET content=jsonb_set(content,'{diagnostics,playUp}',jsonb_build_array(jsonb_build_object(
+  'playerId',content#>>'{snapshot,0,playerIds,1}','name','Synthetic Forward','kind','play-up','requested',false,'heldSeat',false,
+  'ageExceptionApplied',true,'registeredDivision',content->>'division','playedDivision',content->>'division')))
+  WHERE content->>'kind'='rosterRun';
 SELECT jsonb_agg(jsonb_build_object('lineage',lineage,'base',null,'incoming',content)) AS adoption FROM registration_rows \gset
 CREATE FUNCTION pg_temp.frame(org uuid) RETURNS jsonb LANGUAGE sql VOLATILE AS $$
  SELECT public.desktop_begin_organization_snapshot(org)
@@ -40,6 +44,7 @@ SELECT public.desktop_apply_organization_changes(:'dest',(:'adopt_review'::jsonb
 
 \set player '4b111111-0000-4000-9000-000000000004'
 SELECT pg_temp.frame(:'dest') AS initial,gen_random_uuid() AS grant_op,gen_random_uuid() AS history \gset
+SELECT is(pg_temp.held(:'dest',:'initial','4b111111-0000-4000-9000-000000000009')#>'{diagnostics,playUp,0,ageExceptionApplied}','true'::jsonb,'shared roster review retains the seasonal age exception explanation');
 SELECT pg_temp.held(:'dest',:'initial',:'player') AS baseline \gset
 SELECT ok(NOT (:'baseline'::jsonb?'ageExceptionDivision'),'older players have no exception');
 SELECT :'baseline'::jsonb||jsonb_build_object('ageExceptionDivision',:'division') AS included \gset
@@ -76,6 +81,15 @@ SELECT is((:'copy_saved'::jsonb->>'applied')::int,jsonb_array_length(:'complete_
 SELECT pg_temp.frame(:'other_org') AS copied \gset
 SELECT is(pg_temp.held(:'other_org',:'copied',:'player'),:'included'::jsonb,'the copied player has the same portable exception');
 SELECT is(pg_temp.held(:'other_org',:'copied',:'history'),:'event'::jsonb,'the second organization receives the matching event');
+SELECT p.id AS copied_player, p.season_settings_id AS copied_season, p.division_id AS copied_division FROM public.players p
+ WHERE p.organization_id=:'other_org' AND p.age_exception \gset
+SELECT public.admin_set_player_age_exception(:'other_org',:'copied_season',:'copied_player',:'copied_division',true);
+SELECT pg_temp.frame(:'other_org') AS after_noop \gset
+SELECT is(pg_temp.held(:'other_org',:'after_noop',:'player')->>'modifiedBy',:'included'::jsonb->>'modifiedBy','saving the same exception preserves its original editor');
+SELECT public.admin_set_player_age_exception(:'other_org',:'copied_season',:'copied_player',:'copied_division',false);
+SELECT pg_temp.frame(:'other_org') AS web_edited \gset
+SELECT is(pg_temp.held(:'other_org',:'web_edited',:'player')->>'modifiedBy',:'admin','the next download credits the administrator who changed the exception');
+SELECT ok((pg_temp.held(:'other_org',:'web_edited',:'player')->>'modifiedAt')::timestamptz >= transaction_timestamp(),'the edit carries the new modification time');
 SELECT p.id AS target, p.season_settings_id AS s, p.division_id AS d FROM public.players p
  JOIN public.divisions d ON d.organization_id=p.organization_id AND p.division_id=d.id WHERE p.organization_id=:'dest' AND p.age_exception \gset
 SELECT throws_ok(format('SELECT public.admin_set_player_age_exception(%L,%L,%L,%L,false)',:'dest',gen_random_uuid(),:'target',:'d'),'22023',NULL,'a different season cannot remove the exception');

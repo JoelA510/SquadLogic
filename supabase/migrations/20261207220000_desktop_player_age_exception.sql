@@ -31,6 +31,13 @@ END $$;
 REVOKE ALL ON FUNCTION public.admin_set_player_age_exception(uuid,uuid,uuid,uuid,boolean) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.admin_set_player_age_exception(uuid,uuid,uuid,uuid,boolean) TO authenticated;
 
+DO $patch$ DECLARE fn regprocedure='public.desktop_registration_edited()'::regprocedure; stmt text=pg_get_functiondef(fn); BEGIN
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM '4d929213caf475e43392a62c78f405db' THEN RAISE EXCEPTION 'Unexpected desktop_registration_edited body'; END IF;
+  stmt=replace(stmt,$old$WHEN 'players' THEN ARRAY['division_id','first_name'$old$,$new$WHEN 'players' THEN ARRAY['age_exception','division_id','first_name'$new$);
+  EXECUTE stmt;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM '428b2e442599ff476c114b8f619b0adc' THEN RAISE EXCEPTION 'Unexpected revised function body'; END IF;
+END $patch$;
+
 DO $patch$ DECLARE fn regprocedure='public.desktop_registration_kind(jsonb)'::regprocedure; stmt text=pg_get_functiondef(fn); BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM 'f12d0b200f7dee93faa17a4f22a994c2' THEN RAISE EXCEPTION 'Unexpected desktop_registration_kind body'; END IF;
   stmt=replace(stmt,$old$'setPlayerDivision','applyPeople'$old$,$new$'setPlayerDivision','setPlayerAgeException','applyPeople'$new$);
@@ -50,8 +57,10 @@ DO $patch$ DECLARE fn regprocedure='public.desktop_before_web_job_registration_v
           "if": {"properties":{"action":{"const":"setPlayerDivision"}}},$new$);
   stmt=replace(stmt,$old$        "rating": {"type":"integer","minimum":1,"maximum":5}$old$,$new$        "ageExceptionDivision": {"$ref":"#/definitions/id"},
         "rating": {"type":"integer","minimum":1,"maximum":5}$new$);
+  stmt=replace(stmt,$old$              "heldSeat": {"type":"boolean"},$old$,$new$              "heldSeat": {"type":"boolean"},
+              "ageExceptionApplied": {"type":"boolean"},$new$);
   EXECUTE stmt;
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM '3ef623f722d836820a06a5b7cfd9d392' THEN RAISE EXCEPTION 'Unexpected revised function body'; END IF;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM 'a850de839dc86410cbdaead943ee0b92' THEN RAISE EXCEPTION 'Unexpected revised function body'; END IF;
 END $patch$;
 
 DO $patch$ DECLARE fn regprocedure='public.desktop_registration_history_graph(jsonb,jsonb)'::regprocedure; stmt text=pg_get_functiondef(fn); BEGIN

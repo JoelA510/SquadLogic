@@ -104,6 +104,7 @@ const runDiagnostics = z.object({
       playedDivision: id.nullable(),
       playedDivisionName: label.nullable(),
       heldSeat: z.boolean(),
+      ageExceptionApplied: z.boolean().optional(),
       buddyId: id.nullish(),
       buddyName: label.nullish(),
       buddyDivision: id.nullish(),

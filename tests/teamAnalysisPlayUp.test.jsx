@@ -218,6 +218,15 @@ describe('the Play-up section of the U12 program', () => {
   });
   afterEach(reset);
 
+  it('uses the saved division grant when the generator uses a program name', async () => {
+    const granted = state.durablePlayers.find(
+      (player) => player.external_registration_id === 'REG-2'
+    );
+    granted.age_exception = true;
+    await generate();
+    expect(seatedIn(stagedResults(), 'U12')).toContain(idOf(2));
+  });
+
   it('seats a requested play-up in the older division and an unrequested one in their own', async () => {
     await generate();
     const results = stagedResults();

@@ -608,7 +608,7 @@ fn persists_the_reviewed_buddy_name_and_played_division_and_refuses_foreign_budd
     let one = &snap["players"][0];
     let two = &snap["players"][1];
     let div = &snap["divisions"][0]["id"];
-    let entry = json!({"playerId":one["id"],"kind":"play-up","requested":true,"naturalAge":8,"registeredDivision":div,"playedDivision":div,"heldSeat":false,"buddyFacts":{"playerId":two["id"],"divisionId":div}});
+    let entry = json!({"playerId":one["id"],"kind":"play-up","requested":false,"ageExceptionApplied":true,"naturalAge":8,"registeredDivision":div,"playedDivision":div,"heldSeat":false,"buddyFacts":{"playerId":two["id"],"divisionId":div}});
     let mut save = json!({"type":"saveRoster","operationId":uuid(),"leagueId":l["id"],"expectedRevision":1,"divisionId":div,"teams":[{"id":uuid(),"name":"Team","locked":false,"playerIds":[one["id"],two["id"]]}],"diagnostics":{"unplaced":[],"playUp":[entry]}});
     save["diagnostics"]["playerFacts"] = json!([{"playerId":one["id"],"placement":"play_up","waitlisted":false,"naturalAge":8},{"playerId":two["id"],"placement":"unknown","waitlisted":false,"naturalAge":null}]);
     let mut missing = save.clone();
@@ -628,6 +628,7 @@ fn persists_the_reviewed_buddy_name_and_played_division_and_refuses_foreign_budd
     let mut db = Connection::open(&path).unwrap();
     migrate(&mut db).unwrap();
     let historical = opened(&mut db, &l)["runs"][0]["diagnostics"]["playUp"][0].clone();
+    assert_eq!(historical["ageExceptionApplied"], true);
     assert_eq!(historical["buddyId"], two["id"]);
     assert_eq!(
         historical["buddyName"],

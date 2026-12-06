@@ -15,6 +15,7 @@ function placementText(entry) {
     const rule = entry.ruleDivisionName || entry.ruleDivision || 'another division';
     return `Stays on the roster they are on in ${played}: a team that exists is not reshuffled. A new roster would place them in ${rule}.`;
   }
+  if (entry.ageExceptionApplied) return `Plays in ${played} under a season age exception.`;
   switch (entry.kind) {
     case 'play-up':
       return entry.requested

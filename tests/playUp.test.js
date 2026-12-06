@@ -448,5 +448,13 @@ test('one age exception applies only to the registered division and keeps a prev
   assert.equal(result.players[0].placement, PLACEMENT.PLAY_UP);
   assert.equal(result.players[0].playUpRequested, false);
   assert.equal(result.players[0].ageExceptionApplied, true);
+  assert.match(result.players[0].reviewReason, /age exception/);
+  assert.equal(result.diagnostics.listing[0].ageExceptionApplied, true);
+  assert.equal(
+    run(new Map([['included', 'U9B']])).diagnostics.listing[0].ageExceptionApplied,
+    undefined
+  );
+  players[0].playUpRequested = true;
+  assert.equal(run().diagnostics.listing[0].ageExceptionApplied, undefined);
   assert.equal(run(new Map([['included', 'U9B']])).players[0].division, 'U9B');
 });

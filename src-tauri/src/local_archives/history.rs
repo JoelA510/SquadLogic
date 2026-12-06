@@ -148,6 +148,7 @@ pub(super) fn validate_run(snapshot: &Value, diagnostics: Option<&Value>) -> Res
                 "playedDivision",
                 "playedDivisionName",
                 "heldSeat",
+                "ageExceptionApplied",
                 "buddyId",
                 "buddyName",
                 "buddyDivision",
@@ -171,6 +172,9 @@ pub(super) fn validate_run(snapshot: &Value, diagnostics: Option<&Value>) -> Res
                 && label(&item["name"])
                 && item["requested"].is_boolean()
                 && item["heldSeat"].is_boolean()
+                && item
+                    .get("ageExceptionApplied")
+                    .is_none_or(Value::is_boolean)
                 && matches!(
                     item["kind"].as_str(),
                     Some(

@@ -237,6 +237,7 @@ function playerName(player) {
  * @property {string|null} buddyDivision - where that buddy plays
  * @property {string|null} buddyDivisionName
  * @property {boolean|null} buddyInPlayedDivision - null with no buddy
+ * @property {boolean} [ageExceptionApplied] - a seasonal exception determined this placement
  * @property {boolean} [heldSeat] - present (true) only when the player is on a roster that already
  *   exists and the rule would now play them elsewhere: they stay (`heldSeats`), and
  *   `playedDivision` is the roster's division
@@ -405,7 +406,17 @@ export function applyPlayUpEligibility({
     } else if (requested) {
       kind = 'requested-age-unknown';
     }
-    decided.set(String(player.id), { naturalAge, requested, placement, played, kind, held });
+    const ageExceptionApplied =
+      !held && ageException && ((raw === 'up' && !requested) || (raw === 'down' && !allowPlayDown));
+    decided.set(String(player.id), {
+      naturalAge,
+      requested,
+      placement,
+      played,
+      kind,
+      held,
+      ageExceptionApplied,
+    });
   }
 
   const diagnostics = {
@@ -415,7 +426,7 @@ export function applyPlayUpEligibility({
 
   const resultPlayers = players.map((player) => {
     const info = decided.get(String(player.id));
-    const { naturalAge, requested, placement, played, kind, held } = info;
+    const { naturalAge, requested, placement, played, kind, held, ageExceptionApplied } = info;
 
     let reviewReason = null;
     if (kind !== null) {
@@ -425,18 +436,20 @@ export function applyPlayUpEligibility({
       const playedDivision = placement === PLACEMENT.NO_DIVISION ? null : played;
       reviewReason = held
         ? `already on a roster in ${nameOfDivision(played) ?? played}, which a new run does not reshuffle; the rule would now place them in ${nameOfDivision(held.ruleDivision) ?? held.ruleDivision}`
-        : {
-            'play-up': requested
-              ? 'play-up requested; plays in the division registered for'
-              : 'play-up not requested; plays in their own age division',
-            'play-down': allowPlayDown
-              ? 'registered in a younger division; plays there, as the play-down setting is on'
-              : 'registered in a younger division; plays in their own age division',
-            'requested-own-division': 'play-up requested, but registered in their own division',
-            'requested-age-unknown':
-              'play-up requested; natural age unknown, so nothing is checked',
-            'no-division': `no suitable division holds natural age ${naturalAge}`,
-          }[kind];
+        : ageExceptionApplied
+          ? 'season age exception allows placement in the registered division'
+          : {
+              'play-up': requested
+                ? 'play-up requested; plays in the division registered for'
+                : 'play-up not requested; plays in their own age division',
+              'play-down': allowPlayDown
+                ? 'registered in a younger division; plays there, as the play-down setting is on'
+                : 'registered in a younger division; plays in their own age division',
+              'requested-own-division': 'play-up requested, but registered in their own division',
+              'requested-age-unknown':
+                'play-up requested; natural age unknown, so nothing is checked',
+              'no-division': `no suitable division holds natural age ${naturalAge}`,
+            }[kind];
       diagnostics.listing.push({
         playerId: String(player.id),
         name: playerName(player),
@@ -448,6 +461,7 @@ export function applyPlayUpEligibility({
         playedDivision: playedDivision == null ? null : String(playedDivision),
         playedDivisionName: playedDivision == null ? null : nameOfDivision(playedDivision),
         coachId: player.coachId == null || player.coachId === '' ? null : String(player.coachId),
+        ...(ageExceptionApplied ? { ageExceptionApplied: true } : {}),
         ...buddyFacts(buddy, buddyPlayed, playedDivision, nameOfDivision),
         ...(held
           ? {
@@ -466,11 +480,7 @@ export function applyPlayUpEligibility({
       naturalAge,
       placement,
       playUpRequested: requested,
-      ...(player.ageExceptionDivisionId &&
-      played === player.ageExceptionDivisionId &&
-      (placement === PLACEMENT.PLAY_UP || placement === PLACEMENT.PLAY_DOWN)
-        ? { ageExceptionApplied: true }
-        : {}),
+      ...(ageExceptionApplied ? { ageExceptionApplied: true } : {}),
       needsReview: kind !== null,
       reviewReason,
     };

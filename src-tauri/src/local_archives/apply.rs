@@ -807,11 +807,30 @@ pub(super) fn confirm_from(
     {
         return Err("ARCHIVE_CONFLICT: Only conflicts in this preview may be overwritten.".into());
     }
-    let selected: BTreeSet<_> = changes
+    let mut selected: BTreeSet<_> = changes
         .iter()
         .filter(|v| !v.conflict || overrides.contains(&v.id))
         .map(|v| v.id.as_str())
         .collect();
+    let kept_players: BTreeSet<_> = changes
+        .iter()
+        .filter(|change| change.kind == "player" && !selected.contains(change.id.as_str()))
+        .map(|change| change.id.as_str())
+        .collect();
+    for record in &stage.archive.records {
+        if let Content::History {
+            action, changes, ..
+        } = &record.content
+        {
+            if action == "setPlayerAgeException"
+                && changes["playerId"]
+                    .as_str()
+                    .is_some_and(|id| kept_players.contains(id))
+            {
+                selected.remove(record.lineage.as_str());
+            }
+        }
+    }
     let mut ids = target.as_ref().map(|v| v.ids.clone()).unwrap_or_default();
     for row in &stage.archive.records {
         ids.entry(row.lineage.clone())
@@ -916,11 +935,17 @@ pub(super) fn confirm_from(
     let adopted_file_job = stage.archive.records.iter().any(|row| {
         row.content.kind() == "scheduleFileJob" && selected.contains(row.lineage.as_str())
     });
-    let highest_roster = stage
+    // Keep later local writes ordered after the accepted age decisions and roster runs.
+    let highest_revision = stage
         .archive
         .records
         .iter()
         .filter_map(|row| match &row.content {
+            Content::History {
+                action, revision, ..
+            } if action == "setPlayerAgeException" && selected.contains(row.lineage.as_str()) => {
+                Some(*revision)
+            }
             Content::RosterRun { revision, .. } if selected.contains(row.lineage.as_str()) => {
                 Some(*revision)
             }
@@ -929,10 +954,10 @@ pub(super) fn confirm_from(
         .max()
         .unwrap_or(0);
     let revision = match stage.base_revision {
-        None => starting_revision.max(highest_roster),
+        None => starting_revision.max(highest_revision),
         Some(n) if selected.is_empty() => n,
         Some(n) => {
-            let next = n.checked_add(1).ok_or(INVALID)?.max(highest_roster);
+            let next = n.checked_add(1).ok_or(INVALID)?.max(highest_revision);
             if adopted_file_job {
                 next.max(stage.archive.source.revision)
             } else {

@@ -4604,6 +4604,12 @@ fn renamed_division_reopens_in_an_independent_copy_with_its_previous_import_labe
     assert_eq!(new["max_age"], 10);
     assert_eq!(restored["players"].as_array().unwrap().len(), 1);
     assert_eq!(restored["players"][0]["division_id"], new["id"]);
+    assert!(
+        saved["revision"].as_i64().unwrap()
+            >= read(&source, &owner.session, id)["league"]["revision"]
+                .as_i64()
+                .unwrap()
+    );
     let other_player = &restored["players"][0];
     assert_ne!(&other_player["id"], original_player);
     assert_eq!(other_player["ageExceptionDivisionId"], new["id"]);
@@ -4646,5 +4652,94 @@ fn renamed_division_reopens_in_an_independent_copy_with_its_previous_import_labe
             .as_array()
             .unwrap()
             .contains(&json!(alias)));
+    }
+}
+
+#[test]
+fn declined_player_keeps_its_age_history_until_overwrite() {
+    let files = Fixture::new();
+    let source = files.vault("source");
+    let destination = files.vault("copy");
+    let a = source.create("Registrar A".into(), None, None).unwrap();
+    let b = destination
+        .create("Registrar B".into(), None, None)
+        .unwrap();
+    let league = new_league(&source, &a.session, "Youth league");
+    let id = league["id"].as_str().unwrap();
+    register(&source, &a.session, id, "Example", 0);
+    let change = |vault: &LocalVault, session: &str, league: &str, mut command: Value| {
+        let current = read(vault, session, league);
+        command["leagueId"] = json!(league);
+        command["seasonId"] = current["league"]["seasonId"].clone();
+        command["expectedRevision"] = current["league"]["revision"].clone();
+        command["operationId"] = json!(uuid());
+        command["playerId"] = current["players"][0]["id"].clone();
+        if command["type"] == "setPlayerAgeException" {
+            command["divisionId"] = current["divisions"][0]["id"].clone();
+        }
+        act(vault, session, command)
+    };
+    let transfer = files.file();
+    export(&source, &a.session, id, &transfer);
+    let copy = preview(&destination, &b.session, None, &transfer);
+    let saved = confirm(&destination, &b.session, &copy, &uuid(), &[]).unwrap();
+    let target = saved["leagueId"].as_str().unwrap();
+    change(
+        &source,
+        &a.session,
+        id,
+        json!({"type":"setPlayerAgeException","enabled":true}),
+    );
+    change(
+        &source,
+        &a.session,
+        id,
+        json!({"type":"setPlayerStatus","status":"pending"}),
+    );
+    change(
+        &destination,
+        &b.session,
+        target,
+        json!({"type":"setPlayerStatus","status":"inactive"}),
+    );
+    let edited = files.0.join("edited.squadlogic");
+    export(&source, &a.session, id, &edited);
+    for overwrite in [false, true] {
+        let review = preview(&destination, &b.session, Some(target), &edited);
+        let conflicts = review["conflicts"].as_array().unwrap();
+        assert!(!conflicts.is_empty());
+        confirm(
+            &destination,
+            &b.session,
+            &review,
+            &uuid(),
+            if overwrite { conflicts } else { &[] },
+        )
+        .unwrap();
+        let player = read(&destination, &b.session, target)["players"][0].clone();
+        assert_eq!(player.get("ageExceptionDivisionId").is_some(), overwrite);
+        let result = files.0.join(format!("review-{overwrite}.squadlogic"));
+        export(&destination, &b.session, target, &result);
+        let archive = open(&result, PASSPHRASE).unwrap();
+        let events: Vec<_> = archive
+            .records
+            .iter()
+            .filter_map(|row| match &row.content {
+                model::Content::History {
+                    action, revision, ..
+                } if action == "setPlayerAgeException" => Some(*revision),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(events.len(), usize::from(overwrite));
+        if overwrite {
+            let removed = change(
+                &destination,
+                &b.session,
+                target,
+                json!({"type":"setPlayerAgeException","enabled":false}),
+            );
+            assert!(removed["revision"].as_i64().unwrap() > events[0]);
+        }
     }
 }

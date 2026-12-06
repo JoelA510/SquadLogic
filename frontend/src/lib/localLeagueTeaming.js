@@ -242,6 +242,7 @@ export function prepareLocalTeams(snapshot, { divisionId, teamCount, seed = unde
           registeredDivision,
           playedDivision,
           heldSeat,
+          ageExceptionApplied,
           buddyId,
           buddyDivision,
           ruleDivision,
@@ -253,6 +254,7 @@ export function prepareLocalTeams(snapshot, { divisionId, teamCount, seed = unde
           registeredDivision,
           playedDivision,
           heldSeat: Boolean(heldSeat),
+          ...(ageExceptionApplied ? { ageExceptionApplied: true } : {}),
           buddyFacts: { playerId: buddyId ?? null, divisionId: buddyDivision ?? null },
           ruleDivision: ruleDivision ?? null,
         })

@@ -370,3 +370,24 @@ it('includes just the reviewed player and leaves the other out-of-band registrat
   expect(saveDivisionAgeBand).not.toHaveBeenCalled();
   expect(saveRoster).not.toHaveBeenCalled();
 });
+
+it('can grant the registered division when another division already holds the player’s age', async () => {
+  const { setPlayerAgeException, saveRoster } = open([player('Early', 7), player('Regular', 10)], {
+    divisions: [division, { ...division, id: 'young', name: 'U8', min_age: 7, max_age: 8 }],
+  });
+  await generateOne();
+  fireEvent.click(button('Include in U10'));
+  fireEvent.click(button('Save setting and regenerate'));
+  await screen.findByRole('button', { name: 'Remove exception for Synthetic Early' });
+  expect(setPlayerAgeException).toHaveBeenCalledWith(
+    'league',
+    'season',
+    3,
+    'Early',
+    'd',
+    true,
+    expect.any(String)
+  );
+  expect(screen.getByText(/plays in U10 under a season age exception/i)).toBeVisible();
+  expect(saveRoster).not.toHaveBeenCalled();
+});

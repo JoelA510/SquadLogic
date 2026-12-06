@@ -37,7 +37,13 @@ export { practiceImportConfirmCounts };
 import { fetchAllPages } from '../lib/pagedFetch.js';
 import { readSeasonTeamDirectory } from './scheduleReportsRead.js';
 import { readScheduleTbd, refreshScheduleTbd } from './scheduleTbdClient.js';
-import { functionErrorBody, refusal, requireClient, rpcRefusal } from './importClientCommon.js';
+import {
+  functionErrorBody,
+  readImportDivisions,
+  refusal,
+  requireClient,
+  rpcRefusal,
+} from './importClientCommon.js';
 import { sanitizeImportText } from './importRows.js';
 
 const TYPE = 'practice_schedule';
@@ -64,12 +70,11 @@ const fromRpc = (error, fallback) => rpcRefusal(error, fallback, RPC_REFUSAL_WOR
 export async function readPracticeImportLeague(client, { organizationId, seasonSettingsId }) {
   requireClient(client);
   const [divisions, directory, locations, fields, subunits] = await Promise.all([
-    fetchAllPages(() =>
-      client
-        .from('divisions')
-        .select('id, name, practices_per_week, practice_minutes')
-        .eq('organization_id', organizationId)
-        .eq('season_settings_id', seasonSettingsId)
+    readImportDivisions(
+      client,
+      organizationId,
+      seasonSettingsId,
+      'id, name, practices_per_week, practice_minutes'
     ),
     readSeasonTeamDirectory(client, { organizationId, seasonSettingsId }),
     fetchAllPages(() =>
@@ -90,6 +95,7 @@ export async function readPracticeImportLeague(client, { organizationId, seasonS
   }
   return {
     divisions: divisions.map((d) => ({
+      ...(d.import_aliases?.length && { importAliases: d.import_aliases }),
       id: String(d.id),
       name: String(d.name ?? ''),
       practicesPerWeek: d.practices_per_week ?? null,

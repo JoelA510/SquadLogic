@@ -9,10 +9,31 @@ LANGUAGE sql IMMUTABLE STRICT SET search_path='' AS $$
 $$;
 ALTER TABLE public.divisions ADD CONSTRAINT divisions_import_aliases_valid CHECK(public.valid_division_import_aliases(name,import_aliases));
 
+-- Match the U-number convention used by the placement and scheduling clients.
+CREATE FUNCTION public.division_import_name_ages(source_name text) RETURNS integer[]
+LANGUAGE sql IMMUTABLE STRICT SET search_path='' AS $$
+ SELECT ARRAY[min(m[1]::integer),max(m[1]::integer)]
+ FROM regexp_matches(source_name,'u\s*0*([0-9]{1,2})','gi') m
+ HAVING count(*)>0
+$$;
+REVOKE ALL ON FUNCTION public.division_import_name_ages(text) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.division_import_name_ages(text) TO authenticated,service_role;
+
 CREATE FUNCTION public.preserve_division_import_names() RETURNS trigger
 LANGUAGE plpgsql SET search_path='' AS $$
+DECLARE ages integer[];
 BEGIN
  IF NEW.name IS DISTINCT FROM OLD.name THEN
+   IF NEW.min_age IS NULL OR NEW.max_age IS NULL THEN
+     ages=public.division_import_name_ages(OLD.name);
+     IF ages IS NOT NULL THEN
+       NEW.min_age=coalesce(NEW.min_age,ages[1]);
+       NEW.max_age=coalesce(NEW.max_age,ages[2]);
+       IF NEW.min_age<1 OR NEW.max_age>25 OR NEW.min_age>NEW.max_age THEN
+         RAISE EXCEPTION 'Set a valid age band before renaming this division.' USING ERRCODE='22023';
+       END IF;
+     END IF;
+   END IF;
    SELECT coalesce(array_agg(v ORDER BY first_seen),'{}') INTO NEW.import_aliases FROM (
      SELECT (array_agg(v ORDER BY n))[1] v,min(n) first_seen
      FROM unnest(OLD.import_aliases || ARRAY[OLD.name] || NEW.import_aliases) WITH ORDINALITY a(v,n)
@@ -30,8 +51,8 @@ LANGUAGE plpgsql STABLE SET search_path='' AS $$
 DECLARE matches uuid[]; policy text;
 BEGIN
  IF source_label IS NULL OR btrim(source_label)='' THEN RETURN NULL; END IF;
- policy=CASE lower(btrim(gender)) WHEN 'b' THEN 'boys' WHEN 'm' THEN 'boys' WHEN 'male' THEN 'boys' WHEN 'boy' THEN 'boys' WHEN 'boys' THEN 'boys'
- WHEN 'f' THEN 'girls' WHEN 'g' THEN 'girls' WHEN 'female' THEN 'girls' WHEN 'girl' THEN 'girls' WHEN 'girls' THEN 'girls' END;
+ policy=CASE lower(btrim(gender)) WHEN 'b' THEN 'boys' WHEN 'm' THEN 'boys' WHEN 'male' THEN 'boys' WHEN 'boy' THEN 'boys' WHEN 'boys' THEN 'boys' WHEN 'men' THEN 'boys'
+ WHEN 'f' THEN 'girls' WHEN 'g' THEN 'girls' WHEN 'female' THEN 'girls' WHEN 'girl' THEN 'girls' WHEN 'girls' THEN 'girls' WHEN 'women' THEN 'girls' END;
  SELECT array_agg(d.id ORDER BY d.id) INTO matches FROM public.divisions d WHERE d.organization_id=org AND d.season_settings_id=season
  AND EXISTS(SELECT FROM unnest(d.import_aliases) n WHERE lower(n)=lower(btrim(source_label)));
  IF cardinality(matches)=1 THEN
@@ -41,8 +62,8 @@ BEGIN
    RETURN matches[1];
  END IF;
  IF cardinality(matches)>1 THEN
-   SELECT array_agg(d.id ORDER BY d.id) INTO matches FROM public.divisions d WHERE d.organization_id=org AND d.season_settings_id=season AND d.id=ANY(matches) AND d.gender_policy::text=policy;
-   IF cardinality(matches)=1 THEN RETURN matches[1]; END IF;
+   SELECT array_agg(d.id ORDER BY d.id) INTO matches FROM public.divisions d WHERE d.organization_id=org AND d.season_settings_id=season AND d.id=ANY(matches) AND (d.gender_policy IS NULL OR d.gender_policy::text IN ('coed',policy));
+   IF policy IS NOT NULL AND cardinality(matches)=1 THEN RETURN matches[1]; END IF;
    RAISE EXCEPTION 'Several divisions use that former name. Select the current division or its ID in the registration file.' USING ERRCODE='22023';
  END IF;
  RETURN NULL;
@@ -52,10 +73,17 @@ REVOKE ALL ON FUNCTION public.division_import_alias_target(uuid,uuid,text,text) 
 CREATE FUNCTION public.desktop_division_identity_patch(prior jsonb,proposal jsonb) RETURNS jsonb
 LANGUAGE plpgsql IMMUTABLE STRICT SET search_path='' AS $$
 DECLARE supplied text[];
+ old_band jsonb=jsonb_strip_nulls(coalesce(prior->'eligibility','{}')-'genderPolicy');
+ new_band jsonb=jsonb_strip_nulls(coalesce(proposal->'eligibility','{}')-'genderPolicy');
+ ages integer[];
 BEGIN
+ IF old_band IS DISTINCT FROM new_band THEN
+   ages=public.division_import_name_ages(prior->>'name');
+   IF prior->>'name'=proposal->>'name' OR ages IS NULL OR new_band IS DISTINCT FROM
+      (jsonb_build_object('minAge',ages[1],'maxAge',ages[2]) || old_band) THEN RETURN NULL; END IF;
+ END IF;
  IF prior->>'kind'<>'division' OR proposal->>'kind'<>'division'
     OR prior-ARRAY['name','eligibility','importAliases','rosterLimits'] IS DISTINCT FROM proposal-ARRAY['name','eligibility','importAliases','rosterLimits']
-    OR jsonb_strip_nulls(coalesce(prior->'eligibility','{}')-'genderPolicy') IS DISTINCT FROM jsonb_strip_nulls(coalesce(proposal->'eligibility','{}')-'genderPolicy')
     OR public.desktop_registration_valid_batch(jsonb_build_array(proposal)) IS NOT TRUE THEN RETURN NULL; END IF;
  IF (prior->'name',prior#>'{eligibility,genderPolicy}',prior->'importAliases') IS NOT DISTINCT FROM
     (proposal->'name',proposal#>'{eligibility,genderPolicy}',proposal->'importAliases') THEN RETURN '{}'::jsonb; END IF;
@@ -173,14 +201,15 @@ END $patch$;
 
 DO $patch$ DECLARE fn regprocedure='public.upsert_division_for_import(uuid,uuid,text,text,integer,integer,date,date)'::regprocedure; stmt text=pg_get_functiondef(fn); BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM 'c5f08835a68496c840a2a4f73eb16983' THEN RAISE EXCEPTION 'Unexpected upsert_division_for_import body'; END IF;
-  stmt=replace(stmt,$old$  INSERT INTO public.divisions AS d$old$,$new$  IF NOT EXISTS(SELECT FROM public.divisions x WHERE x.organization_id=p_organization_id AND x.season_settings_id=p_season_settings_id AND lower(x.name)=lower(btrim(p_name))) THEN
+  stmt=replace(stmt,$old$  INSERT INTO public.divisions AS d$old$,$new$  SELECT d.* INTO v_division FROM public.divisions d WHERE d.organization_id=p_organization_id AND d.season_settings_id=p_season_settings_id AND lower(d.name)=lower(btrim(p_name)) FOR UPDATE;
+  IF NOT FOUND THEN
     SELECT d.* INTO v_division FROM public.divisions d WHERE d.organization_id=p_organization_id AND d.season_settings_id=p_season_settings_id AND
-       d.id=public.division_import_alias_target(p_organization_id,p_season_settings_id,p_name,p_gender);
-    IF FOUND THEN RETURN v_division; END IF;
+       d.id=public.division_import_alias_target(p_organization_id,p_season_settings_id,p_name,p_gender) FOR UPDATE;
   END IF;
+  IF FOUND THEN p_name=v_division.name; END IF;
   INSERT INTO public.divisions AS d$new$);
   EXECUTE stmt;
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM '512f27e2dcc041d3ec86332bd9510f42' THEN RAISE EXCEPTION 'Unexpected revised function body'; END IF;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM '002236d1335e2b86a5ece7092b7bf6e0' THEN RAISE EXCEPTION 'Unexpected revised function body'; END IF;
 END $patch$;
 
 DO $patch$ DECLARE fn regprocedure='public.finalize_import_job(uuid,jsonb)'::regprocedure; stmt text=pg_get_functiondef(fn); BEGIN
@@ -189,8 +218,12 @@ DO $patch$ DECLARE fn regprocedure='public.finalize_import_job(uuid,jsonb)'::reg
   stmt=replace(stmt,$old$OR lower(divisions.name) = lower(COALESCE(p.derived_division_name, ''))$old$,$new$OR lower(divisions.name) = lower(COALESCE(p.derived_division_name, ''))
                   OR divisions.id=CASE WHEN p.division_id_text IS NULL AND NOT EXISTS(SELECT FROM public.divisions exact WHERE exact.organization_id=p.organization_id AND exact.season_settings_id=v_season_settings_id AND lower(exact.name)=lower(coalesce(p.explicit_division_name,p.derived_division_name)))
                       THEN public.division_import_alias_target(p.organization_id,v_season_settings_id,coalesce(p.explicit_division_name,p.derived_division_name),p.gender) END$new$);
+  stmt=replace(stmt,$old$(lower(divisions.name) = lower(COALESCE(p.explicit_division_name, ''))) DESC,$old$,$new$(lower(divisions.name) = lower(COALESCE(p.explicit_division_name, ''))) DESC,
+                (CASE WHEN p.division_id_text IS NULL AND p.explicit_division_name IS NOT NULL
+                  AND NOT EXISTS(SELECT FROM public.divisions exact WHERE exact.organization_id=p.organization_id AND exact.season_settings_id=v_season_settings_id AND lower(exact.name)=lower(p.explicit_division_name))
+                  THEN divisions.id=public.division_import_alias_target(p.organization_id,v_season_settings_id,p.explicit_division_name,p.gender) ELSE false END) DESC NULLS LAST,$new$);
   EXECUTE stmt;
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM 'dfd897a0aa6c28f16384e929a66b0493' THEN RAISE EXCEPTION 'Unexpected revised function body'; END IF;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM '03c533a19e7c5fceacb840b8f630dcf2' THEN RAISE EXCEPTION 'Unexpected revised function body'; END IF;
 END $patch$;
 
 DO $patch$ DECLARE fn regprocedure='public.rollover_division_columns()'::regprocedure; stmt text=pg_get_functiondef(fn); BEGIN

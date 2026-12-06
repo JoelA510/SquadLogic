@@ -107,7 +107,7 @@ const GROUP_OF = Object.freeze({
 
 /**
  * @typedef {Object} LeagueView  what the organization has, as the mapping step reads it
- * @property {Array<{ id: string, name: string }>} divisions
+ * @property {Array<{ id: string, name: string, importAliases?: string[] }>} divisions
  * @property {Array<{ id: string, name: string, divisionId: string, isExternal?: boolean }>} teams
  * @property {Array<{ id: string, name: string }>} venues
  * @property {Array<{ id: string, venueId: string, name: string }>} fields

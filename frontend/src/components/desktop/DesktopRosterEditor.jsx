@@ -19,11 +19,12 @@ import DesktopRecordHistory from './DesktopRecordHistory.jsx';
 import DesktopPlayerStatus from './DesktopPlayerStatus.jsx';
 
 function suggestedTeamName(team, division) {
-  for (const alias of division.importAliases ?? []) {
+  for (const alias of [division.name, ...(division.importAliases ?? [])]) {
     const prefix = alias + ' Team ';
-    if (team.name.startsWith(prefix)) {
+    if (team.name.slice(0, prefix.length).toLowerCase() === prefix.toLowerCase()) {
       const number = team.name.slice(prefix.length);
-      if (/^(?:0[1-9]|[1-9]\d+)$/.test(number)) return division.name + ' Team ' + number;
+      const suggestion = division.name + ' Team ' + number;
+      if (suggestion !== team.name && /^(?:0[1-9]|[1-9]\d+)$/.test(number)) return suggestion;
     }
   }
   return null;

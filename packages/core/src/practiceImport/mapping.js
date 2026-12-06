@@ -107,7 +107,7 @@ const DECISION_SOURCES = Object.freeze(['alias', 'previous']);
 
 /**
  * @typedef {Object} PracticeLeagueView  what the organization has, as the mapping step reads it
- * @property {Array<{ id: string, name: string, practicesPerWeek?: number | null, practiceMinutes?: number | null }>} divisions
+ * @property {Array<{ id: string, name: string, importAliases?: string[], practicesPerWeek?: number | null, practiceMinutes?: number | null }>} divisions
  * @property {Array<{ id: string, name: string, divisionId: string, isExternal?: boolean }>} teams
  * @property {Array<{ id: string, name: string }>} locations
  * @property {Array<{ id: string, locationId: string, name: string }>} fields

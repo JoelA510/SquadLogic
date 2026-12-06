@@ -4593,6 +4593,35 @@ fn renamed_division_reopens_in_an_independent_copy_with_its_previous_import_labe
     assert_ne!(new["id"], *division);
     assert_eq!(new["name"], "Falcons");
     assert_eq!(new["importAliases"], json!(["U10"]));
+    assert_eq!(new["min_age"], 10);
+    assert_eq!(new["max_age"], 10);
     assert_eq!(restored["players"].as_array().unwrap().len(), 1);
     assert_eq!(restored["players"][0]["division_id"], new["id"]);
+    send(
+        &copy,
+        &unlocked.session,
+        copied_id,
+        json!({"type":"renameDivision","divisionId":new["id"],"name":"Hawks","genderPolicy":"coed"}),
+    );
+    send(
+        &source,
+        &owner.session,
+        id,
+        json!({"type":"renameDivision","divisionId":division,"name":"Eagles","genderPolicy":"coed"}),
+    );
+    let exchange = f.0.join("competing-names.squadlogic");
+    export(&source, &owner.session, id, &exchange);
+    let update = preview(&copy, &unlocked.session, Some(copied_id), &exchange);
+    let overrides = update["conflicts"].as_array().unwrap();
+    assert!(!overrides.is_empty());
+    confirm(&copy, &unlocked.session, &update, &uuid(), overrides).unwrap();
+    let final_state = read(&copy, &unlocked.session, copied_id);
+    let record = &final_state["divisions"][0];
+    assert_eq!(record["name"], "Eagles");
+    for alias in ["U10", "Falcons", "Hawks"] {
+        assert!(record["importAliases"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(alias)));
+    }
 }

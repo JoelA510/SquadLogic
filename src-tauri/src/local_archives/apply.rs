@@ -81,6 +81,47 @@ fn merge_fields(
     }
 }
 
+// Both copies may have imported under names the other copy has never seen.
+fn merge_division_aliases(base: Option<&Value>, local: &Value, incoming: &mut Value) {
+    if incoming["kind"] != "division" {
+        return;
+    }
+    let renamed =
+        local["name"] != incoming["name"] && !base.is_some_and(|b| b["name"] == incoming["name"]);
+    let aliases_changed = local["importAliases"] != incoming["importAliases"]
+        && incoming["importAliases"].is_array()
+        && !base.is_some_and(|b| b["importAliases"] == incoming["importAliases"]);
+    if !renamed && !aliases_changed {
+        return;
+    }
+    let canonical = if renamed {
+        &incoming["name"]
+    } else {
+        &local["name"]
+    };
+    let Some(name) = canonical.as_str() else {
+        return;
+    };
+    let mut seen = BTreeSet::from([name.to_lowercase()]);
+    let mut aliases = Vec::new();
+    for item in [local, incoming] {
+        for alias in item["importAliases"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .chain(std::iter::once(&item["name"]))
+            .filter_map(Value::as_str)
+        {
+            if seen.insert(alias.to_lowercase()) {
+                aliases.push(alias.to_owned());
+            }
+        }
+    }
+    if !aliases.is_empty() || incoming.get("importAliases").is_some() {
+        incoming["importAliases"] = json!(aliases);
+    }
+}
+
 fn ground_end_dates<'a>(
     data: &'a Value,
     rows: &BTreeMap<&str, &'a Content>,
@@ -510,6 +551,7 @@ pub(super) fn differences(archive: &Archive, local: Option<&LocalRecords>) -> Re
                     }
                 }
             }
+            merge_division_aliases(base.as_ref(), &old, &mut source);
             let mut result = merge_fields(base.as_ref(), &old, &source, "", &mut fields);
             if fields.is_empty() {
                 continue;

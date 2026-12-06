@@ -1,3 +1,5 @@
+import { fetchAllPages } from '../lib/pagedFetch.js';
+
 /**
  * What the schedule import clients share (the games import, `gameImportClient.js`, and the practice import,
  * `practiceImportClient.js`): how a refusal is thrown, the client check, a database error in its own words, and the
@@ -50,5 +52,28 @@ export async function functionErrorBody(error) {
   } catch {
     // Best effort: a body that is absent, already read or not JSON leaves the client's own message, which is shown.
     return null;
+  }
+}
+
+/** Read the same season's division labels on either side of the alias migration. */
+export async function readImportDivisions(client, organizationId, seasonSettingsId, columns) {
+  function read(selection) {
+    return fetchAllPages(() =>
+      client
+        .from('divisions')
+        .select(selection)
+        .eq('organization_id', organizationId)
+        .eq('season_settings_id', seasonSettingsId)
+    );
+  }
+  try {
+    return await read(columns + ', import_aliases');
+  } catch (error) {
+    if (
+      !['42703', 'PGRST204'].includes(error?.code) ||
+      !String(error.message).includes('import_aliases')
+    )
+      throw error;
+    return read(columns);
   }
 }

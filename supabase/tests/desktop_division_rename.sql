@@ -3,7 +3,7 @@ BEGIN;
 \ir _fixtures.sql
 \set squadlogic_registration_portfolio_include 1
 \ir _desktop_registration_portfolio.sql
-SELECT plan(26);
+SELECT plan(32);
 \set admin '11111111-1111-1111-1111-111111111111'
 \set family '4b111111-0000-4000-9000-000000000001'
 \set season '4b111111-0000-4000-9000-000000000002'
@@ -42,7 +42,7 @@ SELECT pg_temp.frame(:'dest') AS first,gen_random_uuid() AS rename_op,gen_random
 SELECT pg_temp.held(:'dest',:'first',:'division') AS prior \gset
 SELECT jsonb_set(jsonb_set(:'prior'::jsonb,'{name}','"Falcons"'),'{eligibility}',
  jsonb_build_object('minAge',null,'maxAge',null,'genderPolicy','coed','birthdateStart',null,'birthdateEnd',null) ||
- coalesce(:'prior'::jsonb->'eligibility','{}') || '{"genderPolicy":"coed"}'::jsonb) ||
+ coalesce(:'prior'::jsonb->'eligibility','{}') || '{"genderPolicy":"coed","minAge":10,"maxAge":10}'::jsonb) ||
  jsonb_build_object('importAliases',jsonb_build_array(:'prior'::jsonb->'name')) AS renamed \gset
 SELECT jsonb_build_object('kind','history','league',:'family','actor',:'admin','revision',99,'occurred','2027-01-05T08:00:00Z','action','renameDivision','changes',
  jsonb_build_object('seasonId',:'season','divisionId',:'division','before',jsonb_build_object('name',:'prior'::jsonb->'name','genderPolicy',:'prior'::jsonb#>'{eligibility,genderPolicy}','importAliases','[]'::jsonb),
@@ -61,20 +61,28 @@ SELECT (public.upsert_division_for_import(:'dest',(SELECT season_settings_id FRO
 SELECT is((SELECT name FROM public.divisions WHERE id=:'imported'),'Falcons','another import of the original label finds the same hosted division');
 SELECT ok(NOT EXISTS(SELECT FROM public.divisions WHERE organization_id=:'dest' AND name='U10 sample'),'the old name was not recreated');
 RESET ROLE;
+SELECT is((SELECT ARRAY[min_age,max_age]::integer[] FROM public.divisions WHERE organization_id=:'dest' AND name='Falcons'),ARRAY[10,10],'renaming the imported U10 division retains its age bounds');
+UPDATE public.organizations SET feature_flags=coalesce(feature_flags,'{}') || '{"gender_model":"coed"}'::jsonb WHERE id=:'dest';
+INSERT INTO public.divisions(organization_id,season_settings_id,name,created_at)
+SELECT organization_id,season_settings_id,'U10',clock_timestamp() FROM public.divisions WHERE id=:'imported';
 SELECT gen_random_uuid() AS job \gset
 INSERT INTO public.import_jobs(id,organization_id,season_settings_id,job_type,storage_path,status,created_by) VALUES
 (:'job',:'dest',(SELECT season_settings_id FROM public.divisions WHERE organization_id=:'dest' AND name='Falcons'),'registration','fixture/registrations.csv','processing',:'admin');
 INSERT INTO public.staging_players(organization_id,import_job_id,source_row_number,raw_payload,normalized_payload)
- VALUES(:'dest',:'job',1,'{}','{"first_name":"First","last_name":"Example","division":"U10 SAMPLE","external_registration_id":"rename-reg-1","gender":"Female"}');
+ VALUES(:'dest',:'job',1,'{}','{"first_name":"First","last_name":"Example","division":"U10 SAMPLE","external_registration_id":"rename-reg-1","gender":"Female","age_group":"9"}');
 SET LOCAL ROLE authenticated;
 SELECT public.finalize_import_job(:'job') AS imported_registration \gset
 SELECT is((SELECT division_id FROM public.players WHERE organization_id=:'dest' AND external_registration_id='rename-reg-1'),:'imported'::uuid,'the ordinary registration import resolves the original division label without recreating it');
 SELECT ok(NOT EXISTS(SELECT FROM public.divisions WHERE organization_id=:'dest' AND lower(name)='u10 sample'),'the finalizer created no duplicate division');
+SELECT ok(EXISTS(SELECT FROM public.divisions WHERE organization_id=:'dest' AND name='U10'),'a newer age-derived candidate competed with the explicit alias');
 RESET ROLE;
 SAVEPOINT alias_rollover;
 SET LOCAL ROLE authenticated;
 SELECT public.admin_create_season_from((SELECT season_settings_id FROM public.divisions WHERE id=:'imported'),'Division alias rollover',2029,'2029-03-01','2029-05-31') AS rolled \gset
 SELECT ok(EXISTS(SELECT FROM public.divisions d WHERE d.season_settings_id=(:'rolled'::jsonb->>'id')::uuid AND d.organization_id=:'dest' AND d.name='Falcons' AND 'U10 sample'=ANY(d.import_aliases) AND d.id<>:'imported'::uuid),'a hosted season rollover creates a new division with the renamed display name and original import alias');
+SELECT is((SELECT ARRAY[birthdate_start,birthdate_end] FROM public.upsert_division_for_import(
+ :'dest',(:'rolled'::jsonb->>'id')::uuid,'U10 sample','coed',NULL,NULL,'2019-01-01','2019-12-31')),
+ ARRAY['2019-01-01'::date,'2019-12-31'::date],'the former label applies the birth-date window to the same division in an empty season');
 ROLLBACK TO alias_rollover;
 SET LOCAL ROLE authenticated;
 SELECT public.weekly_field_context(:'dest',(SELECT season_settings_id FROM public.divisions WHERE organization_id=:'dest' AND name='Falcons')) AS available \gset
@@ -114,5 +122,16 @@ SET LOCAL ROLE authenticated;
 SELECT throws_ok(format('SELECT public.upsert_division_for_import(%L,%L,%L,%L,NULL,NULL,NULL,NULL)',:'dest',
  (SELECT season_settings_id FROM public.divisions WHERE organization_id=:'dest' AND id=:'imported'),'U10 sample','Male'),
  '22023',NULL,'a conflicting gender on a former label asks for an explicit division');
+RESET ROLE;
+UPDATE public.divisions SET gender_policy='coed' WHERE id=:'imported';
+INSERT INTO public.divisions(organization_id,season_settings_id,name,gender_policy,import_aliases)
+SELECT organization_id,season_settings_id,'Second team division','boys',ARRAY['U10 sample'] FROM public.divisions WHERE id=:'imported';
+SET LOCAL ROLE authenticated;
+SELECT throws_ok(format('SELECT public.upsert_division_for_import(%L,%L,%L,%L,NULL,NULL,NULL,NULL)',:'dest',
+ (SELECT season_settings_id FROM public.divisions WHERE id=:'imported'),'U10 sample','Male'),
+ '22023',NULL,'boys and coed are both eligible and require a choice');
+SELECT is((public.upsert_division_for_import(:'dest',(SELECT season_settings_id FROM public.divisions WHERE id=:'imported'),'U10 sample','Female',8,11,NULL,NULL)).id,
+ :'imported'::uuid,'the coed former label is the only compatible match for a girl');
+SELECT is((SELECT ARRAY[min_age,max_age]::integer[] FROM public.divisions WHERE id=:'imported'),ARRAY[8,11],'the former label applies the supplied bounds to the existing division');
 SELECT * FROM finish();
 ROLLBACK;

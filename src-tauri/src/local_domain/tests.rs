@@ -29,7 +29,33 @@ fn renamed_divisions_keep_players_and_old_import_labels_in_their_season() {
     assert_eq!(current["divisions"][0]["id"], *original_id);
     assert_eq!(current["players"][0]["id"], snapshot["players"][0]["id"]);
     assert_eq!(current["players"][0]["division_id"], *original_id);
+    assert_eq!(current["divisions"][0]["min_age"], 10);
+    assert_eq!(current["divisions"][0]["max_age"], 10);
     assert_eq!(current["divisions"][0]["gender_policy"], "coed");
+}
+
+#[test]
+fn a_case_only_rename_can_be_exported_with_its_previous_aliases() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db).unwrap();
+    let league = create(&mut db);
+    let created = dispatch(
+        &mut db,
+        PROFILE,
+        json!({"type":"createDivision","operationId":uuid(),
+        "expectedRevision":0,"leagueId":league["id"],"seasonId":league["seasonId"],"name":"Élite"}),
+    )
+    .unwrap();
+    let renamed=dispatch(&mut db,PROFILE,json!({"type":"renameDivision","operationId":uuid(),
+        "expectedRevision":1,"leagueId":league["id"],"seasonId":league["seasonId"],"divisionId":created["divisionId"],"name":"élite","genderPolicy":"coed"})).unwrap();
+    assert_eq!(renamed["importAliases"], json!([]));
+    let mut row = player("accented-example", "Example");
+    row["division_name"] = json!("Élite");
+    let req = reviewed(&mut db, import(&league, 2, json!([row])));
+    dispatch(&mut db, PROFILE, req).unwrap();
+    let reopened = opened(&mut db, &league);
+    assert_eq!(reopened["divisions"].as_array().unwrap().len(), 1);
+    assert_eq!(reopened["players"][0]["division_id"], created["divisionId"]);
 }
 
 #[test]

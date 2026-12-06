@@ -14,22 +14,27 @@ DO $patch$ DECLARE fn regprocedure='public.rollover_division_columns()'::regproc
 END $patch$;
 
 DO $patch$ DECLARE fn regprocedure='public.finalize_import_job(uuid,jsonb)'::regprocedure; stmt text=pg_get_functiondef(fn); BEGIN
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM 'dfd897a0aa6c28f16384e929a66b0493' THEN RAISE EXCEPTION 'Unexpected finalize_import_job body'; END IF;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM '03c533a19e7c5fceacb840b8f630dcf2' THEN RAISE EXCEPTION 'Unexpected finalize_import_job body'; END IF;
   stmt=replace(stmt,$old$OR lower(divisions.name) = lower(COALESCE(p.derived_division_name, ''))
                   OR divisions.id=CASE WHEN p.division_id_text IS NULL AND NOT EXISTS(SELECT FROM public.divisions exact WHERE exact.organization_id=p.organization_id AND exact.season_settings_id=v_season_settings_id AND lower(exact.name)=lower(coalesce(p.explicit_division_name,p.derived_division_name)))
                       THEN public.division_import_alias_target(p.organization_id,v_season_settings_id,coalesce(p.explicit_division_name,p.derived_division_name),p.gender) END$old$,$new$OR lower(divisions.name) = lower(COALESCE(p.derived_division_name, ''))$new$);
   stmt=replace(stmt,$old$AND (lower(x.name) = lower(d.name) OR EXISTS(SELECT FROM unnest(x.import_aliases) a WHERE lower(a)=lower(d.name)))$old$,$new$AND lower(x.name) = lower(d.name)$new$);
+  stmt=replace(stmt,$old$(lower(divisions.name) = lower(COALESCE(p.explicit_division_name, ''))) DESC,
+                (CASE WHEN p.division_id_text IS NULL AND p.explicit_division_name IS NOT NULL
+                  AND NOT EXISTS(SELECT FROM public.divisions exact WHERE exact.organization_id=p.organization_id AND exact.season_settings_id=v_season_settings_id AND lower(exact.name)=lower(p.explicit_division_name))
+                  THEN divisions.id=public.division_import_alias_target(p.organization_id,v_season_settings_id,p.explicit_division_name,p.gender) ELSE false END) DESC NULLS LAST,$old$,$new$(lower(divisions.name) = lower(COALESCE(p.explicit_division_name, ''))) DESC,$new$);
   EXECUTE stmt;
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM '88663c9364a5340d2fa7b5bb11077819' THEN RAISE EXCEPTION 'Unexpected revised function body'; END IF;
 END $patch$;
 
 DO $patch$ DECLARE fn regprocedure='public.upsert_division_for_import(uuid,uuid,text,text,integer,integer,date,date)'::regprocedure; stmt text=pg_get_functiondef(fn); BEGIN
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM '512f27e2dcc041d3ec86332bd9510f42' THEN RAISE EXCEPTION 'Unexpected upsert_division_for_import body'; END IF;
-  stmt=replace(stmt,$old$  IF NOT EXISTS(SELECT FROM public.divisions x WHERE x.organization_id=p_organization_id AND x.season_settings_id=p_season_settings_id AND lower(x.name)=lower(btrim(p_name))) THEN
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM '002236d1335e2b86a5ece7092b7bf6e0' THEN RAISE EXCEPTION 'Unexpected upsert_division_for_import body'; END IF;
+  stmt=replace(stmt,$old$  SELECT d.* INTO v_division FROM public.divisions d WHERE d.organization_id=p_organization_id AND d.season_settings_id=p_season_settings_id AND lower(d.name)=lower(btrim(p_name)) FOR UPDATE;
+  IF NOT FOUND THEN
     SELECT d.* INTO v_division FROM public.divisions d WHERE d.organization_id=p_organization_id AND d.season_settings_id=p_season_settings_id AND
-       d.id=public.division_import_alias_target(p_organization_id,p_season_settings_id,p_name,p_gender);
-    IF FOUND THEN RETURN v_division; END IF;
+       d.id=public.division_import_alias_target(p_organization_id,p_season_settings_id,p_name,p_gender) FOR UPDATE;
   END IF;
+  IF FOUND THEN p_name=v_division.name; END IF;
   INSERT INTO public.divisions AS d$old$,$new$  INSERT INTO public.divisions AS d$new$);
   EXECUTE stmt;
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM 'c5f08835a68496c840a2a4f73eb16983' THEN RAISE EXCEPTION 'Unexpected revised function body'; END IF;
@@ -143,6 +148,7 @@ END $patch$;
 
 DROP TRIGGER preserve_division_import_names ON public.divisions;
 DROP FUNCTION public.preserve_division_import_names();
+DROP FUNCTION public.division_import_name_ages(text);
 DROP FUNCTION public.desktop_division_identity_patch(jsonb,jsonb);
 DROP FUNCTION public.division_import_alias_target(uuid,uuid,text,text);
 ALTER TABLE public.divisions DROP CONSTRAINT divisions_import_aliases_valid;

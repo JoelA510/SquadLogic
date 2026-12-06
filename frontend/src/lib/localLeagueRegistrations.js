@@ -26,28 +26,39 @@ function registrationKey(header) {
 }
 
 function matchDivision(divisions, label, ageGroup, gender) {
-  const policy = /^(m|male|b|boy|boys)$/i.test(gender ?? '')
+  const policy = /^(m|male|men|b|boy|boys)$/i.test(gender ?? '')
     ? 'boys'
-    : /^(f|female|g|girl|girls)$/i.test(gender ?? '')
+    : /^(f|female|women|g|girl|girls)$/i.test(gender ?? '')
       ? 'girls'
       : null;
   const age = /^\d{1,2}$/.test(ageGroup ?? '') ? Number(ageGroup) + 1 : null;
   const source = label || (age ? 'U' + age : null);
   if (!source) return { name: null };
-  const key = source.toLowerCase();
-  const exact = divisions.filter((row) =>
-    [row.name, ...(row.importAliases ?? [])].some((name) => name.toLowerCase() === key)
-  );
   const candidatePolicy = (row) => row.gender_policy || parseGenderFromName(row.name);
   const matchesGender = (row) =>
     !candidatePolicy(row) || candidatePolicy(row) === 'coed' || candidatePolicy(row) === policy;
-  const matching = exact.filter(matchesGender);
-  if (matching.length === 1 && (exact.length === 1 || policy)) return { name: matching[0].name };
+  function resolveLabel(value) {
+    const key = value.toLowerCase();
+    const named = divisions.filter((row) => row.name.toLowerCase() === key);
+    const exact = named.length
+      ? named
+      : divisions.filter((row) => row.importAliases?.some((alias) => alias.toLowerCase() === key));
+    if (!exact.length) return null;
+    const matching = exact.filter(matchesGender);
+    return matching.length === 1 && (exact.length === 1 || policy)
+      ? { name: matching[0].name }
+      : { name: null, question: value };
+  }
+  const match = resolveLabel(source);
+  if (match) return match;
   const namedPolicy = parseGenderFromName(source);
-  if (exact.length || (namedPolicy && namedPolicy !== 'coed' && namedPolicy !== policy)) {
+  if (namedPolicy && namedPolicy !== 'coed' && namedPolicy !== policy) {
     return { name: null, question: source };
   }
   if (!label && age) {
+    const derived = source + (policy === 'boys' ? 'B' : policy === 'girls' ? 'G' : '');
+    const derivedMatch = derived !== source && resolveLabel(derived);
+    if (derivedMatch) return derivedMatch;
     const candidates = divisions.filter((row) => {
       const parsed = parseAgeNumbersFromName(row.name);
       const min = row.min_age ?? parsed?.minAge;
@@ -58,7 +69,7 @@ function matchDivision(divisions, label, ageGroup, gender) {
     if (fitting.length === 1 && (policy || candidatePolicy(fitting[0]) === 'coed'))
       return { name: fitting[0].name };
     if (candidates.length || (gender && !policy)) return { name: null, question: source };
-    return { name: source + (policy === 'boys' ? 'B' : policy === 'girls' ? 'G' : '') };
+    return { name: derived };
   }
   return { name: source };
 }

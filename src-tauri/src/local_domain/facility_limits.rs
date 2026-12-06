@@ -6,12 +6,13 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 // Same U-number convention as core ageGroups.parseAgeNumbersFromName, including ranges.
-fn division_maximum(name: &str) -> Option<u8> {
+pub(super) fn division_age_range(name: &str) -> Option<(u8, u8)> {
     static AGES: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"(?i)u\s*0*([0-9]{1,2})").unwrap());
     AGES.captures_iter(name)
         .filter_map(|m| m[1].parse::<u8>().ok())
-        .max()
+        .map(|v| (v, v))
+        .reduce(|(lo, hi), (next, _)| (lo.min(next), hi.max(next)))
 }
 
 fn age(label: &str) -> Option<u8> {
@@ -47,7 +48,10 @@ pub(super) fn read_age_limits(db: &Connection, season: &str, fields: &Value) -> 
         let mut eligible = Vec::new();
         let mut unknown = Vec::new();
         for (id, name, maximum) in &divisions {
-            match (limit, maximum.or_else(|| division_maximum(name))) {
+            match (
+                limit,
+                maximum.or_else(|| division_age_range(name).map(|(_, max)| max)),
+            ) {
                 (Some(limit), Some(division)) if division <= limit => eligible.push(id),
                 (Some(_), Some(_)) => {}
                 _ => unknown.push(id),

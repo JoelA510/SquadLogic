@@ -83,24 +83,32 @@ it('defaults to the saved count and previews a requested expansion through the n
   expect(within(region).getByText('U10 Team 03', { exact: true })).toBeVisible();
 });
 
-it('offers renames for generated numbered teams while retaining a custom team name', async () => {
-  const updated = { ...division, name: 'Falcons', importAliases: ['U10'] };
-  const [generated, custom] = ['U10 Team 01', 'U10 River'].map((name) => ({
-    ...snapshot.teams[0],
-    id: crypto.randomUUID(),
-    name,
-  }));
-  const client = { renameTeam: vi.fn().mockResolvedValue({}) };
-  view({ ...snapshot, divisions: [updated], teams: [generated, custom] }, client);
-  fireEvent.click(screen.getByText('Review generated team names'));
-  expect(client.renameTeam).not.toHaveBeenCalled();
-  expect(screen.queryByRole('button', { name: /Rename U10 River to/ })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Rename U10 Team 01 to Falcons Team 01' }));
-  expect(client.renameTeam).toHaveBeenCalledWith(
-    snapshot.league.id,
-    snapshot.league.seasonId,
-    snapshot.league.revision,
-    { teamId: generated.id, name: 'Falcons Team 01' },
-    expect.any(String)
-  );
-});
+it.each([
+  ['Falcons', ['U10']],
+  ['u10', []],
+])(
+  'offers generated team renames for %s while retaining a custom name',
+  async (name, importAliases) => {
+    const updated = { ...division, name, importAliases };
+    const [generated, custom] = ['U10 Team 01', 'U10 River'].map((name) => ({
+      ...snapshot.teams[0],
+      id: crypto.randomUUID(),
+      name,
+    }));
+    const client = { renameTeam: vi.fn().mockResolvedValue({}) };
+    view({ ...snapshot, divisions: [updated], teams: [generated, custom] }, client);
+    fireEvent.click(screen.getByText('Review generated team names'));
+    expect(client.renameTeam).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /Rename U10 River to/ })).not.toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Rename U10 Team 01 to ' + name + ' Team 01' })
+    );
+    expect(client.renameTeam).toHaveBeenCalledWith(
+      snapshot.league.id,
+      snapshot.league.seasonId,
+      snapshot.league.revision,
+      { teamId: generated.id, name: name + ' Team 01' },
+      expect.any(String)
+    );
+  }
+);

@@ -246,22 +246,45 @@ pub(super) fn rename(
     if !matches!(gender, "boys" | "girls" | "coed") {
         return Err(invalid("Choose boys, girls or coed."));
     }
-    let (prior,previous_gender,stored): (String,Option<String>,String) = db.query_row(
-        "SELECT name,gender_policy,import_aliases FROM local_divisions WHERE id=? AND season_id=?",
-        params![id(division)?,season], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?
+    let (prior,previous_gender,stored,mut min_age,mut max_age): (String,Option<String>,String,Option<u8>,Option<u8>) = db.query_row(
+        "SELECT name,gender_policy,import_aliases,min_age,max_age FROM local_divisions WHERE id=? AND season_id=?",
+        params![id(division)?,season], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).optional()?
         .ok_or_else(||Error("NOT_FOUND: Choose a division in this season.".into()))?;
-    if db.query_row("SELECT EXISTS(SELECT 1 FROM local_divisions WHERE season_id=? AND id<>? AND name=? COLLATE NOCASE)",params![season,division,name],|r|r.get::<_,bool>(0))?{
-        return Err(Error("CONFLICT: Another division in this season already has that name.".into()));
+    let key = name.to_lowercase();
+    let mut candidates =
+        db.prepare("SELECT name FROM local_divisions WHERE season_id=? AND id<>?")?;
+    for other in candidates.query_map(params![season, division], |r| r.get::<_, String>(0))? {
+        if other?.to_lowercase() == key {
+            return Err(Error(
+                "CONFLICT: Another division in this season already has that name.".into(),
+            ));
+        }
     }
     let old_aliases: Vec<String> = serde_json::from_str(&stored)?;
     let mut aliases = old_aliases.clone();
-    if !name.eq_ignore_ascii_case(&prior) && !aliases.iter().any(|v| v.eq_ignore_ascii_case(&prior))
-    {
+    let old_key = prior.to_lowercase();
+    if key != old_key && !aliases.iter().any(|v| v.to_lowercase() == old_key) {
         aliases.push(prior.clone());
     }
-    aliases.retain(|v| !v.eq_ignore_ascii_case(&name));
-    db.execute("UPDATE local_divisions SET name=?,gender_policy=?,import_aliases=? WHERE id=? AND season_id=?",
-        params![name,gender,serde_json::to_string(&aliases)?,division,season])?;
+    aliases.retain(|v| v.to_lowercase() != key);
+    if !valid_division_aliases(&name, &aliases) {
+        return Err(invalid(
+            "Review this division’s previous import names before renaming it.",
+        ));
+    }
+    if prior != name && (min_age.is_none() || max_age.is_none()) {
+        if let Some((lo, hi)) = facility_limits::division_age_range(&prior) {
+            min_age = Some(min_age.unwrap_or(lo));
+            max_age = Some(max_age.unwrap_or(hi));
+            if !matches!((min_age,max_age),(Some(a),Some(b)) if a>0 && a<=b && b<=25) {
+                return Err(invalid(
+                    "Set a valid age band before renaming this division.",
+                ));
+            }
+        }
+    }
+    db.execute("UPDATE local_divisions SET name=?,gender_policy=?,import_aliases=?,min_age=?,max_age=? WHERE id=? AND season_id=?",
+        params![name,gender,serde_json::to_string(&aliases)?,min_age,max_age,division,season])?;
     Ok((
         json!({"divisionId":division,"name":name,"genderPolicy":gender,"importAliases":aliases,"revision":revision}),
         json!({"seasonId":season,"divisionId":division,"before":{"name":prior,"genderPolicy":previous_gender,"importAliases":old_aliases},"after":{"name":name,"genderPolicy":gender,"importAliases":aliases}}),

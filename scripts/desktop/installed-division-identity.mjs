@@ -54,6 +54,8 @@ export async function checkDivisionIdentity(page, previous) {
   if ((await section.getAttribute('open')) === null)
     await section.locator('summary').first().click();
   await expect(section.getByText('Previous import names: U10')).toBeVisible();
+  await expect(section.getByLabel('Minimum age', { exact: true })).toHaveValue('10');
+  await expect(section.getByLabel('Maximum age', { exact: true })).toHaveValue('10');
   await importOriginal();
   await expect(page.getByText('0 new · 0 changed · 1 unchanged', { exact: true })).toBeVisible();
   await openSection(page, 'Teams');

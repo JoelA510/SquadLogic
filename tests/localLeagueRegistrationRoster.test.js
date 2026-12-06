@@ -461,3 +461,14 @@ it('resolves a renamed division through its source label and season gender polic
   expect(prepared.rows[0].division_name).toBe('Falcons');
   expect(prepared.divisionQuestions).toEqual([]);
 });
+
+it('reviews a gender conflict on a derived import alias before native assignment', () => {
+  const divisions = [
+    { id: 'girls', name: 'Falcons', gender_policy: 'girls', importAliases: ['U10B'] },
+  ];
+  const csv =
+    'Registration ID,First Name,Last Name,Age Group,Gender,Date of Birth\nR1,First,Example,9,M,2016-04-01';
+  const prepared = prepareLocalRegistrationRows(csv, { ...initial, divisions });
+  expect(prepared.rows[0].division_name).toBeNull();
+  expect(prepared.divisionQuestions.map((q) => q.rowIndex)).toEqual([0]);
+});

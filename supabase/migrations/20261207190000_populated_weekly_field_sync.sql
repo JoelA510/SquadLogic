@@ -59,6 +59,13 @@ BEGIN
    END IF;
    IF resource-'data' IS DISTINCT FROM proposal-'data' OR NOT public.desktop_weekly_window_edit(resource->'data',image) THEN
      RAISE EXCEPTION 'Review the original field values and ownership.' USING ERRCODE='22023'; END IF;
+   -- Equipment is an independent setting on legacy fields as well as fields from templates.
+   IF k='field' AND (resource->'data')-'equipment'=image-'equipment' THEN
+      SELECT f.id INTO STRICT target FROM public.fields f WHERE f.organization_id=org AND public.desktop_record_lineage(org,'fields',f.id)=item_id;
+      PERFORM public.admin_set_field_equipment(org,target,image->>'equipment');
+      IF confirming THEN RETURN NULL; END IF;
+      RAISE EXCEPTION USING ERRCODE='P0163',MESSAGE='End of equipment preview';
+   END IF;
    SELECT s.* INTO STRICT ss FROM public.season_settings s WHERE s.organization_id=org AND s.status<>'completed'
       AND (season_ref IS NULL OR public.desktop_record_lineage(org,'season_settings',s.id)::text=season_ref)
       ORDER BY (s.status='active') DESC,s.id LIMIT 1;

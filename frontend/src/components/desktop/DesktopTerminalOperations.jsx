@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import Button from '../ui/Button.jsx';
 import { useDesktopAction } from './useDesktopAction.js';
 
-const operationNames = {
+export const operationNames = {
   scheduler: 'Scheduler run',
   registrations: 'Player registrations',
   coaches: 'Coach import',
@@ -13,7 +13,7 @@ const operationNames = {
   evaluation: 'Evaluation',
   export: 'Report export',
 };
-const statusNames = {
+export const statusNames = {
   completed: 'Completed',
   completedWithWarnings: 'Completed with warnings',
   needsFix: 'Needs correction',

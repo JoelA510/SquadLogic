@@ -11,6 +11,7 @@ import {
   DESKTOP_START_PATH,
 } from '../../constants/desktopNavigation.js';
 import { OFFICIAL_SITE_URL } from '../../env.js';
+import DesktopHome from './DesktopHome.jsx';
 import DesktopImports from './DesktopImports.jsx';
 import DesktopRosterEditor from './DesktopRosterEditor.jsx';
 import DesktopFacilities from './DesktopFacilities.jsx';
@@ -201,6 +202,17 @@ export default function DesktopLeagueSeason({
           )}
           {snapshot && (
             <Routes>
+              <Route
+                path="/home"
+                element={
+                  <DesktopHome
+                    snapshot={snapshot}
+                    facilityClient={facilityClient}
+                    scheduleClient={scheduleClient}
+                    terminalClient={terminalClient}
+                  />
+                }
+              />
               <Route
                 path="/import"
                 element={

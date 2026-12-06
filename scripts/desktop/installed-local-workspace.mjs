@@ -24,6 +24,10 @@ async function createLeague(page, name) {
   await page.getByLabel('Season year', { exact: true }).fill('2026');
   await page.getByRole('button', { name: 'Save league', exact: true }).click();
   await expect(openLeague(page)).toHaveText(name);
+  await expect(page.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible();
+  const totals = page.getByRole('region', { name: 'Season totals' });
+  await expect(totals.getByRole('link', { name: 'Players 0', exact: true })).toBeVisible();
+  await expect(totals.getByRole('link', { name: 'Games scheduled 0', exact: true })).toBeVisible();
   return openLeague(page).getAttribute('data-league-id');
 }
 
@@ -192,6 +196,12 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     await closeLeague(page);
     await createLeague(page, 'Player age exception ' + marker);
     const ageException = await checkPlayerAgeException(page, null);
+    await openSection(page, 'Home');
+    const needsAttention = page.getByRole('region', { name: 'Needs attention' });
+    await needsAttention
+      .getByRole('link', { name: /has 3 players, below the minimum of 10/ })
+      .press('Enter');
+    await expect(page.getByRole('heading', { name: 'Teams', level: 1 })).toBeVisible();
     await closeLeague(page);
     const second = await createLeague(page, leagueB);
     await expect(page.getByText(/\b0 registered players · draft$/)).toBeVisible();
@@ -385,6 +395,7 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     await expect(reopened).toHaveText(leagueA);
     await expect(reopened).toHaveAttribute('data-league-id', saved.first);
     observed = (await reopened.innerText()).slice('Amber '.length);
+    await openSection(page, 'Teams');
     await page.getByText('Roster limits for U10', { exact: true }).click();
     await expect(page.getByRole('combobox', { name: 'Play format', exact: true })).toHaveValue(
       '5v5'

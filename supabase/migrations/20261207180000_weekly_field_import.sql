@@ -135,12 +135,14 @@ BEGIN
      weekday=(r->>'day_of_week')::public.day_of_week;
      IF adding AND num_nonnulls(r->>'valid_from',r->>'valid_until',r->>'label')>0 THEN RAISE EXCEPTION 'A weekly template cannot set dated practice metadata.' USING ERRCODE='22023'; END IF;
      IF weekday IS NULL THEN RAISE EXCEPTION 'Choose a weekday.' USING ERRCODE='22023'; END IF;
+     IF EXISTS(SELECT FROM public.practice_slot_conflicts(org,parent_id,NULL,weekday,start_at,end_at,
+          greatest(season.season_start,(r->>'valid_from')::date),least(season.season_end,(r->>'valid_until')::date),CASE WHEN adding THEN NULL ELSE target END,0) conflict
+        JOIN public.practice_slots p ON p.organization_id=org AND p.id=conflict.slot_id
+        WHERE public.availability_scope_allows(org,p.availability_scope_id,season.id,p.division_id IS NOT NULL,p.valid_from,p.valid_until,false)) THEN
+       RAISE EXCEPTION 'This window overlaps existing practice availability.' USING ERRCODE='22023'; END IF;
      IF adding THEN
-       IF least(found_field.effective_to,park.effective_to)<coalesce(season.season_end,'infinity'::date) OR
-          EXISTS(SELECT FROM public.practice_slot_conflicts(org,parent_id,NULL,weekday,start_at,end_at,season.season_start,season.season_end) conflict
-            JOIN public.practice_slots p ON p.organization_id=org AND p.id=conflict.slot_id
-            WHERE public.availability_scope_allows(org,p.availability_scope_id,season.id,p.division_id IS NOT NULL,p.valid_from,p.valid_until,false)) THEN
-          RAISE EXCEPTION 'This window overlaps existing availability or extends beyond the field or venue retirement.' USING ERRCODE='22023'; END IF;
+       IF least(found_field.effective_to,park.effective_to)<coalesce(season.season_end,'infinity'::date) THEN
+         RAISE EXCEPTION 'The window extends beyond the field or venue retirement.' USING ERRCODE='22023'; END IF;
        INSERT INTO public.practice_slots(organization_id,field_id,division_id,day_of_week,start_time,end_time,capacity,availability_scope_id)
          VALUES(org,parent_id,division,weekday,start_at,end_at,1,scope) RETURNING id INTO target;
      ELSE
@@ -154,7 +156,10 @@ BEGIN
           EXISTS(SELECT FROM public.practice_exceptions e WHERE e.organization_id=org AND e.practice_slot_id=target AND e.withdrawn_at IS NULL) OR
           EXISTS(SELECT FROM public.practice_lighting_overrides o WHERE o.organization_id=org AND o.practice_slot_id=target AND o.status IN ('requested','approved') AND o.withdrawn_at IS NULL) THEN
          RAISE EXCEPTION 'Review the booked practice, dated change or lighting arrangement before changing this window.' USING ERRCODE='22023'; END IF;
-       PERFORM public.admin_update_practice_slot(org,target,start_at,end_at);
+       UPDATE public.practice_slots p SET start_time=start_at,end_time=end_at WHERE p.organization_id=org AND p.id=target
+         RETURNING to_jsonb(p) INTO STRICT result;
+       PERFORM public.record_audit_event(org,'settings.updated','practice_slot',target,
+         jsonb_build_object('setting','facility.practice_slot','operation','retimed','previous',to_jsonb(existing_practice),'current',result));
      END IF;
    ELSE
      IF r-ARRAY['id','kind','field_id','division_id','field_subunit_id','start_time','end_time','capacity','slot_date','week_index']<>'{}' THEN

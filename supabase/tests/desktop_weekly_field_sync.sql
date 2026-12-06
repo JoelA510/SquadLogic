@@ -1,7 +1,7 @@
 BEGIN;
 \set squadlogic_fixture_include 1
 \ir _fixtures.sql
-SELECT plan(37);
+SELECT plan(39);
 \set admin '11111111-1111-1111-1111-111111111111'
 SELECT gen_random_uuid() AS org,gen_random_uuid() AS season,gen_random_uuid() AS existing,
  gen_random_uuid() AS park,gen_random_uuid() AS ground,gen_random_uuid() AS section,
@@ -233,5 +233,19 @@ SELECT public.desktop_apply_organization_changes(:'org',(:'restore_halves'::json
 SELECT is((:'reopened'::jsonb->>'applied')::int,3,'the existing halves can be reactivated');
 SELECT public.desktop_begin_organization_snapshot(:'org') AS again \gset
 SELECT is((SELECT count(*)::int FROM jsonb_array_elements(public.desktop_read_organization_snapshot(:'org',(:'again'::jsonb->>'snapshotId')::uuid,NULL,100)->'records') r JOIN jsonb_array_elements(:'splitting'::jsonb) u ON r->>'lineage'=u->>'lineage' AND r->'content'=u->'incoming'),3,'the second opening restores the original three portable images');
+-- The offline machine last saw unspecified equipment. The shared field now has game equipment.
+SELECT public.desktop_begin_organization_snapshot(:'org') AS equip_snapshot \gset
+SELECT r->'content' AS equip_current FROM jsonb_array_elements(public.desktop_read_organization_snapshot(:'org',(:'equip_snapshot'::jsonb->>'snapshotId')::uuid,NULL,100)->'records') r WHERE r->>'lineage'=:'halves' \gset
+SELECT :'equip_current'::jsonb #- '{data,equipment}' AS equip_base, jsonb_set(:'equip_current'::jsonb,'{data,equipment}','"practice_only"') AS equip_away,
+  gen_random_uuid() AS equip_event,gen_random_uuid() AS equip_op \gset
+SELECT jsonb_build_array(jsonb_build_object('lineage',:'halves','base',:'equip_base'::jsonb,'incoming',:'equip_away'::jsonb),
+ jsonb_build_object('lineage',:'equip_event','base',null,'incoming',jsonb_build_object('kind','history','league',:'family','actor',:'admin','revision',61,'occurred','2027-09-06T12:00:00Z','action','saveFacility','changes',jsonb_build_object('source','admin','seasonId',:'season','before',:'equip_base'::jsonb->'data','after',:'equip_away'::jsonb->'data')))) AS equip_edits \gset
+SELECT public.desktop_preview_organization_changes(:'org',:'equip_op',:'family',(:'equip_snapshot'::jsonb->>'revision')::bigint,:'equip_edits') AS equip_review \gset
+SELECT ok(EXISTS(SELECT FROM jsonb_array_elements(:'equip_review'::jsonb->'changes') r WHERE r->>'id'=:'halves' AND (r->>'conflict')::boolean AND r->>'blockedReason' IS NULL),'competing equipment-only changes offer a choice');
+SELECT public.desktop_apply_organization_changes(:'org',(:'equip_review'::jsonb->>'previewId')::uuid,:'equip_op','{}') AS equip_kept \gset
+SELECT public.desktop_begin_organization_snapshot(:'org') AS equip_result \gset
+SELECT ok((:'equip_kept'::jsonb->>'kept')::int=2 AND (SELECT equipment='game' FROM public.fields WHERE organization_id=:'org' AND name='Split field')
+ AND NOT EXISTS(SELECT FROM jsonb_array_elements(public.desktop_read_organization_snapshot(:'org',(:'equip_result'::jsonb->>'snapshotId')::uuid,NULL,100)->'records') r WHERE r->>'lineage'=:'equip_event'),
+ 'keeping shared equipment also keeps the rejected offline event out of the downloaded history');
 SELECT * FROM finish();
 ROLLBACK;

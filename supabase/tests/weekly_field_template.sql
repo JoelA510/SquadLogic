@@ -1,7 +1,7 @@
 BEGIN;
 \set squadlogic_fixture_include 1
 \ir _fixtures.sql
-SELECT plan(24);
+SELECT plan(26);
 \set alice '11111111-1111-1111-1111-111111111111'
 \set bob '22222222-2222-2222-2222-222222222222'
 SELECT gen_random_uuid() AS org,gen_random_uuid() AS season,gen_random_uuid() AS park,gen_random_uuid() AS field,gen_random_uuid() AS practice,gen_random_uuid() AS game,gen_random_uuid() AS operation \gset
@@ -38,6 +38,23 @@ SELECT throws_ok(format('SELECT public.review_weekly_field_import(%L,%L,%L,%L)',
 -- when the admin confirms, even though the field registry itself has not changed.
 SELECT :'fresh'::jsonb#>'{gameSlots,0}' AS saved_game, :'fresh'::jsonb#>'{practiceSlots,0}' AS saved_practice,
        :'fresh'::jsonb#>'{locations,0}' AS saved_park, :'fresh'::jsonb#>>'{fields,0,id}' AS saved_field \gset
+-- The same ground is available at different times in two independent seasons.
+SAVEPOINT seasonal_window;
+RESET ROLE;
+INSERT INTO public.season_settings(organization_id,season_year,season_start,season_end,timezone,name,status)
+ VALUES(:'org',2027,'2027-09-01','2027-11-30','America/Los_Angeles','Fall','draft') RETURNING id AS fall \gset
+INSERT INTO public.availability_scopes(organization_id,origin_season_id,mode) VALUES(:'org',:'fall','origin') RETURNING id AS fall_scope \gset
+INSERT INTO public.practice_slots(organization_id,field_id,day_of_week,start_time,end_time,capacity,availability_scope_id)
+ VALUES(:'org',:'saved_field','sat','07:00','08:30',1,:'fall_scope') RETURNING id AS fall_slot \gset
+SET LOCAL ROLE authenticated;
+SELECT public.weekly_field_context(:'org',:'season')->>'revision' AS spring_rev \gset
+SELECT jsonb_build_array(jsonb_build_object('line',2,'newId',null,'record',:'saved_practice'::jsonb||'{"start_time":"08:00"}')) AS spring_edit \gset
+SELECT public.review_weekly_field_import(:'org',:'season',:'spring_rev',:'spring_edit') AS spring_preview \gset
+SELECT ok(:'spring_preview'::jsonb->>'previewToken' IS NOT NULL,'a spring retime does not collide with an autumn-only window');
+SELECT public.review_weekly_field_import(:'org',:'season',:'spring_rev',:'spring_edit',gen_random_uuid(),:'spring_preview'::jsonb->>'previewToken') WHERE :'spring_preview'::jsonb->>'previewToken' IS NOT NULL;
+SELECT ok((SELECT start_time='08:00' FROM public.practice_slots WHERE id=(:'saved_practice'::jsonb->>'id')::uuid) AND
+ (SELECT start_time='07:00' AND end_time='08:30' FROM public.practice_slots WHERE id=:'fall_slot'),'only the selected season is retimed');
+ROLLBACK TO seasonal_window;
 -- One full-field proposal cannot overlap either a different division or a half section.
 SAVEPOINT other_ground_use;
 RESET ROLE;

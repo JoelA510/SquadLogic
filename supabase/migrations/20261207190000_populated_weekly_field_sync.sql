@@ -6,7 +6,7 @@ LANGUAGE sql IMMUTABLE SET search_path='' AS $$
  WHEN 'location' THEN old_data->'lighting_available' IS DISTINCT FROM new_data->'lighting_available' AND
     old_data-'lighting_available'=new_data-'lighting_available'
  WHEN 'field' THEN (old_data-ARRAY['surface_type','size','supports_halves','equipment'])=(new_data-ARRAY['surface_type','size','supports_halves','equipment']) AND
-    (old_data-ARRAY['equipment'])<>(new_data-ARRAY['equipment'])
+    old_data<>new_data
  WHEN 'practiceSlot' THEN old_data->>'field_subunit_id' IS NULL AND old_data<>new_data AND old_data-ARRAY['start_time','end_time']=new_data-ARRAY['start_time','end_time']
  WHEN 'gameSlot' THEN old_data->>'field_subunit_id' IS NULL AND old_data<>new_data AND old_data-ARRAY['start_time','end_time']=new_data-ARRAY['start_time','end_time']
  ELSE false END,false) END

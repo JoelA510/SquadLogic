@@ -199,6 +199,9 @@ fn preview_plan(
         .into_iter()
         .find(|e| e.version_id == version)
         .ok_or(PREVIEW)?;
+    if event.action == "setPlayerAgeException" {
+        return Err("HISTORY_RESTORE: Manage this player's age exception in Teams.".into());
+    }
     if event.action == "setPlayerDivision" {
         return Err("HISTORY_RESTORE: This entry records the registration division. Roster restores change team seats.".into());
     }

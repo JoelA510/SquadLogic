@@ -187,7 +187,7 @@ pub(crate) fn migrate(connection: &mut Connection) -> std::result::Result<(), St
             [],
             |row| row.get(0),
         )?;
-        if version > 17 {
+        if version > 18 {
             return Err(Error(
                 "VERSION: This league database needs a newer desktop application.".into(),
             ));
@@ -280,6 +280,15 @@ pub(crate) fn migrate(connection: &mut Connection) -> std::result::Result<(), St
             tx.execute_batch(
                 "ALTER TABLE local_divisions ADD COLUMN import_aliases TEXT NOT NULL DEFAULT '[]';
             INSERT INTO local_domain_migrations(version) VALUES(17);",
+            )?;
+        }
+        if version < 18 {
+            tx.execute_batch(
+                "ALTER TABLE local_players ADD COLUMN age_exception_division TEXT REFERENCES local_divisions(id);
+                 CREATE TRIGGER clear_moved_player_age_exception AFTER UPDATE OF division_id ON local_players
+                 WHEN NEW.age_exception_division IS NOT NULL AND NEW.age_exception_division IS NOT NEW.division_id
+                 BEGIN UPDATE local_players SET age_exception_division=NULL WHERE id=NEW.id; END;
+                 INSERT INTO local_domain_migrations(version) VALUES(18);",
             )?;
         }
         tx.commit()?;
@@ -577,6 +586,15 @@ enum Action {
         expected_revision: i64,
         rows: Vec<registrations::Player>,
         preview_token: String,
+    },
+    SetPlayerAgeException {
+        operation_id: String,
+        league_id: String,
+        season_id: String,
+        expected_revision: i64,
+        player_id: String,
+        division_id: String,
+        enabled: bool,
     },
     SetPlayerDivision {
         operation_id: String,
@@ -1049,6 +1067,7 @@ fn perform(db: &mut Connection, profile: &str, request: Value) -> Result<Value> 
         | Action::SetSubfieldEnd { operation_id, .. }
         | Action::SaveDivisionRosterLimits { operation_id, .. }
         | Action::ApplyRegistrations { operation_id, .. }
+        | Action::SetPlayerAgeException { operation_id, .. }
         | Action::SetPlayerDivision { operation_id, .. }
         | Action::SetPlayerStatus { operation_id, .. }
         | Action::SaveRoster { operation_id, .. } => id(operation_id)?.to_owned(),
@@ -1162,6 +1181,33 @@ fn perform(db: &mut Connection, profile: &str, request: Value) -> Result<Value> 
             let (mut result, changes) =
                 registrations::apply(&tx, profile, &season, &rows, expected_revision + 1)?;
             result.as_object_mut().unwrap().remove("changes");
+            (league_id, expected_revision + 1, result, changes)
+        }
+        Action::SetPlayerAgeException {
+            league_id,
+            season_id,
+            expected_revision,
+            player_id,
+            division_id,
+            enabled,
+            ..
+        } => {
+            seasons::write_scope(
+                &tx,
+                profile,
+                &league_id,
+                expected_revision,
+                Some(&season_id),
+            )?;
+            let (result, changes) = registrations::set_age_exception(
+                &tx,
+                profile,
+                &season_id,
+                &player_id,
+                &division_id,
+                enabled,
+                expected_revision + 1,
+            )?;
             (league_id, expected_revision + 1, result, changes)
         }
         Action::SetPlayerDivision {

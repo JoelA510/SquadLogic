@@ -54,12 +54,27 @@ function open(
     };
     return { id, divisionId, revision: 4 };
   });
+  const setPlayerAgeException = vi.fn(async (_l, _s, _r, id, divisionId, enabled) => {
+    fresh = {
+      ...fresh,
+      league: { ...fresh.league, revision: fresh.league.revision + 1 },
+      players: fresh.players.map((p) =>
+        p.id === id ? { ...p, ageExceptionDivisionId: enabled ? divisionId : undefined } : p
+      ),
+    };
+    return { id, divisionId, enabled, revision: fresh.league.revision };
+  });
   function Season() {
     const [snapshot, setSnapshot] = useState(fresh);
     return (
       <DesktopRosterEditor
         snapshot={snapshot}
-        client={{ saveRoster, saveDivisionRosterLimits, ...(assign ? { setPlayerDivision } : {}) }}
+        client={{
+          saveRoster,
+          setPlayerAgeException,
+          saveDivisionRosterLimits,
+          ...(assign ? { setPlayerDivision } : {}),
+        }}
         facilityClient={{ saveDivisionAgeBand }}
         divisionChoice="d"
         onChooseDivision={vi.fn()}
@@ -76,7 +91,13 @@ function open(
     );
   }
   render(<Season />);
-  return { saveRoster, saveDivisionAgeBand, saveDivisionRosterLimits, setPlayerDivision };
+  return {
+    saveRoster,
+    setPlayerAgeException,
+    saveDivisionAgeBand,
+    saveDivisionRosterLimits,
+    setPlayerDivision,
+  };
 }
 const button = (name) => screen.getByRole('button', { name });
 async function generateOne() {
@@ -320,5 +341,53 @@ it('keeps an unsaved roster-limit edit when assigning a registration in the same
   expect(button('Generate teams')).toBeDisabled();
   expect(screen.queryByRole('heading', { name: 'Review roster' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Save roster' })).toBeNull();
+  expect(saveRoster).not.toHaveBeenCalled();
+});
+
+it('includes just the reviewed player and leaves the other out-of-band registration unchanged', async () => {
+  const { setPlayerAgeException, saveDivisionAgeBand, saveRoster } = open([
+    player('Early', 7),
+    player('Middle', 7),
+    player('On-time', 9),
+  ]);
+  fireEvent.click(button('Generate teams'));
+  await screen.findAllByRole('button', { name: 'Include in U10' });
+  fireEvent.click(screen.getAllByRole('button', { name: 'Include in U10' })[0]);
+  const review = screen.getByRole('region', { name: /Review placement change for Synthetic/ });
+  const who = review.getAttribute('aria-label').endsWith('Early') ? 'Early' : 'Middle';
+  fireEvent.click(within(review).getByRole('button', { name: 'Save setting and regenerate' }));
+  await screen.findByRole('button', { name: 'Remove exception for Synthetic ' + who });
+  expect(setPlayerAgeException).toHaveBeenCalledWith(
+    'league',
+    'season',
+    3,
+    who,
+    'd',
+    true,
+    expect.any(String)
+  );
+  expect(screen.getAllByRole('button', { name: 'Include in U10' })).toHaveLength(1);
+  expect(saveDivisionAgeBand).not.toHaveBeenCalled();
+  expect(saveRoster).not.toHaveBeenCalled();
+});
+
+it('can grant the registered division when another division already holds the player’s age', async () => {
+  const { setPlayerAgeException, saveRoster } = open([player('Early', 7), player('Regular', 10)], {
+    divisions: [division, { ...division, id: 'young', name: 'U8', min_age: 7, max_age: 8 }],
+  });
+  await generateOne();
+  fireEvent.click(button('Include in U10'));
+  fireEvent.click(button('Save setting and regenerate'));
+  await screen.findByRole('button', { name: 'Remove exception for Synthetic Early' });
+  expect(setPlayerAgeException).toHaveBeenCalledWith(
+    'league',
+    'season',
+    3,
+    'Early',
+    'd',
+    true,
+    expect.any(String)
+  );
+  expect(screen.getByText(/plays in U10 under a season age exception/i)).toBeVisible();
   expect(saveRoster).not.toHaveBeenCalled();
 });

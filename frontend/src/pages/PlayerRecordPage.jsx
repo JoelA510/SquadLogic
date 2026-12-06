@@ -15,6 +15,7 @@ import { useOrganization } from '../contexts/OrganizationContext.jsx';
 import { useFeatures } from '../hooks/useFeatures.js';
 import { FEATURE_FLAGS } from '../constants/featureFlags.js';
 import { divisionDisplayName } from '../utils/divisions.js';
+import { isAdminRole } from '../constants/permissions.js';
 import { STATUS_TONE } from '../constants/playerStatus.js';
 import { skillTierLabel } from '../constants/skillTier.js';
 import { logger } from '../lib/logger.js';
@@ -44,8 +45,13 @@ const PLAYER_GAMES_SHOWN = 10;
 export default function PlayerRecordPage() {
   const { playerId } = useParams();
   const navigate = useNavigate();
-  const { currentOrganization, currentSeasonSetting, availableSeasons, seasonSettingsLoading } =
-    useOrganization();
+  const {
+    currentOrganization,
+    currentSeasonSetting,
+    availableSeasons,
+    seasonSettingsLoading,
+    orgMember,
+  } = useOrganization();
   const { isEnabled, genderModel } = useFeatures();
   // A demo's people are read-only except where they play and how they are rated (D3 fences, D4
   // hides the controls the server would refuse): names, gender and the buddy request are shown, not
@@ -62,6 +68,7 @@ export default function PlayerRecordPage() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState('overview');
   const [readVersion, setReadVersion] = useState(0);
+  const [savingAgeException, setSavingAgeException] = useState(false);
   const loadedRecord = useRef(null);
   const [loadError, setLoadError] = useState('');
 
@@ -172,6 +179,30 @@ export default function PlayerRecordPage() {
     },
     [canEditRecord, player, playerId, toast]
   );
+
+  async function changeAgeException() {
+    if (savingAgeException || !canEditRecord || inDemo || !isAdminRole(orgMember?.role)) return;
+    const enabled = !player.age_exception;
+    setSavingAgeException(true);
+    try {
+      const { data, error } = await supabase.rpc('admin_set_player_age_exception', {
+        p_organization_id: orgId,
+        p_season_id: player.season_settings_id,
+        p_player_id: playerId,
+        p_division_id: player.division_id,
+        p_enabled: enabled,
+      });
+      if (error) throw error;
+      if (data !== enabled) throw new Error('The age exception could not be confirmed.');
+      setReadVersion((value) => value + 1);
+      toast(enabled ? 'Age exception granted' : 'Age exception removed', 'success');
+    } catch (error) {
+      logger.error('[PlayerRecord] age exception update failed:', error);
+      toast(error.message || 'Could not update the age exception.', 'warning');
+    } finally {
+      setSavingAgeException(false);
+    }
+  }
 
   if (loading) return <LoadingScreen />;
   if (loadError) {
@@ -316,6 +347,29 @@ export default function PlayerRecordPage() {
                   editable={false}
                   render={() => (divisionLabel ? <Badge tone="info">{divisionLabel}</Badge> : null)}
                 />
+                {division && typeof player.age_exception === 'boolean' && (
+                  <div className="form-field">
+                    <span>Age exception</span>
+                    <span>{player.age_exception ? `Granted for ${divisionLabel}` : 'None'}</span>
+                    {canEditRecord && !inDemo && isAdminRole(orgMember?.role) && (
+                      <>
+                        <Button
+                          variant="secondary"
+                          disabled={savingAgeException}
+                          onClick={changeAgeException}
+                        >
+                          {player.age_exception
+                            ? 'Remove age exception'
+                            : `Allow age exception for ${divisionLabel}`}
+                        </Button>
+                        <small>
+                          Applies to future team proposals for this player this season. Existing
+                          rosters keep their assignments.
+                        </small>
+                      </>
+                    )}
+                  </div>
+                )}
                 <InlineField
                   label="Team"
                   editable={canEditRecord}

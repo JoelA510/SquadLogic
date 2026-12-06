@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import PropTypes from 'prop-types';
+import { withPlayerAgeExceptionColumn } from '../lib/playerAgeException.js';
 import { PRACTICE_CHANGES_UNREAD_TEXT, useTeamPortal } from '../hooks/useTeamPortal.js';
 import { Calendar, MapPin, Clock, RefreshCw, Shield, Target, UserRoundCheck } from 'lucide-react';
 import LoadingScreen from '../components/LoadingScreen.jsx';
@@ -71,6 +72,7 @@ export default function TeamRecordPage() {
     refresh,
   } = useTeamPortal(teamId);
   const { can, PERMISSIONS } = usePermission();
+  const isAdminish = can(PERMISSIONS.MANAGE_ALL_TEAMS);
   const { isEnabled, genderModel } = useFeatures();
   const skillTierOn = isEnabled(FEATURE_FLAGS.SKILL_TIER);
 
@@ -82,6 +84,7 @@ export default function TeamRecordPage() {
   // option on. `get_team_roster` does not return a tier, so an admin (the only reader of a roster)
   // reads it from `players` for the ids the roster names.
   const [tiers, setTiers] = useState(/** @type {Map<string, string | null> | null} */ (null));
+  const [exceptions, setExceptions] = useState(() => new Set());
   const [tiersFailed, setTiersFailed] = useState(false);
 
   // Staff tab: every current coach, through the server-side read
@@ -119,37 +122,46 @@ export default function TeamRecordPage() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      // The previous roster's tiers are cleared while this one's load (or are not read at all).
       setTiers(null);
+      setExceptions(new Set());
       setTiersFailed(false);
-      if (!skillTierOn || roster.length === 0) return;
-      const { data, error: tierError } = await supabase
-        .from('players')
-        .select('id, skill_tier')
-        .in(
-          'id',
-          roster.map((player) => player.id)
-        );
-      if (cancelled) return;
-      if (tierError) {
-        logger.warn('[TeamRecordPage] skill tiers not loaded', {
-          code: tierError.code,
-          message: tierError.message,
+      if (roster.length === 0 || (!skillTierOn && !isAdminish)) return;
+      try {
+        const rows = await withPlayerAgeExceptionColumn(async (withException) => {
+          const columns = ['id'];
+          if (skillTierOn) columns.push('skill_tier');
+          if (withException && isAdminish) columns.push('age_exception');
+          if (columns.length === 1) return [];
+          const { data, error } = await supabase
+            .from('players')
+            .select(columns.join(', '))
+            .in(
+              'id',
+              roster.map((player) => player.id)
+            );
+          if (error) throw error;
+          return data || [];
+        });
+        if (cancelled) return;
+        setTiers(new Map(rows.map((row) => [row.id, row.skill_tier ?? null])));
+        setExceptions(new Set(rows.filter((row) => row.age_exception).map((row) => row.id)));
+      } catch (error) {
+        if (cancelled) return;
+        logger.warn('[TeamRecordPage] roster details not loaded', {
+          code: error.code,
+          message: error.message,
         });
         setTiersFailed(true);
-        return;
       }
-      setTiers(new Map((data || []).map((row) => [row.id, row.skill_tier ?? null])));
     })();
     return () => {
       cancelled = true;
     };
-  }, [skillTierOn, roster]);
+  }, [isAdminish, skillTierOn, roster]);
 
   if (loading) return <LoadingScreen />;
   if (error) return <div className="p-8 text-status-error glass-panel">Error: {error}</div>;
 
-  const isAdminish = can(PERMISSIONS.MANAGE_ALL_TEAMS);
   const divisionLabel = team?.division?.name
     ? divisionDisplayName(team.division.name, genderModel)
     : null;
@@ -354,6 +366,9 @@ export default function TeamRecordPage() {
               />
             )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {tiersFailed && isAdminish && (
+                <p role="status">Could not read roster age exceptions.</p>
+              )}
               {roster.map((player) => {
                 const playerName = `${player.first_name} ${player.last_name}`;
 
@@ -376,7 +391,8 @@ export default function TeamRecordPage() {
                         </div>
                         <div className="text-sm text-text-secondary">
                           {player.jersey_number != null ? `#${player.jersey_number} · ` : ''}
-                          Player
+                          Player{' '}
+                          {exceptions.has(player.id) && <Badge tone="info">Age exception</Badge>}
                         </div>
                       </div>
                     </div>

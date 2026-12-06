@@ -1,3 +1,4 @@
+import { checkPlayerAgeException } from './installed-player-age-exception.mjs';
 import { checkDivisionIdentity } from './installed-division-identity.mjs';
 import { checkWeeklyFields } from './installed-weekly-fields.mjs';
 import assert from 'node:assert/strict';
@@ -189,6 +190,9 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     await createLeague(page, identityLeague);
     const identity = await checkDivisionIdentity(page, null);
     await closeLeague(page);
+    await createLeague(page, 'Player age exception ' + marker);
+    const ageException = await checkPlayerAgeException(page, null);
+    await closeLeague(page);
     const second = await createLeague(page, leagueB);
     await expect(page.getByText(/\b0 registered players · draft$/)).toBeVisible();
     await checkWeeklyFields(page, appPid, path.dirname(evidence), true);
@@ -340,6 +344,7 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
       second,
       secondSeasonStatus: 'draft',
       checkedWeeklyFields: true,
+      ageException,
       identity,
       teams,
       pin,
@@ -347,6 +352,13 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
       themeButtonAfterRestart,
     };
   } else {
+    if (saved.ageException) {
+      await page
+        .getByRole('button', { name: 'Player age exception ' + marker, exact: true })
+        .click();
+      await checkPlayerAgeException(page, saved.ageException);
+      await closeLeague(page);
+    }
     if (saved.identity) {
       await page.getByRole('button', { name: 'Division identity ' + marker, exact: true }).click();
       await checkDivisionIdentity(page, saved.identity);

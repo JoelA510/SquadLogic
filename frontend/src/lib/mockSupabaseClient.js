@@ -1602,6 +1602,8 @@ export const getMockData = (table, col, val) => {
           ? deriveCurrentGameRuns(db)
           : db[table] || [];
 
+  if (table === 'players') results = results.map((row) => ({ age_exception: false, ...row }));
+
   if (col && val) {
     results = results.filter((item) => {
       const itemVal = item[col] !== undefined ? String(item[col]) : 'undefined';
@@ -5276,6 +5278,68 @@ export const mockSupabase = {
       return { data: { ...division }, error: null };
     }
 
+    if (name === 'admin_set_player_age_exception') {
+      const {
+        p_organization_id: org,
+        p_season_id: seasonId,
+        p_player_id: playerId,
+        p_division_id: divisionId,
+        p_enabled: enabled,
+      } = params;
+      if (!isOrgAdmin(org))
+        return { data: null, error: { message: 'Organization administration access required.' } };
+      const player = (db.players || []).find(
+        (row) =>
+          row.id === playerId &&
+          row.organization_id === org &&
+          row.season_settings_id === seasonId &&
+          row.division_id === divisionId
+      );
+      const division = (db.divisions || []).find(
+        (row) =>
+          row.id === divisionId &&
+          row.organization_id === org &&
+          row.season_settings_id === seasonId
+      );
+      const season = (db.season_settings || []).find(
+        (row) => row.id === seasonId && row.organization_id === org
+      );
+      if (
+        !player ||
+        !division ||
+        !season ||
+        season.status === 'completed' ||
+        typeof enabled !== 'boolean'
+      ) {
+        return {
+          data: null,
+          error: { message: 'Choose a player registered in this division and editable season.' },
+        };
+      }
+      const prior = player.age_exception ?? false;
+      if (prior !== enabled) {
+        player.age_exception = enabled;
+        db.audit_log = db.audit_log || [];
+        db.audit_log.push({
+          id: mockId(),
+          organization_id: org,
+          user_id: currentUserId,
+          action: 'player.updated',
+          entity_id: playerId,
+          metadata: {
+            setting: 'age_exception',
+            seasonId,
+            divisionId,
+            before: prior,
+            after: enabled,
+          },
+          created_at: new Date().toISOString(),
+        });
+        saveDB(db);
+      }
+      return { data: enabled, error: null };
+    }
+
     if (name === 'admin_update_player') {
       const { p_player_id, p_patch } = params || {};
       const player = (db.players || []).find((item) => String(item.id) === String(p_player_id));
@@ -5314,6 +5378,8 @@ export const mockSupabase = {
       // 20261108010000 (apply_player_patch): a division or team outside the player's season.
       const seasonRefusal = playerPatchSeasonRefusal(db, player, patch);
       if (seasonRefusal) return seasonRefusal;
+      if (has('division_id') && patch.division_id !== player.division_id)
+        player.age_exception = false;
       Object.assign(player, patch, { updated_at: new Date().toISOString() });
       // Mirror apply_player_patch: team_players is the relational roster
       // source of truth, kept in sync with the denormalized team_id.
@@ -5369,6 +5435,8 @@ export const mockSupabase = {
       let count = 0;
       (db.players || []).forEach((player) => {
         if (ids.includes(String(player.id))) {
+          if ('division_id' in p_patch && p_patch.division_id !== player.division_id)
+            player.age_exception = false;
           Object.assign(player, p_patch, { updated_at: new Date().toISOString() });
           count += 1;
         }

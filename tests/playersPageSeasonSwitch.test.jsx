@@ -4,7 +4,7 @@
 // equality filter as PostgREST does and records the bulk RPC.
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const FALL = 'season-fall';
@@ -69,6 +69,8 @@ vi.mock('../frontend/src/components/ui/ToastHost.jsx', () => ({
 
 const { default: PlayersPage } = await import('../frontend/src/pages/PlayersPage.jsx');
 
+const { usePlayersData } = await import('../frontend/src/hooks/usePlayersData.js');
+
 const player = (id, first, season) => ({
   id,
   organization_id: 'org-1',
@@ -99,6 +101,24 @@ describe('PlayersPage across a season switch', () => {
       ],
       divisions: [],
     };
+  });
+
+  it('clears only exceptions whose player actually moves in a bulk assignment', async () => {
+    Object.assign(mocks.tables.players[0], { division_id: 'first', age_exception: true });
+    Object.assign(mocks.tables.players[1], { division_id: 'second', age_exception: true });
+    const { result } = renderHook(() => usePlayersData());
+    await waitFor(() => expect(result.current.players).toHaveLength(2));
+    await act(async () => {
+      await result.current.bulkUpdatePlayers(['fall-1', 'fall-2'], { division_id: 'second' });
+    });
+    expect(result.current.players.map((row) => [row.division_id, row.age_exception])).toEqual([
+      ['second', false],
+      ['second', true],
+    ]);
+    expect(mocks.rpc).toHaveBeenCalledWith('admin_bulk_update_players', {
+      p_player_ids: ['fall-1', 'fall-2'],
+      p_patch: { division_id: 'second' },
+    });
   });
 
   it('closes an open editor and removes bulk actions when this season becomes completed', async () => {

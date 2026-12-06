@@ -68,6 +68,9 @@ fn project(kind: Kind, id: &str, season: &str, action: &str, c: &Value) -> Optio
     }
     let pair = |project: &dyn Fn(&Value) -> Value| (project(&c["before"]), project(&c["after"]));
     let result = match action {
+        "setPlayerAgeException" if kind == Kind::PlayerAssignment && c["playerId"] == id => {
+            pair(&|enabled| json!({"divisionId":c["divisionId"],"ageException":enabled}))
+        }
         "setPlayerDivision" if kind == Kind::PlayerAssignment && c["playerId"] == id => {
             (Value::Null, c["after"].clone())
         }

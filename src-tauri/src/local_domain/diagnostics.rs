@@ -43,6 +43,8 @@ struct Placement {
     registered_division: Option<String>,
     played_division: Option<String>,
     held_seat: bool,
+    #[serde(default)]
+    age_exception_applied: bool,
     buddy_facts: Option<BuddyFacts>,
     rule_division: Option<String>,
 }
@@ -133,6 +135,9 @@ pub(super) fn capture(
            "registeredDivisionName":entry.registered_division.as_ref().and_then(|d|divisions.get(d)),
            "playedDivision":entry.played_division,"playedDivisionName":entry.played_division.as_ref().and_then(|d|divisions.get(d)),
            "heldSeat":entry.held_seat});
+        if entry.age_exception_applied {
+            row["ageExceptionApplied"] = json!(true);
+        }
         if let Some(rule) = entry.rule_division {
             row["ruleDivisionName"] = json!(divisions
                 .get(&rule)

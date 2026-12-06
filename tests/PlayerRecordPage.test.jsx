@@ -53,6 +53,7 @@ vi.mock('../frontend/src/lib/supabaseClient.js', () => ({
 vi.mock('../frontend/src/contexts/OrganizationContext.jsx', () => ({
   useOrganization: () => ({
     currentOrganization: { id: MOCK_ORG_ID, demo_expires_at: mocks.demoExpiresAt },
+    orgMember: { role: 'admin' },
     availableSeasons: [
       { id: 'archive', status: 'completed' },
       { id: 'current', status: 'active' },
@@ -123,6 +124,36 @@ describe('PlayerRecordPage', () => {
       divisions: [{ id: 'd1', name: 'U8B', organization_id: MOCK_ORG_ID }],
       teams: [],
     };
+  });
+
+  it('grants and removes a division age exception on the saved player without editing their team', async () => {
+    const player = mocks.tables.players[0];
+    player.age_exception = false;
+    mocks.rpc.mockImplementation(async (_name, args) => {
+      player.age_exception = args.p_enabled;
+      return { data: args.p_enabled, error: null };
+    });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Allow age exception for U8B' }));
+    const args = {
+      p_organization_id: MOCK_ORG_ID,
+      p_season_id: 'current',
+      p_player_id: 'p1',
+      p_division_id: 'd1',
+    };
+    expect(mocks.rpc).toHaveBeenCalledWith('admin_set_player_age_exception', {
+      ...args,
+      p_enabled: true,
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove age exception' }));
+    expect(
+      await screen.findByRole('button', { name: 'Allow age exception for U8B' })
+    ).toBeEnabled();
+    expect(mocks.rpc).toHaveBeenLastCalledWith('admin_set_player_age_exception', {
+      ...args,
+      p_enabled: false,
+    });
+    expect(player.team_id).toBeNull();
   });
 
   it('renders the hero with name, status, and division', async () => {

@@ -354,4 +354,6 @@ A division can have a play format before anyone chooses roster sizes. Preserve b
 
 A division rename preserves its saved ID and retains former registration labels. Match each former label to one eligible division in the selected season. When multiple divisions qualify, show the administrator the candidates before applying the import. Renaming the division and renaming its generated teams are separate choices.
 
+An age exception belongs to a saved player, their registered division and their season. Rebuild local IDs when receiving an encrypted copy. A shared review keeps a declined exception and its history together. Reversing eligibility changes the next proposal and preserves the existing roster.
+
 - A division name can supply its numeric age limits. When syncing a rename, compare those effective limits before treating the write as a change to an existing birthdate window. Exercise the populated season as well as the empty one.

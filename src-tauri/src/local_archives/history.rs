@@ -148,6 +148,7 @@ pub(super) fn validate_run(snapshot: &Value, diagnostics: Option<&Value>) -> Res
                 "playedDivision",
                 "playedDivisionName",
                 "heldSeat",
+                "ageExceptionApplied",
                 "buddyId",
                 "buddyName",
                 "buddyDivision",
@@ -171,6 +172,9 @@ pub(super) fn validate_run(snapshot: &Value, diagnostics: Option<&Value>) -> Res
                 && label(&item["name"])
                 && item["requested"].is_boolean()
                 && item["heldSeat"].is_boolean()
+                && item
+                    .get("ageExceptionApplied")
+                    .is_none_or(Value::is_boolean)
                 && matches!(
                     item["kind"].as_str(),
                     Some(
@@ -553,6 +557,20 @@ pub(super) fn validate_change(action: &str, changes: &Value) -> Result<()> {
                 }
             }
             Ok(())
+        }
+        "setPlayerAgeException" => {
+            fields(
+                changes,
+                &["seasonId", "playerId", "divisionId", "before", "after"],
+            )?;
+            check(
+                id(&changes["seasonId"])
+                    && id(&changes["playerId"])
+                    && id(&changes["divisionId"])
+                    && changes["before"].is_boolean()
+                    && changes["after"].is_boolean()
+                    && changes["before"] != changes["after"],
+            )
         }
         "setPlayerDivision" => {
             fields(

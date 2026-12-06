@@ -112,7 +112,9 @@ pub(super) fn recorded<'a>(
                 }
             }
             "applyAvailabilitySharing" => record(changes["record"]["id"].as_str()),
-            "setPlayerStatus" | "setPlayerDivision" => record(changes["playerId"].as_str()),
+            "setPlayerStatus" | "setPlayerDivision" | "setPlayerAgeException" => {
+                record(changes["playerId"].as_str())
+            }
             "applyRegistrations" => {
                 for change in changes.as_array().into_iter().flatten() {
                     record(change["id"].as_str());

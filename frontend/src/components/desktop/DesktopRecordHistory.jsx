@@ -6,6 +6,7 @@ const names = {
   teamId: 'Team',
   divisionId: 'Division',
   setPlayerDivision: 'Division assigned',
+  setPlayerAgeException: 'Age exception changed',
   playerIds: 'Players',
   players: 'Players',
   slotId: 'Field slot',
@@ -209,7 +210,12 @@ export default function DesktopRecordHistory({ client, league, kind, entityId, n
                     left="Before"
                     right="After"
                   />
-                  {entry.action === 'setPlayerDivision' ? (
+                  {entry.action === 'setPlayerAgeException' ? (
+                    <p>
+                      Age exception {entry.after?.ageException ? 'granted' : 'removed'}. Manage this
+                      exception in Teams.
+                    </p>
+                  ) : entry.action === 'setPlayerDivision' ? (
                     <p>Registration division assignment</p>
                   ) : (
                     <div className="local-actions">

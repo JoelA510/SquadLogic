@@ -71,6 +71,8 @@ pub(super) enum Content {
     },
     Player {
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        age_exception_division: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         rating: Option<u8>,
         season: String,
         division: Option<String>,
@@ -698,6 +700,7 @@ pub(super) fn validate_graph<'a>(
                 kind(season,"season")&&data.child_player_ids.iter().all(|id|matches!(ids.get(id.as_str()),Some(Content::Player{season:s,..}) if s==season))
             }
             Content::Player {
+                age_exception_division,
                 rating,
                 season,
                 division,
@@ -710,7 +713,7 @@ pub(super) fn validate_graph<'a>(
                     return Err(INVALID.into());
                 }
                 crate::local_domain::validate_portable_player(attributes)?;
-                kind(season,"season") && division.as_ref().is_none_or(|id| matches!(ids.get(id.as_str()), Some(Content::Division{season:s,..}) if s==season)) && external_id.as_deref()==attributes["external_registration_id"].as_str() && valid_id(modified_by) && timestamp(modified_at)
+                kind(season,"season") && age_exception_division.as_ref().is_none_or(|grant| division.as_ref()==Some(grant)) && division.as_ref().is_none_or(|id| matches!(ids.get(id.as_str()), Some(Content::Division{season:s,..}) if s==season)) && external_id.as_deref()==attributes["external_registration_id"].as_str() && valid_id(modified_by) && timestamp(modified_at)
             }
             Content::Team {
                 division,

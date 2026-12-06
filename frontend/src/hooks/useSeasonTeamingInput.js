@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useOrganization } from '../contexts/OrganizationContext.jsx';
 import { useImport } from '../contexts/ImportContext.jsx';
+import { withPlayerAgeExceptionColumn } from '../lib/playerAgeException.js';
 import { fetchAllPages } from '../lib/pagedFetch.js';
 import { supabase } from '../lib/supabaseClient.js';
 import { getPlayerExternalId } from '../utils/teamReviewPersistence.js';
@@ -23,14 +24,17 @@ export function useSeasonTeamingInput() {
     let cancelled = false;
     async function read() {
       try {
-        const rows = await fetchAllPages(() =>
-          supabase
-            .from('players')
-            .select(
-              'id, external_registration_id, first_name, last_name, preferred_name, division_id, divisions(name), gender, status, natural_age, years_played, rating, skill_tier, willing_to_coach, play_up_requested, buddy_request, mutual_buddy_code'
-            )
-            .eq('organization_id', orgId)
-            .eq('season_settings_id', seasonId)
+        const rows = await withPlayerAgeExceptionColumn((include) =>
+          fetchAllPages(() =>
+            supabase
+              .from('players')
+              .select(
+                'id, external_registration_id, first_name, last_name, preferred_name, division_id, divisions(name), gender, status, natural_age, years_played, rating, skill_tier, willing_to_coach, play_up_requested, buddy_request, mutual_buddy_code' +
+                  (include ? ', age_exception' : '')
+              )
+              .eq('organization_id', orgId)
+              .eq('season_settings_id', seasonId)
+          )
         );
         // A late or corrected file can contain only one of the season's players. Carry over
         // transient hints for matching registrations while counting everyone on the saved roster.

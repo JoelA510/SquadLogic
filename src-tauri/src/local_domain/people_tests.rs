@@ -522,3 +522,52 @@ fn assign_player_division_uses_existing_season_player_and_replays_the_same_recei
         .call(json!({"type":"setPlayerDivision","divisionId":division,"playerId":target}))
         .is_err());
 }
+
+#[test]
+fn one_age_exception_is_reversible_and_survives_registration_reimport() {
+    let mut w = Workspace::new();
+    let rows = json!([{"first_name":"Same","last_name":"Name","external_registration_id":"ONE","natural_age":8,"division_name":"U10","status":"active"},
+                    {"first_name":"Same","last_name":"Name","external_registration_id":"TWO","natural_age":8,"division_name":"U10","status":"active"}]);
+    let import = |w: &mut Workspace, rows: &Value| {
+        let preview = w
+            .call(json!({"type":"previewRegistrations","rows":rows}))
+            .unwrap();
+        w.call(
+            json!({"type":"applyRegistrations","rows":rows,"previewToken":preview["previewToken"]}),
+        )
+        .unwrap();
+    };
+    import(&mut w, &rows);
+    let state = w.call(json!({"type":"readLeague"})).unwrap();
+    let division = state["divisions"][0]["id"].clone();
+    let one = state["players"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["external_registration_id"] == "ONE")
+        .unwrap()["id"]
+        .clone();
+    let toggle =
+        json!({"type":"setPlayerAgeException","playerId":one,"divisionId":division,"enabled":true});
+    let mut wrong = toggle.clone();
+    wrong["divisionId"] = json!(uuid());
+    assert!(w.call(wrong).is_err());
+    w.call(toggle.clone()).unwrap();
+    import(&mut w, &rows);
+    let state = w.call(json!({"type":"readLeague"})).unwrap();
+    let players = state["players"].as_array().unwrap();
+    assert!(players
+        .iter()
+        .any(|p| p["id"] == one && p["ageExceptionDivisionId"] == division));
+    assert!(players
+        .iter()
+        .any(|p| p["id"] != one && p.get("ageExceptionDivisionId").is_none()));
+    let mut removed = toggle;
+    removed["enabled"] = json!(false);
+    w.call(removed).unwrap();
+    assert!(w.call(json!({"type":"readLeague"})).unwrap()["players"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|p| p.get("ageExceptionDivisionId").is_none()));
+}

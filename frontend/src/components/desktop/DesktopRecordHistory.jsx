@@ -4,6 +4,8 @@ import { useDesktopAction } from './useDesktopAction.js';
 
 const names = {
   teamId: 'Team',
+  divisionId: 'Division',
+  setPlayerDivision: 'Division assigned',
   playerIds: 'Players',
   players: 'Players',
   slotId: 'Field slot',
@@ -207,18 +209,22 @@ export default function DesktopRecordHistory({ client, league, kind, entityId, n
                     left="Before"
                     right="After"
                   />
-                  <div className="local-actions">
-                    {['before', 'after'].map((side) => (
-                      <Button
-                        key={side}
-                        variant="secondary"
-                        disabled={action.busy}
-                        onClick={() => preview(entry, side)}
-                      >
-                        Review {side} values
-                      </Button>
-                    ))}
-                  </div>
+                  {entry.action === 'setPlayerDivision' ? (
+                    <p>Registration division assignment</p>
+                  ) : (
+                    <div className="local-actions">
+                      {['before', 'after'].map((side) => (
+                        <Button
+                          key={side}
+                          variant="secondary"
+                          disabled={action.busy}
+                          onClick={() => preview(entry, side)}
+                        >
+                          Review {side} values
+                        </Button>
+                      ))}
+                    </div>
+                  )}
                 </details>
               ))}
               {page.hasMore && (

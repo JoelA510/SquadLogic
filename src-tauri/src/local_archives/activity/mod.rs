@@ -199,6 +199,9 @@ fn preview_plan(
         .into_iter()
         .find(|e| e.version_id == version)
         .ok_or(PREVIEW)?;
+    if event.action == "setPlayerDivision" {
+        return Err("HISTORY_RESTORE: This entry records the registration division. Roster restores change team seats.".into());
+    }
     let data = match side {
         Side::Before => event.before,
         Side::After => event.after,

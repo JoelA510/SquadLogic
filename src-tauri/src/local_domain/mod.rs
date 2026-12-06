@@ -535,6 +535,14 @@ enum Action {
         rows: Vec<registrations::Player>,
         preview_token: String,
     },
+    SetPlayerDivision {
+        operation_id: String,
+        league_id: String,
+        season_id: String,
+        expected_revision: i64,
+        player_id: String,
+        division_id: String,
+    },
     SetPlayerStatus {
         operation_id: String,
         league_id: String,
@@ -963,6 +971,7 @@ fn perform(db: &mut Connection, profile: &str, request: Value) -> Result<Value> 
         | Action::SetSubfieldEnd { operation_id, .. }
         | Action::SaveDivisionRosterLimits { operation_id, .. }
         | Action::ApplyRegistrations { operation_id, .. }
+        | Action::SetPlayerDivision { operation_id, .. }
         | Action::SetPlayerStatus { operation_id, .. }
         | Action::SaveRoster { operation_id, .. } => id(operation_id)?.to_owned(),
     };
@@ -1071,6 +1080,31 @@ fn perform(db: &mut Connection, profile: &str, request: Value) -> Result<Value> 
             let (mut result, changes) =
                 registrations::apply(&tx, profile, &season, &rows, expected_revision + 1)?;
             result.as_object_mut().unwrap().remove("changes");
+            (league_id, expected_revision + 1, result, changes)
+        }
+        Action::SetPlayerDivision {
+            league_id,
+            season_id,
+            expected_revision,
+            player_id,
+            division_id,
+            ..
+        } => {
+            seasons::write_scope(
+                &tx,
+                profile,
+                &league_id,
+                expected_revision,
+                Some(&season_id),
+            )?;
+            let (result, changes) = registrations::assign_division(
+                &tx,
+                profile,
+                &season_id,
+                &player_id,
+                &division_id,
+                expected_revision + 1,
+            )?;
             (league_id, expected_revision + 1, result, changes)
         }
         Action::SetPlayerStatus {

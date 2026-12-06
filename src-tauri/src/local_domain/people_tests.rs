@@ -452,3 +452,73 @@ fn a_waitlist_promotion_identifies_the_same_two_registration_records() {
         }
     }
 }
+
+#[test]
+fn assign_player_division_uses_existing_season_player_and_replays_the_same_receipt() {
+    let mut w = Workspace::new();
+    let rows = json!([
+        {"first_name":"Same","last_name":"Name","natural_age":8,"status":"active"},
+        {"first_name":"Same","last_name":"Name","natural_age":10,"status":"active"}]);
+    let preview = w
+        .call(json!({"type":"previewRegistrations","rows":rows}))
+        .unwrap();
+    w.call(json!({"type":"applyRegistrations","rows":rows,"previewToken":preview["previewToken"]}))
+        .unwrap();
+    let division = w
+        .call(json!({"type":"createDivision","name":"U10"}))
+        .unwrap()["divisionId"]
+        .clone();
+    let initial = w.call(json!({"type":"readLeague"})).unwrap();
+    let target = initial["players"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["natural_age"] == 10)
+        .unwrap()["id"]
+        .clone();
+    let op = uuid();
+    let req = json!({"type":"setPlayerDivision","leagueId":w.l,"seasonId":w.s,
+        "expectedRevision":w.rev,"playerId":target,"divisionId":division,"operationId":op});
+    let foreign = dispatch(&mut w.db, OWNER, json!({"type":"createLeague","name":"Other","seasonName":"Fall","seasonYear":2026,"operationId":uuid()})).unwrap();
+    let foreign_division = dispatch(&mut w.db, OWNER, json!({"type":"createDivision","leagueId":foreign["id"],"seasonId":foreign["seasonId"],"expectedRevision":0,"operationId":uuid(),"name":"U10"})).unwrap();
+    let mut crossed = req.clone();
+    crossed["divisionId"] = foreign_division["divisionId"].clone();
+    assert!(dispatch(&mut w.db, OWNER, crossed.clone()).is_err());
+    crossed["seasonId"] = foreign["seasonId"].clone();
+    assert!(dispatch(&mut w.db, OWNER, crossed).is_err());
+    let mut wrong = req.clone();
+    wrong["divisionId"] = json!(uuid());
+    assert!(dispatch(&mut w.db, OWNER, wrong).is_err());
+    let mut stale = req.clone();
+    stale["expectedRevision"] = json!(w.rev - 1);
+    assert!(dispatch(&mut w.db, OWNER, stale).is_err());
+    let receipt = dispatch(&mut w.db, OWNER, req.clone()).unwrap();
+    assert_eq!(
+        receipt,
+        json!({"id":target,"divisionId":division,"revision":w.rev+1})
+    );
+    assert_eq!(dispatch(&mut w.db, OWNER, req).unwrap(), receipt);
+    w.rev = receipt["revision"].as_i64().unwrap();
+    let after = w.call(json!({"type":"readLeague"})).unwrap();
+    assert_eq!(after["players"].as_array().unwrap().len(), 2);
+    for player in after["players"].as_array().unwrap() {
+        if player["id"] == target {
+            assert_eq!(player["division_id"], division);
+        } else {
+            assert!(player["division_id"].is_null());
+        }
+    }
+    let history: String =
+        w.db.query_row(
+            "SELECT changes FROM local_league_changes WHERE operation_id=?",
+            [&op],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let audit: Value = serde_json::from_str(&history).unwrap();
+    assert_eq!(audit["playerId"], target);
+    assert_eq!(audit["after"]["divisionId"], division);
+    assert!(w
+        .call(json!({"type":"setPlayerDivision","divisionId":division,"playerId":target}))
+        .is_err());
+}

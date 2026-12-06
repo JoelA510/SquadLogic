@@ -68,6 +68,9 @@ fn project(kind: Kind, id: &str, season: &str, action: &str, c: &Value) -> Optio
     }
     let pair = |project: &dyn Fn(&Value) -> Value| (project(&c["before"]), project(&c["after"]));
     let result = match action {
+        "setPlayerDivision" if kind == Kind::PlayerAssignment && c["playerId"] == id => {
+            (Value::Null, c["after"].clone())
+        }
         "saveRoster" if kind == Kind::Roster => pair(&|side| located(side, id)),
         "saveRoster" if kind == Kind::PlayerAssignment => {
             pair(&|side| assignment(side.as_array().map(Vec::as_slice).unwrap_or(&[]), id))

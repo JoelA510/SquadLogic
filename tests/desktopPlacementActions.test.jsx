@@ -18,7 +18,10 @@ const player = (id, age, divisionId = 'd') => ({
   division_id: divisionId,
   status: 'active',
 });
-function open(players, { teams = [], divisions = [division], revisionAfterSave = 4 } = {}) {
+function open(
+  players,
+  { teams = [], divisions = [division], revisionAfterSave = 4, assign = false } = {}
+) {
   let fresh = {
     league: { id: 'league', seasonId: 'season', seasonYear: 2026, revision: 3 },
     teams,
@@ -41,12 +44,22 @@ function open(players, { teams = [], divisions = [division], revisionAfterSave =
   const saveDivisionAgeBand = vi.fn(async (_l, _s, _r, _d, band) =>
     updateDivision({ min_age: band.minAge, max_age: band.maxAge })
   );
+  const setPlayerDivision = vi.fn(async (_l, _s, _r, id, divisionId) => {
+    fresh = {
+      ...fresh,
+      league: { ...fresh.league, revision: revisionAfterSave },
+      players: fresh.players.map((row) =>
+        row.id === id ? { ...row, division_id: divisionId } : row
+      ),
+    };
+    return { id, divisionId, revision: 4 };
+  });
   function Season() {
     const [snapshot, setSnapshot] = useState(fresh);
     return (
       <DesktopRosterEditor
         snapshot={snapshot}
-        client={{ saveRoster, saveDivisionRosterLimits }}
+        client={{ saveRoster, saveDivisionRosterLimits, ...(assign ? { setPlayerDivision } : {}) }}
         facilityClient={{ saveDivisionAgeBand }}
         divisionChoice="d"
         onChooseDivision={vi.fn()}
@@ -63,7 +76,7 @@ function open(players, { teams = [], divisions = [division], revisionAfterSave =
     );
   }
   render(<Season />);
-  return { saveRoster, saveDivisionAgeBand, saveDivisionRosterLimits };
+  return { saveRoster, saveDivisionAgeBand, saveDivisionRosterLimits, setPlayerDivision };
 }
 const button = (name) => screen.getByRole('button', { name });
 async function generateOne() {
@@ -241,5 +254,48 @@ it('keeps the current preview and explains when the minimum prevents an extra te
     'The roster limits keep this proposal at 4 teams.'
   );
   expect(within(list).getAllByRole('listitem')).toHaveLength(4);
+  expect(saveRoster).not.toHaveBeenCalled();
+});
+
+it('assigns only the selected unkeyed namesake and offers an unsaved team proposal', async () => {
+  const named = (id) => ({ ...player(id, 10, null), last_name: 'Same' });
+  const { setPlayerDivision, saveRoster } = open([named('first'), named('second')], {
+    assign: true,
+  });
+  const row = () => within(screen.getByText('Local player ID second').closest('li'));
+  fireEvent.click(row().getByRole('button', { name: 'Assign a division' }));
+  fireEvent.change(row().getByRole('combobox'), { target: { value: 'd' } });
+  fireEvent.click(row().getByRole('button', { name: 'Cancel' }));
+  expect(setPlayerDivision).not.toHaveBeenCalled();
+  fireEvent.click(row().getByRole('button', { name: 'Assign a division' }));
+  expect(row().getByRole('button', { name: 'Save division assignment' })).toBeDisabled();
+  fireEvent.change(row().getByRole('combobox'), { target: { value: 'd' } });
+  fireEvent.click(row().getByRole('button', { name: 'Save division assignment' }));
+  expect(await screen.findByRole('heading', { name: 'Review roster' })).toBeVisible();
+  expect(setPlayerDivision).toHaveBeenCalledWith(
+    'league',
+    'season',
+    3,
+    'second',
+    'd',
+    expect.any(String)
+  );
+  expect(screen.getByText('Local player ID first')).toBeVisible();
+  expect(screen.queryByText('Local player ID second')).toBeNull();
+  expect(saveRoster).not.toHaveBeenCalled();
+});
+
+it('keeps a later edit visible and withholds the outdated team proposal', async () => {
+  const { saveRoster } = open([player('Unassigned', 10, null)], {
+    assign: true,
+    revisionAfterSave: 5,
+  });
+  fireEvent.click(button('Assign a division'));
+  fireEvent.change(screen.getByLabelText('Division for Synthetic Unassigned'), {
+    target: { value: 'd' },
+  });
+  fireEvent.click(button('Save division assignment'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('The season changed again');
+  expect(screen.queryByRole('heading', { name: 'Review roster' })).toBeNull();
   expect(saveRoster).not.toHaveBeenCalled();
 });

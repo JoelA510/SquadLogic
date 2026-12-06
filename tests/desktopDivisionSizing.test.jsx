@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { assessTeamCount } from '@squadlogic/core/rosterSizing.js';
 import DesktopRosterEditor from '../frontend/src/components/desktop/DesktopRosterEditor.jsx';
@@ -107,4 +107,89 @@ it('handles a one-player size difference and missing measurements', () => {
     screen.queryByText(/team sizes range|average rating ranges|average years played ranges/i)
   ).toBeNull();
   expect(screen.queryByText(/all placed/i)).toBeNull();
+});
+
+it.each([
+  { savedSize: 10, late: 0, requested: 3, expected: '0–10', unplaced: 0 },
+  { savedSize: 12, late: 16, requested: 2, expected: '14–14', unplaced: 12 },
+])(
+  'estimates the saved division with $requested teams while protecting existing players',
+  async ({ savedSize, late, requested, expected, unplaced }) => {
+    const division = {
+      id: 'd',
+      name: 'U10',
+      rosterLimits: { minRosterSize: 10, targetTeamSize: 10, maxRosterSize: 14 },
+    };
+    const players = Array.from({ length: savedSize * 2 + late }, (_, i) => ({
+      id: 'p' + i,
+      first_name: 'Player',
+      last_name: String(i),
+      division_id: 'd',
+      natural_age: 10,
+      status: 'active',
+    }));
+    const teams = [0, 1].map((n) => ({
+      id: 'team' + n,
+      name: 'Reviewed ' + n,
+      divisionId: 'd',
+      locked: false,
+      playerIds: players.slice(n * savedSize, (n + 1) * savedSize).map((p) => p.id),
+    }));
+    const saveRoster = vi.fn().mockResolvedValue({});
+    render(
+      <DesktopRosterEditor
+        snapshot={{
+          league: { id: 'l', seasonYear: 2026, revision: 1 },
+          divisions: [division],
+          players,
+          teams,
+          runs: [],
+        }}
+        divisionChoice="d"
+        client={{ saveRoster }}
+        onSaved={vi.fn()}
+        onChooseTeam={vi.fn()}
+        onChooseDivision={vi.fn()}
+        selectedTeamId={null}
+        onTeamSaved={vi.fn()}
+        teamHeadingRef={undefined}
+      />
+    );
+    fireEvent.change(screen.getByLabelText('Number of teams'), {
+      target: { value: String(requested) },
+    });
+    expect(screen.getByText(new RegExp('Estimated roster sizes: ' + expected))).toBeVisible();
+    expect(screen.queryByText(/Generation will make/)).toBeNull();
+    if (unplaced)
+      expect(screen.getAllByText(/12 players would remain unplaced/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Generate teams' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save roster' }));
+    await waitFor(() => expect(saveRoster).toHaveBeenCalledOnce());
+    const roster = saveRoster.mock.calls[0][2];
+    const sizes = roster.teams.map((t) => t.playerIds.length);
+    expect(roster.teams).toHaveLength(requested);
+    expect(Math.min(...sizes) + '–' + Math.max(...sizes)).toBe(expected);
+    expect(roster.unplaced.flatMap((group) => group.players)).toHaveLength(unplaced);
+    for (const saved of teams)
+      expect(roster.teams.find((t) => t.id === saved.id).playerIds).toEqual(
+        expect.arrayContaining(saved.playerIds)
+      );
+  }
+);
+
+it('counts imported gender labels and leaves unknown values out of both totals', () => {
+  const players = new Map(
+    ['Male', 'Female', 'Unknown'].map((gender, i) => [
+      String(i),
+      { id: String(i), first_name: 'Sample', gender },
+    ])
+  );
+  render(
+    <DesktopRosterBalance
+      teams={[{ id: 't', name: 'Reviewed', playerIds: [...players.keys()] }]}
+      players={players}
+      limits={{ minRosterSize: 1, maxRosterSize: 4 }}
+    />
+  );
+  expect(screen.getByText('1B·1G')).toBeVisible();
 });

@@ -190,10 +190,18 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     assert.match(first ?? '', uuid);
     assert.match(second ?? '', uuid);
     assert.notEqual(first, second);
-    const header = 'Registration ID,First Name,Last Name,Date of Birth,Division,Waitlist';
+    const header = 'Registration ID,First Name,Last Name,Date of Birth,Division,Waitlist,Gender';
     await openSection(page, 'Import');
     const rows = fixture.map((p, index) =>
-      [p.source, p.first, p.last, index === 0 ? '2019-02-01' : '2016-02-01', 'U10', ''].join(',')
+      [
+        p.source,
+        p.first,
+        p.last,
+        index === 0 ? '2019-02-01' : '2016-02-01',
+        'U10',
+        '',
+        index % 2 ? 'Male' : 'Female',
+      ].join(',')
     );
     const picker = page.getByLabel('Registration file', { exact: true });
     await picker.focus();
@@ -252,8 +260,27 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     await expect(page.getByText('Eligibility saved for U10.', { exact: true })).toBeVisible();
     await expect(widen).toHaveCount(0);
     await expect(page.locator('button[data-team-id]')).toHaveCount(0);
+    const board = page.getByRole('region', { name: 'Roster balance' });
+    await expect(board).toBeVisible();
+    const genders = await board.getByText(/^\d+B·\d+G$/).allTextContents();
+    assert.equal(genders.length, 2);
+    const counts = genders.map((value) =>
+      value
+        .match(/^(\d+)B·(\d+)G$/)
+        .slice(1)
+        .map(Number)
+    );
+    assert.deepEqual(
+      [0, 1].map((i) => counts.reduce((n, team) => n + team[i], 0)),
+      [12, 12]
+    );
     await page.getByRole('button', { name: 'Save roster', exact: true }).click();
     await expect(page.getByText('Roster saved for U10.', { exact: true })).toBeVisible();
+    // Adding a third team keeps both saved twelve-player rosters and starts the new one empty.
+    await page.getByLabel('Number of teams', { exact: true }).fill('3');
+    await expect(page.getByText(/Estimated roster sizes: 0–12/)).toBeVisible();
+    await expect(page.locator('button[data-team-id]')).toHaveCount(2);
+    await page.getByLabel('Number of teams', { exact: true }).fill('2');
     const originalTeam = page.getByRole('button', { name: 'U10 Team 01', exact: true });
     const originalId = await originalTeam.getAttribute('data-team-id');
     await originalTeam.press('Enter');

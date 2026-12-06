@@ -1,0 +1,57 @@
+import { readFile } from 'node:fs/promises';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import DesktopWeeklyFieldImport from '../frontend/src/components/WeeklyFieldImport.jsx';
+import { createLocalFacilityClient } from '../frontend/src/lib/localFacilityClient.js';
+
+it('reviews the sample before writing and validates a receipt spanning several native revisions', async () => {
+  const id = crypto.randomUUID(),
+    seasonId = crypto.randomUUID();
+  const snapshot = {
+    league: { id, seasonId, revision: 3, startDate: '2027-04-01', endDate: '2027-04-12' },
+    divisions: [],
+  };
+  const token = 'a'.repeat(64);
+  const changes = [];
+  const invoke = vi.fn(async (_command, { request }) => {
+    if (request.type === 'previewFieldTemplate')
+      return { revision: 3, blocked: [], previewToken: token };
+    if (request.type === 'applyFieldTemplate') {
+      changes.push(request);
+      return { applied: request.edits.length, revision: 3 + request.edits.length };
+    }
+    throw new Error('Unexpected command');
+  });
+  const client = {
+    ...createLocalFacilityClient('session', invoke),
+    readFacilities: vi.fn().mockResolvedValue({
+      leagueId: id,
+      seasonId,
+      revision: 3,
+      locations: [],
+      fields: [],
+      gameSlots: [],
+      practiceSlots: [],
+    }),
+  };
+  const onSaved = vi.fn();
+  render(<DesktopWeeklyFieldImport snapshot={snapshot} client={client} onSaved={onSaved} />);
+  const sample = new Blob([
+    new Uint8Array(await readFile('frontend/public/templates/squadlogic-weekly-fields.csv')),
+  ]);
+  fireEvent.change(screen.getByLabelText('Weekly field file'), {
+    target: { files: [new File([sample], 'field-windows.csv')] },
+  });
+  const review = within(await screen.findByRole('region', { name: 'Weekly field import review' }));
+  expect(review.getByText('Row 4')).toBeVisible();
+  const button = review.getByRole('button', { name: 'Apply field import' });
+  expect(button).toBeDisabled();
+  expect(changes).toHaveLength(0);
+  fireEvent.click(review.getByRole('checkbox'));
+  fireEvent.click(button);
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith('Field import saved 9 changes.'));
+  expect(changes).toHaveLength(1);
+  expect(
+    changes[0].edits.filter((e) => e.record.kind === 'gameSlot').map((e) => e.record.slot_date)
+  ).toEqual(['2027-04-03', '2027-04-10']);
+});

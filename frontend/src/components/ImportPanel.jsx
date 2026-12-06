@@ -39,6 +39,7 @@ import FieldImportRefusals from './FieldImportRefusals.jsx';
 const DemoImportNotice = lazy(() => import('./DemoImportNotice.jsx'));
 // The schedule import (games, and since PR 11 practices, a second kind of the same panel) has its own steps: mapping,
 // a preview that is the apply with its writes off, a confirm. Lazy: only an admin importing a schedule needs it.
+const HostedWeeklyFieldImport = lazy(() => import('./HostedWeeklyFieldImport.jsx'));
 const ScheduleImportPanel = lazy(() => import('./import/ScheduleImportPanel.jsx'));
 
 /** @typedef {'players' | 'coaches' | 'evaluations' | 'fields' | 'field_availability' | 'games' | 'practice_schedule'} ImportType */
@@ -900,6 +901,20 @@ export default function ImportPanel({ onImport }) {
             />
           </Suspense>
         )}
+
+        {['fields', 'field_availability'].includes(importType) &&
+          !isDemo &&
+          currentOrganization?.id &&
+          currentSeasonSetting?.id && (
+            <Suspense fallback={<p role="status">Opening field templates…</p>}>
+              <HostedWeeklyFieldImport
+                key={currentOrganization.id + '-' + currentSeasonSetting.id}
+                organizationId={currentOrganization.id}
+                seasonId={currentSeasonSetting.id}
+                onSaved={onImport}
+              />
+            </Suspense>
+          )}
 
         {/* Template download + defer-field hint */}
         {!SCHEDULE_IMPORT_TYPES.includes(importType) && (

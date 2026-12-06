@@ -152,7 +152,8 @@ fn snapshot(
         [],
         |r| r.get(0),
     ))?;
-    if version != 15 {
+    // Version 16 adds a device-local retry receipt. Facility records and their history carry the imported changes.
+    if version != 16 {
         return Err("ARCHIVE_VERSION: This local league has records this archive format cannot yet represent.".into());
     }
     let (name,active,revision,now):(String,String,i64,String)=db(conn.query_row(

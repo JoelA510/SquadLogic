@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { invokeDesktop } from './desktopNative.js';
 import { checkLocalFacilityRequest, checkLocalFacilityResponse } from './localFacilitySchemas.js';
 
@@ -10,6 +11,41 @@ export function createLocalFacilityClient(session, invoke = invokeDesktop) {
     );
   };
   return {
+    async saveWeeklyTemplate(format) {
+      const receipt = await invoke('local_save_weekly_template', {
+        session,
+        format: z.enum(['csv', 'xlsx']).parse(format),
+      });
+      return z
+        .discriminatedUnion('status', [
+          z.object({ status: z.literal('canceled') }),
+          z.object({
+            status: z.literal('saved'),
+            fileName: z.string().min(1),
+            byteLength: z.number().int().positive(),
+            sha256: z.string().regex(/^[a-f0-9]{64}$/),
+          }),
+        ])
+        .parse(receipt);
+    },
+    previewFieldTemplate: (leagueId, seasonId, expectedRevision, edits) =>
+      action({
+        type: 'previewFieldTemplate',
+        leagueId,
+        seasonId,
+        expectedRevision,
+        edits,
+      }),
+    applyFieldTemplate: (leagueId, seasonId, expectedRevision, edits, previewToken, operationId) =>
+      action({
+        type: 'applyFieldTemplate',
+        leagueId,
+        seasonId,
+        expectedRevision,
+        edits,
+        previewToken,
+        operationId,
+      }),
     previewAvailabilitySharing: (leagueId, seasonId, expectedRevision, change) =>
       action({ type: 'previewAvailabilitySharing', leagueId, seasonId, expectedRevision, change }),
     applyAvailabilitySharing: (

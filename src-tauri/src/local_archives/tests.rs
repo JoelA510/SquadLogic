@@ -1155,7 +1155,7 @@ fn two_seasons_restore_separate_dates_availability_and_linked_subfields_with_rec
     );
     let field = save(
         2,
-        json!({"kind":"field","name":"Grass West","location_id":location["id"],"priority_rating":2,"active":true,"supports_halves":true}),
+        json!({"kind":"field","name":"Grass West","location_id":location["id"],"priority_rating":2,"equipment":"game","active":true,"supports_halves":true}),
     );
     let original = act(
         &source,
@@ -1230,6 +1230,7 @@ fn two_seasons_restore_separate_dates_availability_and_linked_subfields_with_rec
     assert_eq!(restored["locations"][0]["lighting_available"], Value::Null);
     assert_eq!(restored["gameSlots"][0]["start"], "2026-09-12T17:00:00Z");
     assert_eq!(restored["gameSlots"][0]["week_index"], 3);
+    assert_eq!(restored["fields"][0]["equipment"], "game");
     let new_half = restored["fieldSubunits"]
         .as_array()
         .unwrap()

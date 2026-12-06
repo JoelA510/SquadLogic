@@ -210,8 +210,9 @@ describe('the open league', () => {
       within(kind)
         .getAllByRole('option')
         .map((option) => option.getAttribute('value'))
-    ).toEqual(['players', 'coaches', 'evaluations', 'practices', 'games']);
+    ).toEqual(['players', 'weekly-fields', 'coaches', 'evaluations', 'practices', 'games']);
     for (const [value, heading] of [
+      ['weekly-fields', 'Weekly field availability'],
       ['coaches', 'Coach registrations'],
       ['evaluations', 'Player evaluations'],
       ['practices', 'Import practices from a file'],

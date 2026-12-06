@@ -13,6 +13,13 @@ fn optional_text<'de, D: serde::Deserializer<'de>>(
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Equipment {
+    Game,
+    PracticeOnly,
+}
+
+#[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub(super) enum Record {
     Location {
@@ -41,6 +48,8 @@ pub(super) enum Record {
         surface_type: Option<String>,
         size: Option<String>,
         supports_halves: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        equipment: Option<Equipment>,
         priority_rating: i32,
         active: bool,
         #[serde(
@@ -379,7 +388,7 @@ pub(super) fn save_reviewed(
     record: Record,
     revision: i64,
 ) -> Result<(Value, Value)> {
-    persist_record(db, league, season, record, revision, None)
+    persist_record(db, league, season, record, revision, None, None)
 }
 
 pub(crate) fn validate_portable_facility(value: &Value) -> std::result::Result<(), String> {
@@ -408,9 +417,130 @@ pub(crate) fn restore_portable_facility(
     validate_portable_facility(&value)?;
     let record: Record =
         serde_json::from_value(value).map_err(|_| "ARCHIVE_INVALID: The facility is invalid.")?;
-    persist_record(db, league, season, record, 0, Some(existing))
+    persist_record(db, league, season, record, 0, Some(existing), None)
         .map(|_| ())
         .map_err(|error| error.0)
+}
+
+/// A reviewed template can reference a venue or field it creates earlier in the
+/// same transaction. Its proposed UUID is insert-only and never replaces a row.
+pub(super) fn template_record(
+    db: &Connection,
+    league: &str,
+    season: &str,
+    record: Record,
+    revision: i64,
+    new_id: Option<&str>,
+) -> Result<(Value, Value)> {
+    let (table, original_id) = table_and_id(&record);
+    let proposed = serde_json::to_value(&record)?;
+    if let Some(key) = original_id {
+        if availability::shared(db, key)? {
+            return Err(invalid("Review shared availability across its affected seasons before changing this window."));
+        }
+    }
+    if new_id.is_some() && registry(table) {
+        let duplicate = match &record {
+            Record::Location { name, .. } => db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM local_locations WHERE league_id=? AND trim(name)=trim(?) COLLATE NOCASE)",
+                params![league, name], |r| r.get::<_, bool>(0))?,
+            Record::Field { name, location_id, .. } => db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM local_fields WHERE league_id=? AND location_id=? AND trim(name)=trim(?) COLLATE NOCASE)",
+                params![league, location_id, name], |r| r.get::<_, bool>(0))?,
+            _ => false,
+        };
+        if duplicate {
+            return Err(invalid(
+                "A venue or field with this name already exists here. Review the current fields.",
+            ));
+        }
+    }
+    if matches!(
+        record,
+        Record::PracticeSlot { .. } | Record::GameSlot { .. }
+    ) {
+        let day_key = if matches!(record, Record::GameSlot { .. }) {
+            "slot_date"
+        } else {
+            "day_of_week"
+        };
+        let field = proposed["field_id"].as_str();
+        let latest_use = match proposed["slot_date"].as_str() {
+            Some(day) => {
+                if seasons::settings(db, season)?.is_none() {
+                    return Err(invalid(
+                        "Set both season dates before importing weekly game availability.",
+                    ));
+                }
+                Some(day.to_owned())
+            }
+            None => proposed["valid_until"]
+                .as_str()
+                .map(str::to_owned)
+                .or(seasons::settings(db, season)?.map(|s| s.end_date)),
+        };
+        let retirement: Option<String> = db.query_row(
+            "SELECT min(until) FROM (SELECT json_extract(f.data,'$.effective_to') AS until FROM local_fields f WHERE f.id=?1 AND f.league_id=?2
+             UNION ALL SELECT json_extract(l.data,'$.effective_to') FROM local_fields f JOIN local_locations l ON l.id=f.location_id WHERE f.id=?1 AND f.league_id=?2)",
+             params![field,league], |r| r.get(0))?;
+        if retirement.is_some_and(|end| latest_use.as_ref().is_none_or(|last| last > &end)) {
+            return Err(invalid(
+                "This window extends beyond the field or venue retirement.",
+            ));
+        }
+        let overlap = db.query_row(&format!(
+            "SELECT EXISTS(SELECT 1 FROM {table} WHERE league_id=?1 AND {} AND field_id=?3 AND division_id IS ?4 AND field_subunit_id IS NULL
+             AND id IS NOT ?5 AND json_extract(data,'$.{day_key}')=?6
+             AND json_extract(data,'$.start_time')<?7 AND ?8<json_extract(data,'$.end_time'))",
+             availability::predicate(table,"?2")),
+             params![league,season,field,proposed["division_id"].as_str(),original_id,
+                proposed[day_key].as_str(),proposed["end_time"].as_str(),proposed["start_time"].as_str()],
+             |r| r.get::<_,bool>(0))?;
+        if overlap {
+            return Err(invalid(
+                "This window overlaps existing availability. Review it in Fields.",
+            ));
+        }
+    }
+    if let Some(key) = new_id {
+        let (table, old) = table_and_id(&record);
+        if old.is_some()
+            || db.query_row(
+                &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE id=?)"),
+                [id(key)?],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            return Err(invalid(
+                "This proposed field record already exists. Reopen the preview.",
+            ));
+        }
+        persist_record(db, league, season, record, revision, None, Some(key))
+    } else {
+        let (table, key) = table_and_id(&record);
+        let key = key.ok_or_else(|| invalid("Choose the original field record."))?;
+        let before = scoped_record(db, table, league, season, key)?;
+        let allowed: &[&str] = match &record {
+            Record::Location { .. } => &["lighting_available"],
+            Record::Field { .. } => &["equipment", "size", "surface_type", "supports_halves"],
+            Record::PracticeSlot { .. } | Record::GameSlot { .. } => &["start_time", "end_time"],
+            _ => return Err(invalid("Choose a weekly field record.")),
+        };
+        if proposed.as_object().is_none_or(|fields| {
+            fields
+                .iter()
+                .any(|(name, value)| !allowed.contains(&name.as_str()) && &before[name] != value)
+        }) {
+            return Err(invalid("This template would change values outside its columns. Review the original field record."));
+        }
+        if proposed["kind"]=="location" && proposed["lighting_available"]!=before["lighting_available"] &&
+            db.query_row("SELECT EXISTS(SELECT 1 FROM local_practice_lighting o JOIN local_practice_slots p ON p.id=o.slot_id
+              JOIN local_fields f ON f.id=p.field_id WHERE f.league_id=? AND f.location_id=? AND o.status IN ('requested','approved'))",
+              params![league,key],|r|r.get::<_,bool>(0))? {
+            return Err(invalid("A lighting arrangement uses this venue. Review it before changing venue lighting."));
+        }
+        save(db, league, season, record, revision)
+    }
 }
 
 fn persist_record(
@@ -420,6 +550,7 @@ fn persist_record(
     record: Record,
     revision: i64,
     restore_existing: Option<bool>,
+    proposed_id: Option<&str>,
 ) -> Result<(Value, Value)> {
     let restoring = restore_existing.is_some();
     let (table, old) = table_and_id(&record);
@@ -437,10 +568,16 @@ fn persist_record(
         .map(|key| scoped_record(db, table, league, season, key))
         .transpose()?;
     let key = old
+        .or(proposed_id)
         .map(ToOwned::to_owned)
         .unwrap_or_else(|| Uuid::new_v4().to_string());
     let mut data = serde_json::to_value(&record)?;
     data["id"] = json!(key);
+    if matches!(record, Record::Field { .. }) && data.get("equipment").is_none() {
+        if let Some(saved) = before.as_ref().and_then(|r| r.get("equipment")) {
+            data["equipment"] = saved.clone();
+        }
+    }
     let metadata: &[(&str, usize)] = match record {
         Record::Location { .. } => &[("address", 500), ("effective_to", 10)],
         Record::Field { .. } => &[("max_age", 80), ("effective_to", 10)],
@@ -526,6 +663,15 @@ fn persist_record(
             priority_rating,
             ..
         } => {
+            if data["equipment"] == "practice_only"
+                && db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM local_game_slots WHERE field_id=?)",
+                    [&key],
+                    |r| r.get::<_, bool>(0),
+                )?
+            {
+                return Err(invalid("This field has game availability. Review its game slots before selecting practice-only equipment."));
+            }
             let venue = scoped_record(db, "local_locations", league, season, location_id)?;
             if !restoring
                 && before
@@ -602,6 +748,10 @@ fn persist_record(
             week_index,
             ..
         } => {
+            let field = scoped_record(db, "local_fields", league, season, field_id)?;
+            if field["equipment"] == "practice_only" {
+                return Err(invalid("This field has practice-only equipment. Choose another field for game availability."));
+            }
             if *week_index == Some(0) {
                 return Err(invalid("The first week in a schedule is week 1."));
             }

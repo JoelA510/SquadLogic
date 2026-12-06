@@ -276,3 +276,141 @@ fn share_grounds_across_seasons_without_mixing_slots_closures_or_history() {
     assert_eq!(details["before"]["id"], closure["id"]);
     assert_eq!(details["after"], Value::Null);
 }
+
+#[test]
+fn field_equipment_survives_older_forms_and_keeps_existing_game_availability_intact() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db).unwrap();
+    let league = make(&mut db, "Equipment");
+    let (l, s) = (&league["id"], &league["seasonId"]);
+    let venue = call(
+        &mut db,
+        facility(
+            l,
+            s,
+            0,
+            json!({"kind":"location","name":"Park","lighting_available":false}),
+        ),
+    );
+    let mut record = json!({"kind":"field","name":"South","location_id":venue["id"],"supports_halves":false,"priority_rating":1,"active":true});
+    let saved = call(&mut db, facility(l, s, 1, record.clone()));
+    assert!(read(&mut db, l, s)["fields"][0].get("equipment").is_none());
+    record["id"] = saved["id"].clone();
+    record["equipment"] = json!("practice_only");
+    call(&mut db, facility(l, s, 2, record.clone()));
+    record.as_object_mut().unwrap().remove("equipment");
+    record["name"] = json!("North");
+    call(&mut db, facility(l, s, 3, record.clone()));
+    assert_eq!(
+        read(&mut db, l, s)["fields"][0]["equipment"],
+        "practice_only"
+    );
+    let game = json!({"kind":"gameSlot","field_id":saved["id"],"slot_date":"2027-04-03","start_time":"09:00","end_time":"10:00","capacity":1});
+    assert!(dispatch(&mut db, PERSON, facility(l, s, 4, game.clone()))
+        .unwrap_err()
+        .contains("practice-only equipment"));
+    record["equipment"] = json!("game");
+    call(&mut db, facility(l, s, 4, record.clone()));
+    let slot = call(&mut db, facility(l, s, 5, game));
+    record["equipment"] = json!("practice_only");
+    assert!(dispatch(&mut db, PERSON, facility(l, s, 6, record))
+        .unwrap_err()
+        .contains("game availability"));
+    let final_state = read(&mut db, l, s);
+    assert_eq!(final_state["gameSlots"][0]["id"], slot["id"]);
+    assert_eq!(final_state["fields"][0]["equipment"], "game");
+}
+
+#[test]
+fn weekly_template_previews_without_writes_and_replays_one_atomic_batch_with_row_history() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db).unwrap();
+    let league = make(&mut db, "Weekly fields");
+    let (l, s) = (&league["id"], &league["seasonId"]);
+    let venue = op();
+    let field = op();
+    let slot = op();
+    let edits = json!([
+        {"line":2,"newId":venue,"record":{"kind":"location","name":"Park","lighting_available":true}},
+        {"line":2,"newId":field,"record":{"kind":"field","name":"East","location_id":venue,"active":true,"priority_rating":1,"supports_halves":false,"equipment":"practice_only"}},
+        {"line":2,"newId":slot,"record":{"kind":"practiceSlot","field_id":field,"start_time":"09:00","end_time":"10:00","capacity":1,"day_of_week":"mon"}}]);
+    let mut request = json!({"type":"previewFieldTemplate","leagueId":l,"seasonId":s,"expectedRevision":0,"edits":edits});
+    let mut bad = request.clone();
+    bad["edits"][2]["record"] = json!({"kind":"gameSlot","field_id":field,"slot_date":"2027-09-04","start_time":"09:00","end_time":"10:00","capacity":1});
+    let rejected = call(&mut db, bad);
+    assert_eq!(rejected["blocked"][0]["line"], 2);
+    assert!(rejected["previewToken"].is_null());
+    let preview = call(&mut db, request.clone());
+    assert!(preview["blocked"].as_array().unwrap().is_empty());
+    assert!(read(&mut db, l, s)["locations"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    request["type"] = json!("applyFieldTemplate");
+    request["operationId"] = json!(op());
+    request["previewToken"] = preview["previewToken"].clone();
+    let mut changed = request.clone();
+    changed["edits"][1]["record"]["name"] = json!("West");
+    assert!(dispatch(&mut db, PERSON, changed)
+        .unwrap_err()
+        .contains("Review it again"));
+    let receipt = call(&mut db, request.clone());
+    assert_eq!(receipt, json!({"revision":3,"applied":3}));
+    assert_eq!(call(&mut db, request.clone()), receipt);
+    request["operationId"] = json!(op());
+    assert!(dispatch(&mut db, PERSON, request)
+        .unwrap_err()
+        .starts_with("STALE"));
+    let saved = read(&mut db, l, s);
+    assert_eq!(saved["fields"][0]["id"], field);
+    assert_eq!(saved["practiceSlots"][0]["field_id"], field);
+    let count:i64=db.query_row("SELECT count(*) FROM local_league_changes WHERE league_id=? AND json_extract(request,'$.type')='saveFacility'",[l.as_str().unwrap()],|r|r.get(0)).unwrap();
+    assert_eq!(count, 3);
+}
+
+#[test]
+fn weekly_template_keeps_existing_names_windows_and_retirement_dates() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db).unwrap();
+    let league = make(&mut db, "Protected grounds");
+    let (l, s) = (&league["id"], &league["seasonId"]);
+    let venue = json!({"kind":"location","name":"Park","lighting_available":true,"effective_to":"2027-10-01"});
+    let park = call(&mut db, facility(l, s, 0, venue.clone()));
+    let ground = call(
+        &mut db,
+        facility(
+            l,
+            s,
+            1,
+            json!({"kind":"field","name":"North","location_id":park["id"],"supports_halves":false,"priority_rating":1,"active":true}),
+        ),
+    );
+    let lesson = json!({"kind":"practiceSlot","field_id":ground["id"],"day_of_week":"sat","start_time":"09:00","end_time":"10:00","capacity":1,"valid_until":"2027-09-30"});
+    call(&mut db, facility(l, s, 2, lesson.clone()));
+    let review = |record: Value| json!({"type":"previewFieldTemplate","leagueId":l,"seasonId":s,"expectedRevision":3,"edits":[{"line":2,"newId":op(),"record":record}]});
+    for (record, reason) in [
+        (venue, "already exists"),
+        (lesson.clone(), "overlaps"),
+        (
+            {
+                let mut later = lesson;
+                later["valid_until"] = Value::Null;
+                later
+            },
+            "retirement",
+        ),
+    ] {
+        let preview = call(&mut db, review(record));
+        assert!(
+            preview["blocked"][0]["reason"]
+                .as_str()
+                .unwrap_or("")
+                .contains(reason),
+            "{preview}"
+        );
+        assert!(preview["previewToken"].is_null());
+    }
+    let intact = read(&mut db, l, s);
+    assert_eq!(intact["practiceSlots"].as_array().unwrap().len(), 1);
+    assert_eq!(intact["locations"][0]["effective_to"], "2027-10-01");
+}

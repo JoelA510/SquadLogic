@@ -143,3 +143,7 @@ export {
   repairNotComputed,
   toDayNumber,
 } from './consequences.js';
+
+export { reviewWeeklyFieldRow, weeklyFieldColumns } from './weeklyFieldTemplate.js';
+
+export { planWeeklyFieldImport } from './weeklyFieldPlan.js';

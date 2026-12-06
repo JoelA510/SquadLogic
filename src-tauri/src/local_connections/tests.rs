@@ -578,9 +578,13 @@ fn an_expired_session_sign_in_stays_renewable_until_the_profile_locks() {
         })
         .unwrap();
     let listed = |session: &str| {
-        run(&vault, &Operations::default(), session, Action::List, |_| {
-            panic!("listing connections opened a browser")
-        })
+        run(
+            &vault,
+            &Operations::default(),
+            session,
+            Action::List,
+            |_| panic!("listing connections opened a browser"),
+        )
         .unwrap()["connections"][0]
             .clone()
     };

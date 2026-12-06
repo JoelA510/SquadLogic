@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import DesktopRegistrationImport from './DesktopRegistrationImport.jsx';
 import DesktopPeopleImport from './DesktopPeopleImport.jsx';
 
+const WeeklyFieldImport = lazy(() => import('../WeeklyFieldImport.jsx'));
 const ScheduleFileImport = lazy(() => import('./DesktopScheduleFileImport.jsx'));
 
 export default function DesktopImports({
@@ -19,6 +20,9 @@ export default function DesktopImports({
   const [query, setQuery] = useSearchParams();
   const choices = [
     ['players', 'Player registrations'],
+    ...(facilityClient?.previewFieldTemplate
+      ? [['weekly-fields', 'Weekly field availability']]
+      : []),
     ...(peopleClient
       ? [
           ['coaches', 'Coach registrations'],
@@ -52,6 +56,15 @@ export default function DesktopImports({
           profile={profile}
           onSaved={onSaved}
         />
+      ) : kind === 'weekly-fields' ? (
+        <Suspense fallback={<p role="status">Opening weekly field import…</p>}>
+          <WeeklyFieldImport
+            key={snapshot.league.id + '-' + snapshot.league.seasonId}
+            snapshot={snapshot}
+            client={facilityClient}
+            onSaved={onSaved}
+          />
+        </Suspense>
       ) : kind === 'coaches' || kind === 'evaluations' ? (
         <DesktopPeopleImport
           key={kind}

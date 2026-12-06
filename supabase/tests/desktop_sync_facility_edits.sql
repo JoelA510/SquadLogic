@@ -129,7 +129,7 @@ SELECT ok(pg_temp.propose(:'org',gen_random_uuid(),:'after_section'::jsonb->>'re
 -- edits reach the next download.
 SELECT public.desktop_begin_organization_snapshot(:'org') final \gset
 SELECT gen_random_uuid() AS newcomer \gset
-SELECT pg_temp.propose(:'org',:'add_op',:'final'::jsonb->>'revision',:'newcomer',NULL,
+SELECT pg_temp.propose(:'org',:'add_op',:'final'::jsonb->>'revision',:'newcomer',jsonb_set(:'venue'::jsonb,'{data,id}',to_jsonb(:'newcomer'::text)),
   jsonb_build_object('kind','facility','season',NULL,'data',jsonb_build_object('kind','location','id',:'newcomer',
     'name','Another Park','lighting_available',false,'latitude',NULL,'longitude',NULL))) add_review \gset
 SELECT ok(:'add_review'::jsonb#>>'{changes,0,blockedReason}' IS NOT NULL,'a venue this organization does not hold is not added by an edit');

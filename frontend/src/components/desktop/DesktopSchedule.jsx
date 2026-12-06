@@ -52,7 +52,7 @@ function Fixtures({ rows, kind, teamName, facilities, onSelect }) {
                     variant="ghost"
                     size="sm"
                     onClick={() => onSelect(row)}
-                    aria-label={'Open ' + name + ' ' + describeLocalSlot(slot, facilities)}
+                    aria-label={'Open fixture ' + name + ' ' + describeLocalSlot(slot, facilities)}
                   >
                     Open fixture
                   </Button>

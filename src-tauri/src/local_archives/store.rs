@@ -153,7 +153,7 @@ fn snapshot(
         |r| r.get(0),
     ))?;
     // Version 16 adds a device-local retry receipt. Facility records and their history carry the imported changes.
-    if version != 17 {
+    if version != 18 {
         return Err("ARCHIVE_VERSION: This local league has records this archive format cannot yet represent.".into());
     }
     let (name,active,revision,now):(String,String,i64,String)=db(conn.query_row(
@@ -217,7 +217,7 @@ fn snapshot(
         let configured=band.as_object().is_some_and(|fields|fields.values().any(|value|!value.is_null()));
         Ok(Record{lineage:r.get(0)?,content:Content::Division{season:map(&r.get::<_,String>(1)?),name:r.get(2)?,import_aliases:serde_json::from_value(json(r.get(13)?)?).map_err(|e|rusqlite::Error::FromSqlConversionFailure(13,rusqlite::types::Type::Text,Box::new(e)))?,roster_limits:r.get::<_,Option<String>>(3)?.map(json).transpose()?,eligibility:configured.then_some(band),schedule_rules:Some(super::model::ScheduleRules{practices_per_week:r.get(9)?,practice_only:r.get(10)?,practice_minutes:r.get(11)?,practice_pairs:serde_json::from_value(json(r.get(12)?)?).map_err(|e|rusqlite::Error::FromSqlConversionFailure(12,rusqlite::types::Type::Text,Box::new(e)))?})}})
     })?);
-    records.extend(read_rows(conn,"SELECT p.id,p.season_id,p.division_id,p.external_id,p.attributes,p.modified_by,p.modified_at,p.rating FROM local_players p JOIN local_seasons s ON s.id=p.season_id WHERE s.league_id=?",league,|r|Ok(Record{lineage:r.get(0)?,content:Content::Player{season:map(&r.get::<_,String>(1)?),division:r.get::<_,Option<String>>(2)?.map(|v|map(&v)),external_id:r.get(3)?,attributes:json(r.get(4)?)?,modified_by:r.get(5)?,modified_at:r.get(6)?,rating:r.get(7)?}}))?);
+    records.extend(read_rows(conn,"SELECT p.id,p.season_id,p.division_id,p.external_id,p.attributes,p.modified_by,p.modified_at,p.rating,p.age_exception_division FROM local_players p JOIN local_seasons s ON s.id=p.season_id WHERE s.league_id=?",league,|r|Ok(Record{lineage:r.get(0)?,content:Content::Player{age_exception_division:r.get::<_,Option<String>>(8)?.map(|v|map(&v)),season:map(&r.get::<_,String>(1)?),division:r.get::<_,Option<String>>(2)?.map(|v|map(&v)),external_id:r.get(3)?,attributes:json(r.get(4)?)?,modified_by:r.get(5)?,modified_at:r.get(6)?,rating:r.get(7)?}}))?);
     records.extend(super::people::read(conn, league, &map)?);
     records.extend(super::dated_practice::read(conn, league, &map)?);
     records.extend(super::operations::read(conn, league, &map)?);

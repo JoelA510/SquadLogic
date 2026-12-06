@@ -1183,6 +1183,7 @@ pub(super) fn confirm_from(
                     super::people::write_coach(&tx, &id, &local(season), data, &local)?
                 }
                 Content::Player {
+                    age_exception_division,
                     rating,
                     season,
                     division,
@@ -1191,7 +1192,7 @@ pub(super) fn confirm_from(
                     modified_by,
                     modified_at,
                 } => {
-                    wrote(tx.execute("INSERT INTO local_players(id,season_id,division_id,external_id,attributes,modified_by,modified_at,rating) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET division_id=excluded.division_id,external_id=excluded.external_id,attributes=excluded.attributes,modified_by=excluded.modified_by,modified_at=excluded.modified_at,rating=excluded.rating WHERE season_id=excluded.season_id",params![id,local(season),division.as_deref().map(&local),external_id,attributes.to_string(),modified_by,modified_at,rating]))?;
+                    wrote(tx.execute("INSERT INTO local_players(id,season_id,division_id,external_id,attributes,modified_by,modified_at,rating,age_exception_division) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET age_exception_division=excluded.age_exception_division,division_id=excluded.division_id,external_id=excluded.external_id,attributes=excluded.attributes,modified_by=excluded.modified_by,modified_at=excluded.modified_at,rating=excluded.rating WHERE season_id=excluded.season_id",params![id,local(season),division.as_deref().map(&local),external_id,attributes.to_string(),modified_by,modified_at,rating,age_exception_division.as_deref().map(&local)]))?;
                 }
                 Content::Team {
                     external,

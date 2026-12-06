@@ -46,6 +46,7 @@ const player = z.object({
   rating: z.number().int().min(1).max(5).nullish(),
   years_played: count.max(30).nullable(),
   play_up_requested: z.boolean().nullable(),
+  ageExceptionDivisionId: id.optional(),
   willing_to_coach: z.boolean().nullable(),
   buddy_request: z.string().nullable(),
   mutual_buddy_code: z.string().nullable(),
@@ -179,6 +180,7 @@ const schemas = {
   applyRegistrations: registrationReceipt,
   saveRoster: z.object({ revision: count, runId: id }),
   changeTeam: z.object({ revision: count, id }),
+  setPlayerAgeException: z.object({ id, divisionId: id, enabled: z.boolean(), revision: count }),
   setPlayerDivision: z.object({ id, divisionId: id, revision: count }),
   setPlayerStatus: z.object({ id, revision: count, status: enrollmentStatus }),
   saveDivisionRosterLimits: z.object({ revision: count, divisionId: id, rosterLimits }),
@@ -205,6 +207,11 @@ export function parseLocalLeagueResponse(request, value) {
         ['minRosterSize', 'maxRosterSize', 'targetTeamSize'].some(
           (key) => result.data.rosterLimits[key] !== request.rosterLimits[key]
         ))) ||
+    (operation === 'setPlayerAgeException' &&
+      (result.data.id !== request.playerId ||
+        result.data.divisionId !== request.divisionId ||
+        result.data.enabled !== request.enabled ||
+        result.data.revision !== request.expectedRevision + 1)) ||
     (operation === 'setPlayerDivision' &&
       (result.data.id !== request.playerId ||
         result.data.divisionId !== request.divisionId ||

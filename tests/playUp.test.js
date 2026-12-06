@@ -419,3 +419,34 @@ test('the setting reaches the placement through the pipeline, and keeps a buddy 
 test('the setting’s key is play_down', () => {
   assert.equal(PLAY_DOWN_FLAG, 'play_down');
 });
+
+test('one age exception applies only to the registered division and keeps a previously held roster', () => {
+  const players = [
+    {
+      id: 'included',
+      name: 'Included',
+      division: 'U10B',
+      naturalAge: 9,
+      ageExceptionDivisionId: 'U10B',
+    },
+    { id: 'ordinary', name: 'Ordinary', division: 'U10B', naturalAge: 9 },
+    {
+      id: 'other',
+      name: 'Other division',
+      division: 'U10B',
+      naturalAge: 9,
+      ageExceptionDivisionId: 'U12B',
+    },
+  ];
+  const run = (heldSeats) =>
+    applyPlayUpEligibility({ players, divisions, seasonYear: SEASON, cutoffMode: MODE, heldSeats });
+  const result = run();
+  assert.deepEqual(
+    result.players.map((p) => p.division),
+    ['U10B', 'U9B', 'U9B']
+  );
+  assert.equal(result.players[0].placement, PLACEMENT.PLAY_UP);
+  assert.equal(result.players[0].playUpRequested, false);
+  assert.equal(result.players[0].ageExceptionApplied, true);
+  assert.equal(run(new Map([['included', 'U9B']])).players[0].division, 'U9B');
+});

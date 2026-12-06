@@ -4563,6 +4563,13 @@ fn renamed_division_reopens_in_an_independent_copy_with_its_previous_import_labe
         .unwrap()
         .remove("genderPolicy");
     assert!(history::validate_change("renameDivision", &change).is_err());
+    let original_player = &current["players"][0]["id"];
+    send(
+        &source,
+        &owner.session,
+        id,
+        json!({"type":"setPlayerAgeException","playerId":original_player,"divisionId":division,"enabled":true}),
+    );
     export(&source, &owner.session, id, &f.file());
     let copy = f.vault("division-identity-copy");
     let recipient = copy
@@ -4597,6 +4604,22 @@ fn renamed_division_reopens_in_an_independent_copy_with_its_previous_import_labe
     assert_eq!(new["max_age"], 10);
     assert_eq!(restored["players"].as_array().unwrap().len(), 1);
     assert_eq!(restored["players"][0]["division_id"], new["id"]);
+    let other_player = &restored["players"][0];
+    assert_ne!(&other_player["id"], original_player);
+    assert_eq!(other_player["ageExceptionDivisionId"], new["id"]);
+    send(
+        &copy,
+        &unlocked.session,
+        copied_id,
+        json!({"type":"setPlayerAgeException","playerId":other_player["id"],"divisionId":new["id"],"enabled":false}),
+    );
+    assert!(read(&copy, &unlocked.session, copied_id)["players"][0]
+        .get("ageExceptionDivisionId")
+        .is_none());
+    assert_eq!(
+        &read(&source, &owner.session, id)["players"][0]["ageExceptionDivisionId"],
+        division
+    );
     send(
         &copy,
         &unlocked.session,

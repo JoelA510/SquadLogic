@@ -29,6 +29,7 @@ import Button from '../components/ui/Button.jsx';
 import ProgressBar from '../components/ui/ProgressBar.jsx';
 import { Edit2, Save, ArrowRight, Trash2, X } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient.js';
+import { withPlayerAgeExceptionColumn } from '../lib/playerAgeException.js';
 import { logger } from '../lib/logger.js';
 import { IS_MOCK_MODE } from '../config.js';
 import { generateTeams, resolveTeamCount } from '@squadlogic/core/teamGeneration.js';
@@ -531,6 +532,7 @@ function buddyFieldsOf(row) {
 // Player Record page edits names and the request on `players`, so these win over the import
 // rows, which keep what the file said. The stored natural age (admin-focus plan R5) is what
 // eligibility reads when a row carries no birth date: no birth date is stored.
+const AGE_EXCEPTION_DIVISION = Symbol('approvedAgeExceptionDivision');
 const DURABLE_PLAYER_FIELDS =
   'id, external_registration_id, division_id, first_name, last_name, preferred_name, buddy_request, mutual_buddy_code, natural_age, willing_to_coach, years_played, skill_tier, rating, status, play_up_requested';
 const IDENTITY_KEYS = ['first_name', 'last_name', 'preferred_name', 'nickname'];
@@ -593,6 +595,8 @@ function withDurableIdentity(row, durable, { skillTier = false } = {}) {
   }
   if (storedWaitlist) next.waitlist = durable.status === 'waitlist';
   if (storedLead) next.willing_to_coach = durable.willing_to_coach;
+  if (durable.age_exception === true && durable.division_id)
+    next[AGE_EXCEPTION_DIVISION] = durable.division_id;
   if (storedPlayUp) next.play_up_requested = durable.play_up_requested ? 'yes' : 'no';
   if (storedYears) next.years_played = durable.years_played;
   if (storedTier) next.skill_tier = durable.skill_tier;
@@ -740,10 +744,10 @@ async function fetchDurablePlayers(
   const queries = [];
   for (let start = 0; start < ids.length; start += LOOKUP_CHUNK) {
     const chunk = ids.slice(start, start + LOOKUP_CHUNK);
-    queries.push(() =>
+    queries.push((include) =>
       supabase
         .from('players')
-        .select(DURABLE_PLAYER_FIELDS)
+        .select(DURABLE_PLAYER_FIELDS + (include ? ', age_exception' : ''))
         .eq('organization_id', organizationId)
         .eq('season_settings_id', seasonId)
         .in('id', chunk)
@@ -751,10 +755,10 @@ async function fetchDurablePlayers(
   }
   for (let start = 0; start < externalIds.length; start += LOOKUP_CHUNK) {
     const chunk = externalIds.slice(start, start + LOOKUP_CHUNK);
-    queries.push(() => {
+    queries.push((include) => {
       const query = supabase
         .from('players')
-        .select(DURABLE_PLAYER_FIELDS)
+        .select(DURABLE_PLAYER_FIELDS + (include ? ', age_exception' : ''))
         .eq('organization_id', organizationId)
         .eq('season_settings_id', seasonId);
       return (divisionId ? query.eq('division_id', divisionId) : query).in(
@@ -766,12 +770,15 @@ async function fetchDurablePlayers(
   const players = [];
   for (let start = 0; start < queries.length; start += LOOKUP_CONCURRENCY) {
     const results = await Promise.all(
-      queries.slice(start, start + LOOKUP_CONCURRENCY).map((run) => run())
+      queries.slice(start, start + LOOKUP_CONCURRENCY).map((run) =>
+        withPlayerAgeExceptionColumn(async (include) => {
+          const result = await run(include);
+          if (result.error) throw result.error;
+          return result.data ?? [];
+        })
+      )
     );
-    for (const { data, error } of results) {
-      if (error) throw error;
-      players.push(...(data || []));
-    }
+    for (const rows of results) players.push(...rows);
   }
   return players;
 }
@@ -918,6 +925,7 @@ function toGeneratorPlayer(
   return {
     id,
     division,
+    ...(row[AGE_EXCEPTION_DIVISION] ? { ageExceptionDivisionId: row[AGE_EXCEPTION_DIVISION] } : {}),
     firstName,
     lastName,
     name: `${firstName} ${lastName}`.trim() || 'Unnamed Player',

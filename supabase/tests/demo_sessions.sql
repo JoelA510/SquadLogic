@@ -38,7 +38,7 @@ BEGIN;
 \set squadlogic_fixture_include 1
 \ir _fixtures.sql
 
-SELECT plan(125);
+SELECT plan(126);
 
 -- ── 0. Setup (as the test's own superuser role) ─────────────────────────────
 -- Anonymous visitors V1-V6 and a real user, Dave. The password-length trigger asks every new auth user
@@ -350,6 +350,11 @@ SELECT throws_ok(
     $$SELECT public.admin_update_player((SELECT id FROM t_ids WHERE name = 'p1'), '{"play_up_requested": true}')$$,
     '42501', NULL, 'a sibling of the dropped column that is not on the fence''s list, play_up_requested, is still refused'
 );
+SELECT throws_ok(
+    $$SELECT public.admin_set_player_age_exception(p.organization_id, p.season_settings_id, p.id, p.division_id, true)
+        FROM public.players p WHERE p.id = (SELECT id FROM t_ids WHERE name = 'p1')$$,
+    '42501', NULL, 'a demo administrator cannot change a seeded player age exception'
+);
 SELECT lives_ok(
     $$SELECT public.admin_delete_team((SELECT id FROM t_ids WHERE name = 'tDelete'))$$,
     'control: a team is deleted (its players are unassigned: a players write the fence lets through)'
@@ -454,7 +459,7 @@ SELECT is(
         AND p.proname <> ALL (ARRAY[
             -- refused by the calls above
             'admin_create_player', 'admin_delete_players', 'admin_update_player', 'admin_bulk_update_players',
-            'apply_player_patch', 'admin_delete_coaches', 'admin_update_coach_status', 'admin_update_coach',
+            'admin_set_player_age_exception', 'apply_player_patch', 'admin_delete_coaches', 'admin_update_coach_status', 'admin_update_coach',
             -- roster-structural: touches only team_id, which a demo may change
             'admin_delete_team',
             -- the seed's own copy: it writes the league before the organization is marked a demo
@@ -468,7 +473,7 @@ SELECT is(
 SELECT is(
     (SELECT count(*)::int FROM unnest(ARRAY[
             'admin_create_player', 'admin_delete_players', 'admin_update_player', 'admin_bulk_update_players',
-            'apply_player_patch', 'admin_delete_coaches', 'admin_update_coach_status', 'admin_update_coach',
+            'admin_set_player_age_exception', 'apply_player_patch', 'admin_delete_coaches', 'admin_update_coach_status', 'admin_update_coach',
             'admin_delete_team', 'start_demo_session', 'finalize_import_job', 'finalize_coach_import_job',
             'finalize_evaluation_import_job', 'rollback_coach_import_job'
          ]) n
@@ -615,7 +620,7 @@ SELECT is(
         'admin_delete_field', 'admin_delete_field_blackout', 'admin_delete_players', 'admin_delete_program', 'admin_delete_team',
         'admin_merge_programs', 'admin_publish_schedule_baseline', 'admin_remove_member',
         'admin_retire_field', 'admin_retire_field_subunit', 'admin_retire_location', 'admin_select_field_availability_scenario',
-        'admin_set_field_equipment', 'review_weekly_field_import', 'weekly_field_context',
+        'admin_set_player_age_exception', 'admin_set_field_equipment', 'review_weekly_field_import', 'weekly_field_context',
         'admin_set_division_program', 'admin_set_location_coordinates', 'admin_set_org_heat_settings', 'admin_set_practice_lighting_override',
         'admin_set_division_birthdate_window', 'admin_set_practice_slot_division', 'admin_set_season_timezone', 'admin_unretire_field', 'admin_unretire_field_subunit',
         'admin_unretire_location', 'admin_update_coach_status', 'admin_update_field', 'admin_update_field_blackout',
@@ -708,7 +713,7 @@ SELECT is(
         'admin_delete_field', 'admin_delete_field_blackout', 'admin_delete_players', 'admin_delete_program', 'admin_delete_team',
         'admin_merge_programs', 'admin_publish_schedule_baseline', 'admin_remove_member',
         'admin_retire_field', 'admin_retire_field_subunit', 'admin_retire_location', 'admin_select_field_availability_scenario',
-        'admin_set_field_equipment', 'review_weekly_field_import', 'weekly_field_context',
+        'admin_set_player_age_exception', 'admin_set_field_equipment', 'review_weekly_field_import', 'weekly_field_context',
         'admin_set_division_program', 'admin_set_location_coordinates', 'admin_set_org_heat_settings', 'admin_set_practice_lighting_override',
         'admin_set_division_birthdate_window', 'admin_set_practice_slot_division', 'admin_set_season_timezone', 'admin_unretire_field', 'admin_unretire_field_subunit',
         'admin_unretire_location', 'admin_update_coach_status', 'admin_update_field', 'admin_update_field_blackout',

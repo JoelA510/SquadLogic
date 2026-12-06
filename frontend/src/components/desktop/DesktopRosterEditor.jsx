@@ -449,6 +449,8 @@ export default function DesktopRosterEditor({
                   {selectedTeam.playerIds.map((id) => (
                     <li data-player-id={id} key={id}>
                       {playerName(id)}
+                      {players.get(id)?.ageExceptionDivisionId === division.id &&
+                        ' · Age exception'}
                     </li>
                   ))}
                 </ul>
@@ -460,6 +462,39 @@ export default function DesktopRosterEditor({
         </>
       ) : (
         <p>Import registrations with a division to generate teams.</p>
+      )}
+      {division && snapshot.players.some((p) => p.ageExceptionDivisionId === division.id) && (
+        <section aria-label="Age exceptions">
+          <h3>Age exceptions for {division.name}</h3>
+          <ul>
+            {snapshot.players
+              .filter((p) => p.ageExceptionDivisionId === division.id)
+              .map((p) => (
+                <li key={p.id}>
+                  {playerName(p.id)} · Age exception{' '}
+                  <Button
+                    variant="secondary"
+                    disabled={action.busy}
+                    onClick={() =>
+                      void action.run(async () => {
+                        await client.setPlayerAgeException(
+                          snapshot.league.id,
+                          snapshot.league.seasonId,
+                          snapshot.league.revision,
+                          p.id,
+                          division.id,
+                          false
+                        );
+                        onSaved('Age exception removed for ' + playerName(p.id) + '.');
+                      })
+                    }
+                  >
+                    Remove exception for {playerName(p.id)}
+                  </Button>
+                </li>
+              ))}
+          </ul>
+        </section>
       )}
       {action.error && (
         <>

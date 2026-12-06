@@ -554,6 +554,20 @@ pub(super) fn validate_change(action: &str, changes: &Value) -> Result<()> {
             }
             Ok(())
         }
+        "setPlayerAgeException" => {
+            fields(
+                changes,
+                &["seasonId", "playerId", "divisionId", "before", "after"],
+            )?;
+            check(
+                id(&changes["seasonId"])
+                    && id(&changes["playerId"])
+                    && id(&changes["divisionId"])
+                    && changes["before"].is_boolean()
+                    && changes["after"].is_boolean()
+                    && changes["before"] != changes["after"],
+            )
+        }
         "setPlayerDivision" => {
             fields(
                 changes,

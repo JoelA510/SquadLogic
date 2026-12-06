@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   stored: /** @type {Record<string, unknown>} */ ({}),
   /** Every table the page read, in order. */
   reads: /** @type {string[]} */ ([]),
+  playerSelects: /** @type {string[]} */ ([]),
   /** What the `players` tier read answers with. */
   tierResult: /** @type {{ data: any, error: any }} */ ({ data: [], error: null }),
   tierIds: /** @type {string[]} */ ([]),
@@ -89,7 +90,10 @@ vi.mock('../frontend/src/lib/supabaseClient.js', () => ({
       // `.in()`. Each answers from the table it was asked of.
       const rows = table === 'players' ? mocks.playerRows : [];
       const builder = {
-        select: () => builder,
+        select: (columns) => {
+          if (table === 'players') mocks.playerSelects.push(columns);
+          return builder;
+        },
         eq: () => builder,
         or: () => builder,
         order: () => builder,
@@ -141,10 +145,11 @@ const PLAYERS = [
 beforeEach(() => {
   mocks.stored = {};
   mocks.reads = [];
+  mocks.playerSelects = [];
   mocks.tierIds = [];
   mocks.tierResult = {
     data: [
-      { id: 'p1', skill_tier: 'advanced' },
+      { id: 'p1', skill_tier: 'advanced', age_exception: true },
       { id: 'p2', skill_tier: null },
     ],
     error: null,
@@ -293,8 +298,8 @@ describe('the team roster', () => {
     // A player with no years on file shows a dash.
     expect(screen.getByTestId('roster-years-p2')).toHaveTextContent('Years played: —');
     expect(screen.queryByTestId('roster-tier-p1')).not.toBeInTheDocument();
-    // The tier is not even read: no request for players went out.
-    expect(mocks.reads).not.toContain('players');
+    expect(await screen.findByText('Age exception')).toBeVisible();
+    expect(mocks.playerSelects).toEqual(['id, age_exception']);
   });
 
   it('shows each player’s Skill tier, read for the roster’s players, with the option on', async () => {

@@ -359,6 +359,7 @@ export function applyPlayUpEligibility({
     const registered = resolveDivisionEntry(index, player.division);
     const raw = classifyPlacement(naturalAge, registered ?? { minAge: null, maxAge: null });
     const requested = isTruthy(player.playUpRequested ?? player.play_up_requested);
+    const ageException = Boolean(registered?.id && player.ageExceptionDivisionId === registered.id);
 
     /** @type {string} */
     let placement = PLACEMENT.UNKNOWN;
@@ -378,7 +379,7 @@ export function applyPlayUpEligibility({
       // division can hold is blocked.
       const own = findNaturalDivision(index, naturalAge, registered?.gender);
       let playedEntry = registered;
-      if (!(raw === 'up' ? requested : allowPlayDown)) {
+      if (!ageException && !(raw === 'up' ? requested : allowPlayDown)) {
         if (own) {
           played = own.id;
           playedEntry = own;
@@ -396,7 +397,7 @@ export function applyPlayUpEligibility({
         heldEntry &&
         placement !== PLACEMENT.NO_DIVISION &&
         heldEntry !== playedEntry &&
-        (heldEntry === registered || heldEntry === own)
+        (ageException || heldEntry === registered || heldEntry === own)
       ) {
         held = { ruleDivision: played };
         played = heldEntry.id ?? heldRef;
@@ -465,6 +466,11 @@ export function applyPlayUpEligibility({
       naturalAge,
       placement,
       playUpRequested: requested,
+      ...(player.ageExceptionDivisionId &&
+      played === player.ageExceptionDivisionId &&
+      (placement === PLACEMENT.PLAY_UP || placement === PLACEMENT.PLAY_DOWN)
+        ? { ageExceptionApplied: true }
+        : {}),
       needsReview: kind !== null,
       reviewReason,
     };

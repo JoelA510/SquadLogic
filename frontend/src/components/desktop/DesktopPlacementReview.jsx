@@ -74,6 +74,22 @@ export default function DesktopPlacementReview({
   }
   async function apply() {
     const { league } = snapshot;
+    if (choice.type === 'exception') {
+      const receipt = await client.setPlayerAgeException(
+        league.id,
+        league.seasonId,
+        league.revision,
+        choice.entry.playerId,
+        division.id,
+        true,
+        choice.operationId
+      );
+      return {
+        count: teamCount,
+        receipt,
+        message: 'Age exception saved for ' + playerName(choice.entry.playerId) + '.',
+      };
+    }
     if (choice.type === 'team') return { count: teamCount + 1 };
     if (choice.type === 'maximum') {
       const receipt = await client.saveDivisionRosterLimits(
@@ -113,11 +129,22 @@ export default function DesktopPlacementReview({
     );
     const { add, nextMax } = capacity.get(entry.playerId) ?? {};
     const raise = nextMax <= 10000 && Boolean(client.saveDivisionRosterLimits);
-    if (!widen && !add && !raise) return null;
+    const exception =
+      entry.reason === TEAM_GENERATION.REASON_EligibilityBlocked &&
+      Boolean(client.setPlayerAgeException) &&
+      snapshot.players.some(
+        (p) => p.id === entry.playerId && p.division_id === division.id && !p.ageExceptionDivisionId
+      );
+    if (!widen && !add && !raise && !exception) return null;
     const selected = choice?.entry.playerId === entry.playerId;
     return (
       <div className="local-fields">
         <div className="local-actions">
+          {exception && (
+            <Button variant="secondary" disabled={busy} onClick={() => choose('exception', entry)}>
+              Include in {division.name}
+            </Button>
+          )}
           {widen && (
             <Button variant="secondary" disabled={busy} onClick={() => choose('age', entry, band)}>
               Widen {division.name} to include age {entry.naturalAge} ({band.changes.length}{' '}
@@ -159,6 +186,12 @@ export default function DesktopPlacementReview({
                   ))}
                 </ul>
               </>
+            )}
+            {choice.type === 'exception' && (
+              <p>
+                Allow {playerName(entry.playerId)} to play outside the age range for {division.name}{' '}
+                this season. Other players keep their existing eligibility.
+              </p>
             )}
             {choice.type === 'maximum' && (
               <p>

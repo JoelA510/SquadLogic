@@ -172,6 +172,7 @@ export default function PlayersPage() {
             <span className="linklike" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {row._name || <span className="muted">Unnamed</span>}
             </span>
+            {row.age_exception && <Badge tone="info">Age exception</Badge>}
           </span>
         ),
       },

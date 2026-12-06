@@ -95,7 +95,7 @@ pub(crate) fn validate_portable_player(value: &Value) -> std::result::Result<(),
 
 pub(super) fn read(db: &Connection, season: &str) -> Result<Vec<Value>> {
     let mut query = db.prepare(
-        "SELECT id,division_id,attributes,rating FROM local_players WHERE season_id=? ORDER BY id",
+        "SELECT id,division_id,attributes,rating,age_exception_division FROM local_players WHERE season_id=? ORDER BY id",
     )?;
     let mut rows = query.query([season])?;
     let mut result = Vec::new();
@@ -103,6 +103,9 @@ pub(super) fn read(db: &Connection, season: &str) -> Result<Vec<Value>> {
         let mut item: Value = serde_json::from_str(&row.get::<_, String>(2)?)?;
         item["id"] = json!(row.get::<_, String>(0)?);
         item["division_id"] = json!(row.get::<_, Option<String>>(1)?);
+        if let Some(division) = row.get::<_, Option<String>>(4)? {
+            item["ageExceptionDivisionId"] = json!(division);
+        }
         if let Some(rating) = row.get::<_, Option<u8>>(3)? {
             item["rating"] = json!(rating);
         }
@@ -279,6 +282,34 @@ pub(super) fn review_token(
         rows,
     ))?;
     Ok(format!("{:x}", Sha256::digest(data)))
+}
+
+pub(super) fn set_age_exception(
+    db: &Connection,
+    profile: &str,
+    season: &str,
+    player: &str,
+    division: &str,
+    enabled: bool,
+    revision: i64,
+) -> Result<(Value, Value)> {
+    let previous: Option<Option<String>>=db.query_row(
+        "SELECT p.age_exception_division FROM local_players p JOIN local_divisions d ON d.id=p.division_id AND d.season_id=p.season_id
+         WHERE p.id=? AND p.season_id=? AND d.id=?",params![super::id(player)?,season,super::id(division)?],|r|r.get(0)).optional()?;
+    let prior = previous
+        .ok_or_else(|| invalid("Choose a player registered in this division and season."))?;
+    if prior.is_some() == enabled {
+        return Err(invalid(
+            "The age exception has already changed. Reload the player.",
+        ));
+    }
+    let next = enabled.then_some(division);
+    db.execute("UPDATE local_players SET age_exception_division=?,modified_by=?,modified_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND season_id=? AND division_id=?",
+        params![next,profile,player,season,division])?;
+    Ok((
+        json!({"id":player,"divisionId":division,"enabled":enabled,"revision":revision}),
+        json!({"seasonId":season,"playerId":player,"divisionId":division,"before":prior.is_some(),"after":enabled}),
+    ))
 }
 
 pub(super) fn assign_division(

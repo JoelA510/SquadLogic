@@ -196,6 +196,12 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     await closeLeague(page);
     await createLeague(page, 'Player age exception ' + marker);
     const ageException = await checkPlayerAgeException(page, null);
+    await openSection(page, 'Home');
+    const needsAttention = page.getByRole('region', { name: 'Needs attention' });
+    await needsAttention
+      .getByRole('link', { name: /has 3 players, below the minimum of 10/ })
+      .press('Enter');
+    await expect(page.getByRole('heading', { name: 'Teams', level: 1 })).toBeVisible();
     await closeLeague(page);
     const second = await createLeague(page, leagueB);
     await expect(page.getByText(/\b0 registered players · draft$/)).toBeVisible();

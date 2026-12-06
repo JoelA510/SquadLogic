@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { assessTeamCount, DEFAULT_ROSTER_LIMITS } from '@squadlogic/core/rosterSizing.js';
+import { sizeLocalDivision } from './DesktopDivisionSizing.jsx';
+import { summarizeRosterBalance } from './DesktopRosterBalance.jsx';
 import { localDivisionEnrollment } from '../../lib/localLeagueTeaming.js';
 import SetupChecklistView from '../setup/SetupChecklistView.jsx';
 import Button from '../ui/Button.jsx';
@@ -8,6 +9,7 @@ import { operationNames, statusNames } from './DesktopTerminalOperations.jsx';
 
 function teamWarnings(snapshot) {
   const enrollment = localDivisionEnrollment(snapshot);
+  const players = new Map(snapshot.players.map((p) => [p.id, p]));
   const saved = new Map();
   for (const team of snapshot.teams) {
     if (!saved.has(team.divisionId)) saved.set(team.divisionId, []);
@@ -18,29 +20,23 @@ function teamWarnings(snapshot) {
     const teams = saved.get(division.id) ?? [];
     const counts = enrollment.get(division.id);
     if (!counts?.eligible && !teams.length) continue;
-    const limits = division.rosterLimits ?? DEFAULT_ROSTER_LIMITS;
-    const assessment = assessTeamCount({
-      ...limits,
-      playerCount: counts.eligible,
-      coachCount: counts.coaches,
-      minTeams: Math.max(1, teams.length),
-      teamCountOverride: teams.length || null,
-    });
-    for (const warning of assessment.warnings)
-      warnings.push(division.name + ': ' + warning.message);
-    for (const team of teams) {
-      const size = team.playerIds.length;
-      if (size < limits.minRosterSize || size > limits.maxRosterSize)
-        warnings.push(
-          team.name +
-            ' has ' +
-            size +
-            ' players. The roster range is ' +
-            limits.minRosterSize +
-            '–' +
-            limits.maxRosterSize +
-            '.'
-        );
+    const assessment = sizeLocalDivision(
+      snapshot,
+      division,
+      counts,
+      teams.length,
+      teams.length || null
+    );
+    if (assessment) {
+      for (const warning of assessment.warnings) {
+        warnings.push(teams.length ? warning.message : division.name + ': ' + warning.message);
+      }
+    } else {
+      warnings.push(division.name + ': review the roster limits and team count in Teams.');
+    }
+    if (teams.length) {
+      const balance = summarizeRosterBalance(teams, players, division.rosterLimits);
+      for (const warning of balance.warnings) warnings.push(division.name + ': ' + warning);
     }
   }
   return warnings;

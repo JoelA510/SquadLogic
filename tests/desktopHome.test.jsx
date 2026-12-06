@@ -90,3 +90,60 @@ describe('offline season home', () => {
     expect(readSchedule).toHaveBeenCalledTimes(2);
   });
 });
+
+function savedDivision(sizes, linkedCoaches = 0, differentRatings = false) {
+  const players = [];
+  const teams = sizes.map((size, index) => {
+    const ids = [];
+    for (let n = 0; n < size; n++) {
+      const id = 'player-' + players.length;
+      players.push({
+        id,
+        first_name: 'Example',
+        last_name: id,
+        status: 'active',
+        natural_age: 10,
+        division_id: 'd',
+        ...(differentRatings ? { rating: 2 + index, years_played: index } : {}),
+      });
+      ids.push(id);
+    }
+    return {
+      id: 'team-' + index,
+      name: 'Team ' + index,
+      divisionId: 'd',
+      locked: false,
+      playerIds: ids,
+    };
+  });
+  return {
+    league: { id: 'league-a', seasonId: 'spring', revision: 4, seasonYear: 2027 },
+    divisions: [{ id: 'd', name: 'U10', min_age: 9, max_age: 10 }],
+    runs: [],
+    teams,
+    players,
+    coaches: players
+      .slice(0, linkedCoaches)
+      .map((p, i) => ({ id: 'coach-' + i, status: 'active', childPlayerIds: [p.id] })),
+  };
+}
+
+it('uses the reviewed roster count when three coaches are linked to two full saved teams', async () => {
+  show({ snapshot: savedDivision([14, 14], 3) });
+  await screen.findByText(/Field availability import · Completed/);
+  const attention = within(screen.getByRole('region', { name: 'Needs attention' }));
+  expect(attention.queryByRole('link')).toBeNull();
+});
+
+it('links the size, rating and experience warnings from the saved teams to roster review', async () => {
+  show({ snapshot: savedDivision([10, 12], 0, true) });
+  await screen.findByText(/Field availability import · Completed/);
+  const attention = within(screen.getByRole('region', { name: 'Needs attention' }));
+  for (const name of [
+    /Team sizes range from 10 to 12/,
+    /Average rating ranges from 2.0 to 3.0/,
+    /Average years played ranges from 0.0 to 1.0/,
+  ]) {
+    expect(attention.getByRole('link', { name })).toHaveAttribute('href', '/teams');
+  }
+});

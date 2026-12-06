@@ -8,8 +8,7 @@ function observed(value) {
   return value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
 }
 
-export default function DesktopRosterBalance({ teams, players, limits }) {
-  if (!teams.length) return null;
+export function summarizeRosterBalance(teams, players, limits) {
   const bounds = limits ?? DEFAULT_ROSTER_LIMITS;
   const warnings = [];
   const byTeam = new Map();
@@ -60,6 +59,12 @@ export default function DesktopRosterBalance({ teams, players, limits }) {
       : assigned.length && assigned.every((p) => observed(p.years_played))
         ? 'years'
         : 'size';
+  return { warnings, byTeam, signal, bounds };
+}
+
+export default function DesktopRosterBalance({ teams, players, limits }) {
+  if (!teams.length) return null;
+  const { warnings, byTeam, signal, bounds } = summarizeRosterBalance(teams, players, limits);
   return (
     <section aria-label="Roster balance">
       <h4>Roster balance</h4>

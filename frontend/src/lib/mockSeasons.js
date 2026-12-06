@@ -25,6 +25,7 @@
  * Pure over `db` so a test can drive it directly; `mockSupabaseClient.js` wires it into `rpc()`.
  */
 
+import { parseAgeNumbersFromName } from '@squadlogic/core/ageGroups.js';
 import { defaultProgramOf, normalizePrograms } from './mockPrograms.js';
 import { copyScopedSettingsForRollover } from './mockScopedSettings.js';
 
@@ -258,8 +259,18 @@ export function divisionBandRefusal(db, division, next) {
   const bandChanged =
     (division.min_age ?? null) !== (next.min_age ?? null) ||
     (division.max_age ?? null) !== (next.max_age ?? null);
+  const renamed = next.name != null && next.name !== division.name;
+  const oldAges = renamed ? parseAgeNumbersFromName(division.name) : null;
+  if (
+    renamed &&
+    next.min_age != null &&
+    next.max_age != null &&
+    next.min_age === (division.min_age ?? oldAges?.minAge) &&
+    next.max_age === (division.max_age ?? oldAges?.maxAge)
+  )
+    return null;
   const nameSupplies =
-    (next.name ?? division.name) !== division.name &&
+    renamed &&
     [division.min_age, division.max_age, next.min_age, next.max_age].some((v) => v == null);
   if (!bandChanged && !nameSupplies) return null;
   if (seasonHasPlayers(db, division.season_settings_id)) {

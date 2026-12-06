@@ -9,6 +9,7 @@ import { MOCK_ORG_ID, MOCK_SEASON_ID } from '../frontend/src/lib/mockSeedIds.js'
 import {
   ROLLOVER_DIVISION_SKIPPED,
   ROLLOVER_SEASON_COPIED,
+  divisionBandRefusal,
   shiftYears,
   validCutoffDay,
 } from '../frontend/src/lib/mockSeasons.js';
@@ -1097,5 +1098,22 @@ describe('the cutoff day check', () => {
     expect(validCutoffDay(13, 1)).toBe(false);
     expect(validCutoffDay(1, 0)).toBe(false);
     expect(validCutoffDay(null, 1)).toBe(false);
+  });
+});
+
+it('preserves the effective age rule when a populated windowed division is renamed', () => {
+  const division = {
+    name: 'U10',
+    season_settings_id: MOCK_SEASON_ID,
+    min_age: null,
+    max_age: null,
+    birthdate_start: '2016-01-01',
+    birthdate_end: '2016-12-31',
+  };
+  const db = { players: [{ season_settings_id: MOCK_SEASON_ID }] };
+  const next = { name: 'Falcons', min_age: 10, max_age: 10 };
+  expect(divisionBandRefusal(db, division, next)).toBeNull();
+  expect(divisionBandRefusal(db, division, { ...next, max_age: 11 })).toMatchObject({
+    error: { details: 'season_has_players' },
   });
 });

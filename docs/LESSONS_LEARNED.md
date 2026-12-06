@@ -353,3 +353,5 @@ A field register can keep the same revision while a team books one of its window
 A division can have a play format before anyone chooses roster sizes. Preserve both states through a transfer. The editor can display default sizes and an age-based format suggestion without writing either value into a received league.
 
 A division rename preserves its saved ID and retains former registration labels. Match each former label to one eligible division in the selected season. When multiple divisions qualify, show the administrator the candidates before applying the import. Renaming the division and renaming its generated teams are separate choices.
+
+- A division name can supply its numeric age limits. When syncing a rename, compare those effective limits before treating the write as a change to an existing birthdate window. Exercise the populated season as well as the empty one.

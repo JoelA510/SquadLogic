@@ -73,7 +73,7 @@ Standing rule that applies: AGENTS.md rule 14. D5, D6, D7 and D10 change persist
 | D3 | Team sizing: summary, recommendation, balance, warnings | (a) | Verified in the installed offline workspace. CI pending. | | 2026-12-05 |
 | D4 | Actions on unplaced players | (a) | Age and capacity actions and existing-player division assignment merged. | #816, #818 | 2026-12-05 |
 | D5 | Play format and the max-roster guideline | (c), rule 14 | Offline save and restart verified, review pending. | | 2026-12-05 |
-| D6 | Rename a division | (c), rule 14 | Implemented. Installed and shared-workspace verification in progress. | | 2026-12-05 |
+| D6 | Rename a division | (c), rule 14 | Installed rename, registration choice and restart validated. Hosted windowed rename and rollover tested locally. | #821 | 2026-12-06 |
 | D7 | Include one player despite the age range | (c), rule 14 | not started | | |
 | D8 | Home | (a) | not started | | |
 | D9 | Accessibility scans, installer, installed check | (a) | not started | | |
@@ -214,3 +214,5 @@ Done means: from an empty league, saving the template, filling it in and importi
 - 2026-12-05. D4 division assignment design approved. Select the existing player by its saved ID and choose an existing division in the same editable season. Record the change with the player, retain it in encrypted backups, and review it alongside the player when syncing an organization. A concurrent assignment stays visible for review. The installer uses the Windows picker for encrypted backups. D5, D6, D7 and D10 received design approval.
 
 - D6 review. Renaming an imported U-number division keeps its effective age band even when the new name contains no age. Conflicting archive renames retain both copies’ former import names. Hosted game and practice imports read these aliases. An explicit registration label takes priority over an age-derived label, and competing coed and gender-specific matches need review.
+
+- 2026-12-06. D6. _Executed_: with a registered player and a birthdate window, the organization accepted a rename that made the same two implicit age bounds explicit. The window and import revision stayed unchanged. A real band change was refused. The same tests retained the division and roster through rollover and a second organization. _Fully validated on Windows_: the registration preview asked for a destination when coed and boys-only divisions qualified. Cancel preserved the roster and the choice was offered again after restart.

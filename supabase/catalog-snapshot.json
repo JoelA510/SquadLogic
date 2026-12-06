@@ -234,6 +234,7 @@
     "desktop_weekly_window_edit(old_data jsonb, new_data jsonb) returns boolean",
     "division_age_rule_differs(p_old divisions, p_new divisions) returns boolean",
     "division_import_alias_target(org uuid, season uuid, source_label text, gender text) returns uuid",
+    "division_import_name_ages(source_name text) returns integer[]",
     "division_practice_pairs(p_division divisions) returns jsonb",
     "divisions_age_rule_revision() returns trigger",
     "divisions_default_program() returns trigger",

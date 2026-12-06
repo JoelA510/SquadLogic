@@ -19,6 +19,22 @@ $$;
 REVOKE ALL ON FUNCTION public.division_import_name_ages(text) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.division_import_name_ages(text) TO authenticated,service_role;
 
+DO $patch$ DECLARE fn regprocedure='public.division_age_rule_differs(public.divisions,public.divisions)'::regprocedure; stmt text=pg_get_functiondef(fn); BEGIN
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM 'ed8e84fdf51153da022b74913bc4d898' THEN RAISE EXCEPTION 'Unexpected division_age_rule_differs body'; END IF;
+  stmt=replace(stmt,$old$            AND (
+                p_old.min_age IS DISTINCT FROM p_new.min_age$old$,$new$            -- A rename may spell out the same bounds previously supplied by the old U-name.
+            AND NOT (
+                p_old.name IS DISTINCT FROM p_new.name
+                AND p_new.min_age IS NOT NULL AND p_new.max_age IS NOT NULL
+                AND p_new.min_age IS NOT DISTINCT FROM coalesce(p_old.min_age,(public.division_import_name_ages(p_old.name))[1])
+                AND p_new.max_age IS NOT DISTINCT FROM coalesce(p_old.max_age,(public.division_import_name_ages(p_old.name))[2])
+            )
+            AND (
+                p_old.min_age IS DISTINCT FROM p_new.min_age$new$);
+  EXECUTE stmt;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM '9dc126218d9ea4297a3ca09caa2e633b' THEN RAISE EXCEPTION 'Unexpected revised function body'; END IF;
+END $patch$;
+
 CREATE FUNCTION public.preserve_division_import_names() RETURNS trigger
 LANGUAGE plpgsql SET search_path='' AS $$
 DECLARE ages integer[];
@@ -29,10 +45,10 @@ BEGIN
      IF ages IS NOT NULL THEN
        NEW.min_age=coalesce(NEW.min_age,ages[1]);
        NEW.max_age=coalesce(NEW.max_age,ages[2]);
-       IF NEW.min_age<1 OR NEW.max_age>25 OR NEW.min_age>NEW.max_age THEN
-         RAISE EXCEPTION 'Set a valid age band before renaming this division.' USING ERRCODE='22023';
-       END IF;
      END IF;
+   END IF;
+   IF (OLD.min_age IS NULL OR OLD.max_age IS NULL) AND (NEW.min_age<1 OR NEW.max_age>25 OR NEW.min_age>NEW.max_age) THEN
+     RAISE EXCEPTION 'Set a valid age band before renaming this division.' USING ERRCODE='22023';
    END IF;
    SELECT coalesce(array_agg(v ORDER BY first_seen),'{}') INTO NEW.import_aliases FROM (
      SELECT (array_agg(v ORDER BY n))[1] v,min(n) first_seen
@@ -167,7 +183,9 @@ DO $patch$ DECLARE fn regprocedure='public.desktop_apply_division_sync(uuid,uuid
   stmt=replace(stmt,$old$  IF limits?'minRosterSize'$old$,$new$  IF limits?'divisionIdentity' THEN
     IF EXISTS(SELECT FROM public.divisions d WHERE d.organization_id=org AND d.season_settings_id=target.season_settings_id AND d.id<>target.id AND lower(d.name)=lower(limits#>>'{divisionIdentity,name}')) THEN RAISE EXCEPTION 'Another division in this season already has that name.' USING ERRCODE='22023'; END IF;
     UPDATE public.divisions SET name=limits#>>'{divisionIdentity,name}',gender_policy=(limits#>>'{divisionIdentity,gender}')::public.gender_policy_enum,
+      min_age=coalesce(target.min_age, retained.ages[1]), max_age=coalesce(target.max_age, retained.ages[2]),
       import_aliases=ARRAY(SELECT n FROM jsonb_array_elements_text(limits#>'{divisionIdentity,aliases}') n)
+      FROM (SELECT CASE WHEN target.name IS DISTINCT FROM limits#>>'{divisionIdentity,name}' THEN public.division_import_name_ages(target.name) END AS ages) retained
       WHERE organization_id=org AND id=target.id;
     PERFORM public.record_audit_event(org,'settings.updated','division',target.id,jsonb_build_object('setting','division.identity','before',prior->'name','after',limits#>'{divisionIdentity,name}'));
     limits=limits-'divisionIdentity';
@@ -176,7 +194,7 @@ DO $patch$ DECLARE fn regprocedure='public.desktop_apply_division_sync(uuid,uuid
   END IF;
   IF limits?'minRosterSize'$new$);
   EXECUTE stmt;
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM 'b367664f97c24d17919cfa37072c9408' THEN RAISE EXCEPTION 'Unexpected revised function body'; END IF;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=fn) IS DISTINCT FROM '9c975dfcce140b92cdd04318ef574b0f' THEN RAISE EXCEPTION 'Unexpected revised function body'; END IF;
 END $patch$;
 
 DO $patch$ DECLARE fn regprocedure='public.desktop_preview_organization_changes(uuid,uuid,uuid,bigint,jsonb)'::regprocedure; stmt text=pg_get_functiondef(fn); BEGIN

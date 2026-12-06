@@ -32,6 +32,7 @@ function initial(kind) {
       name: '',
       location_id: '',
       surface_type: 'Grass',
+      equipment: undefined,
       size: '11v11',
       max_age: null,
       effective_to: null,
@@ -255,6 +256,19 @@ export default function DesktopFacilityEditor({
               })}
               {input('Last available date (inclusive)', 'effective_to', 'date')}
               {input('Priority', 'priority_rating', 'number', { min: 1, max: 10, required: true })}
+              <label>
+                Field equipment
+                <select
+                  value={draft.equipment ?? ''}
+                  onChange={(event) => set('equipment', event.target.value)}
+                >
+                  <option value="" disabled>
+                    Unspecified
+                  </option>
+                  <option value="game">Game equipment</option>
+                  <option value="practice_only">Practice only</option>
+                </select>
+              </label>
               {checkbox('Supports half fields', 'supports_halves')}
               {checkbox('Active field', 'active')}
             </>

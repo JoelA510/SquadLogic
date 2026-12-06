@@ -2,14 +2,19 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][int]$ApplicationProcessId,
-    [Parameter(Mandatory)][ValidateSet('Open','Save','SaveReport','OpenPermit','SavePermit')][string]$Mode,
+    [Parameter(Mandatory)][ValidateSet('Open','Save','SaveReport','SaveTemplate','OpenPermit','SavePermit')][string]$Mode,
     [Parameter(Mandatory)][string]$ArchivePath,
     [string]$SuggestedName
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $extension = [IO.Path]::GetExtension($ArchivePath)
-if ($Mode -eq 'SaveReport') {
+if ($Mode -eq 'SaveTemplate') {
+    if ($extension -notin @('.csv','.xlsx') -or $SuggestedName -ne ('squadlogic-weekly-fields' + $extension)) {
+        throw 'The template test needs the expected file type and suggested name.'
+    }
+    $title = 'Save weekly field template'
+} elseif ($Mode -eq 'SaveReport') {
     if (!$SuggestedName -or [IO.Path]::GetFileName($SuggestedName) -ne $SuggestedName -or
         $extension -notin @('.csv','.ics') -or [IO.Path]::GetExtension($SuggestedName) -ne $extension) {
         throw 'The report test needs the suggested name and matching report extension.'

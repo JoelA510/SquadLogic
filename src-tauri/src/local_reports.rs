@@ -122,6 +122,44 @@ pub(crate) fn save_scoped(
     }
 }
 
+/// The sample is public and fixed. The same two files are served by the hosted import.
+pub(crate) fn save_weekly_template(
+    vault: &LocalVault,
+    session: &str,
+    format: &str,
+    choose: impl FnOnce(FileSelection) -> Result<Option<PathBuf>, String>,
+) -> Result<Value, String> {
+    let (name, bytes): (&str, &[u8]) = match format {
+        "csv" => (
+            "squadlogic-weekly-fields.csv",
+            include_bytes!("../../frontend/public/templates/squadlogic-weekly-fields.csv"),
+        ),
+        "xlsx" => (
+            "squadlogic-weekly-fields.xlsx",
+            include_bytes!("../../frontend/public/templates/squadlogic-weekly-fields.xlsx"),
+        ),
+        _ => return Err("TEMPLATE_FORMAT: Choose CSV or Excel.".into()),
+    };
+    let _transfer = vault.claim_transfer()?;
+    let root = vault.with_export_location(session, |root| Ok(root.to_owned()))?;
+    let Some(path) = choose(FileSelection::SaveTemplate(name))? else {
+        return Ok(json!({"status":"canceled"}));
+    };
+    if !path
+        .extension()
+        .and_then(|s| s.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(format))
+    {
+        return Err("TEMPLATE_FORMAT: Keep the selected template file extension.".into());
+    }
+    vault.with_connection(session, |_, _| {
+        save_external(&path, &root, |file| {
+            file.write_all(bytes)
+                .map_err(|_| "TEMPLATE_IO: Windows could not finish writing the template.".into())
+        })
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -103,6 +103,14 @@ fn occupied_ground_retires_after_its_last_game_and_keeps_metadata_on_old_form_ed
     let run = l.edit(json!({"type":"stage","review":review})).unwrap();
     l.edit(json!({"type":"apply","runId":run["runId"]}))
         .unwrap();
+    let notice=dispatch(&mut l.db,OWNER,json!({"type":"previewFieldTemplate","leagueId":l.l,"seasonId":l.s,
+        "expectedRevision":l.revision,"edits":[{"line":5,"newId":null,"record":{"kind":"gameSlot","id":slot,"field_id":ground["id"],
+        "slot_date":"2026-09-12","start_time":"10:15","end_time":"11:00","capacity":1}}]})).unwrap();
+    assert!(notice["previewToken"].is_null());
+    assert!(notice["blocked"][0]["reason"]
+        .as_str()
+        .unwrap()
+        .contains("saved fixture"));
     for rec in [&mut venue, &mut ground] {
         rec["effective_to"] = json!("2026-09-11");
         assert!(l

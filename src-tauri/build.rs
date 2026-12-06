@@ -12,6 +12,7 @@ fn main() {
         "local_facility_permit_preview",
         "local_facility_permit_pdf_page",
         "local_save_report",
+        "local_save_weekly_template",
         "local_league_history",
         "local_publication_baseline",
         "local_deployment_connection",

@@ -218,6 +218,25 @@ async fn local_facility_permit_pdf_page(
 }
 
 #[tauri::command]
+async fn local_save_weekly_template(
+    window: WebviewWindow,
+    session: String,
+    format: String,
+) -> Result<serde_json::Value, String> {
+    require_local_workspace(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        local_reports::save_weekly_template(
+            &window.state::<LocalVault>(),
+            &session,
+            &format,
+            |selection| pick_file(&window, selection),
+        )
+    })
+    .await
+    .map_err(|_| "TEMPLATE_IO: Windows interrupted the template export.".to_owned())?
+}
+
+#[tauri::command]
 async fn local_save_report(
     window: WebviewWindow,
     session: String,
@@ -392,6 +411,7 @@ fn main() {
             local_facility_permit_preview,
             local_facility_permit_pdf_page,
             local_save_report,
+            local_save_weekly_template,
             local_league_history,
             local_publication_baseline,
             local_deployment_connection,

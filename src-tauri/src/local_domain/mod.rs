@@ -8,6 +8,7 @@ mod diagnostics;
 mod division_rules;
 mod facilities;
 mod facility_limits;
+mod field_template;
 mod file_import;
 mod people;
 mod practice_overrides;
@@ -186,7 +187,7 @@ pub(crate) fn migrate(connection: &mut Connection) -> std::result::Result<(), St
             [],
             |row| row.get(0),
         )?;
-        if version > 15 {
+        if version > 16 {
             return Err(Error(
                 "VERSION: This league database needs a newer desktop application.".into(),
             ));
@@ -265,6 +266,15 @@ pub(crate) fn migrate(connection: &mut Connection) -> std::result::Result<(), St
         }
         if version < 15 {
             tx.execute_batch("ALTER TABLE local_field_subunits ADD COLUMN effective_to TEXT; INSERT INTO local_domain_migrations(version) VALUES(15);")?;
+        }
+        if version < 16 {
+            tx.execute_batch(
+                "CREATE TABLE local_field_template_receipts (
+                operation_id TEXT PRIMARY KEY, league_id TEXT NOT NULL REFERENCES local_leagues(id),
+                season_id TEXT NOT NULL REFERENCES local_seasons(id), profile_id TEXT NOT NULL,
+                digest TEXT NOT NULL, result TEXT NOT NULL);
+                INSERT INTO local_domain_migrations(version) VALUES(16);",
+            )?;
         }
         tx.commit()?;
         Ok(())
@@ -489,6 +499,20 @@ enum Action {
         league_id: String,
         season_id: String,
     },
+    PreviewFieldTemplate {
+        league_id: String,
+        season_id: String,
+        expected_revision: i64,
+        edits: Vec<field_template::Edit>,
+    },
+    ApplyFieldTemplate {
+        league_id: String,
+        season_id: String,
+        expected_revision: i64,
+        edits: Vec<field_template::Edit>,
+        operation_id: String,
+        preview_token: String,
+    },
     SaveFacility {
         league_id: String,
         season_id: String,
@@ -699,6 +723,40 @@ fn perform(db: &mut Connection, profile: &str, request: Value) -> Result<Value> 
         }
     }
     let operation_id = match &action {
+        Action::PreviewFieldTemplate {
+            league_id,
+            season_id,
+            expected_revision,
+            edits,
+        } => {
+            return field_template::run(
+                db,
+                profile,
+                league_id,
+                season_id,
+                *expected_revision,
+                edits,
+                None,
+            )
+        }
+        Action::ApplyFieldTemplate {
+            league_id,
+            season_id,
+            expected_revision,
+            edits,
+            operation_id,
+            preview_token,
+        } => {
+            return field_template::run(
+                db,
+                profile,
+                league_id,
+                season_id,
+                *expected_revision,
+                edits,
+                Some((operation_id, preview_token)),
+            )
+        }
         Action::ListLeagues => {
             let mut stmt = db.prepare(&format!(
                 "{SUMMARY} WHERE l.id IN (SELECT league_id FROM temp.session_league_access WHERE profile_id=?) ORDER BY l.name COLLATE NOCASE,l.id"

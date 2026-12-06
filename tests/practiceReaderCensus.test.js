@@ -187,6 +187,14 @@ const REGISTRY = {
     class: 'writer',
     why: 'X10: closes every assignment of a deleted team, as the admin cancel does (20261021030000)',
   },
+  'sql:desktop_receive_weekly_edit': {
+    class: 'series-only',
+    why: 'A booking, dated exception or lighting arrangement holds a legacy practice slot during reviewed sync (20261207190000).',
+  },
+  'sql:write_weekly_field_row': {
+    class: 'series-only',
+    why: 'A live assignment holds its recurring slot; the importer also checks dated relocations and active lighting separately (20261207180000).',
+  },
   'sql:admin_update_practice_slot': {
     class: 'series-only',
     why:

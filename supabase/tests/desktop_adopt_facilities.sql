@@ -3,7 +3,7 @@ BEGIN;
 \ir _fixtures.sql
 \set squadlogic_registration_portfolio_include 1
 \ir _desktop_registration_portfolio.sql
-SELECT plan(48);
+SELECT plan(49);
 \set admin '11111111-1111-1111-1111-111111111111'
 \set family '4b111111-0000-4000-9000-000000000001'
 \set season '4b111111-0000-4000-9000-000000000002'
@@ -12,7 +12,7 @@ INSERT INTO registration_rows VALUES
 (:'venue',jsonb_build_object('kind','facility','season',NULL,'data',jsonb_build_object('kind','location','id',:'venue','name','Meadow',
   'lighting_available',NULL,'latitude',NULL,'longitude',NULL,'address',NULL))),
 (:'field',jsonb_build_object('kind','facility','season',NULL,'data',jsonb_build_object('kind','field','id',:'field','name','South',
-  'location_id',:'venue','supports_halves',true,'active',true,'priority_rating',3,'surface_type',NULL,'size',NULL,'max_age',NULL))),
+  'location_id',:'venue','supports_halves',true,'active',true,'priority_rating',3,'equipment','game','surface_type',NULL,'size',NULL,'max_age',NULL))),
 (:'part',jsonb_build_object('kind','subfield','field',:'field','label','Half A','active',true,'effectiveTo','2028-10-08')),
 (gen_random_uuid(),jsonb_build_object('kind','subfield','field',:'field','label','Half B','active',true)),
 (gen_random_uuid(),jsonb_build_object('kind','subfield','field',:'field','label','Full','active',true));
@@ -170,6 +170,7 @@ SELECT is((SELECT array_agg(upper(effective_date_range)-1 ORDER BY lower(effecti
  WHERE organization_id=:'dest'),ARRAY['2027-03-31','2027-04-30']::date[],'both practices keep their inclusive final dates');
 SELECT is((SELECT f.name FROM public.fields f JOIN public.locations l ON l.id=f.location_id AND l.organization_id=f.organization_id
  WHERE f.organization_id=:'dest' AND l.name='Meadow' AND f.id<>:'field' AND l.id<>:'venue'),'South','Field Management sees the new linked venue and field');
+SELECT is((SELECT equipment FROM public.fields WHERE organization_id=:'dest' AND name='South'),'game','the adopted field carries its game equipment across physical IDs');
 SELECT is((SELECT count(*) FROM public.field_subunits WHERE organization_id=:'dest' AND (label<>'Half A' OR effective_to='2028-10-08')),3::bigint,
  'all three sections preserve their identity and individual retirement dates');
 SELECT ok((SELECT s.start='2027-04-10T17:00Z' AND u.label='Half A' FROM public.game_slots s JOIN public.field_subunits u ON u.id=s.field_subunit_id

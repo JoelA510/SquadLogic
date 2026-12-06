@@ -13,13 +13,17 @@ pub(crate) enum FileSelection {
     OpenPermit,
     SavePermit(String),
     SaveReport(String),
+    SaveTemplate(&'static str),
 }
 /// The renderer supplies neither directories nor path fragments. Permit export suggests the
 /// previously validated filename recorded in this profile's encrypted database.
 pub(crate) fn choose(owner: HWND, selection: FileSelection) -> Result<Option<PathBuf>, String> {
     let save = matches!(
         selection,
-        FileSelection::SaveArchive | FileSelection::SavePermit(_) | FileSelection::SaveReport(_)
+        FileSelection::SaveArchive
+            | FileSelection::SavePermit(_)
+            | FileSelection::SaveReport(_)
+            | FileSelection::SaveTemplate(_)
     );
     let permit = matches!(
         selection,
@@ -34,13 +38,21 @@ pub(crate) fn choose(owner: HWND, selection: FileSelection) -> Result<Option<Pat
         FileSelection::OpenPermit => ("Choose facility permit attachment", ""),
         FileSelection::SavePermit(name) => ("Save facility permit attachment", name.as_str()),
         FileSelection::SaveReport(name) => ("Save league report", name.as_str()),
+        FileSelection::SaveTemplate(name) => ("Save weekly field template", *name),
     };
     let mut buffer = vec![0u16; 32768];
     for (cell, ch) in buffer.iter_mut().zip(default.encode_utf16()) {
         *cell = ch;
     }
     let report = matches!(selection, FileSelection::SaveReport(_));
-    let (filter, ext) = if report {
+    let template = matches!(selection, FileSelection::SaveTemplate(_));
+    let (filter, ext) = if template {
+        if default.ends_with(".xlsx") {
+            ("Excel workbook (*.xlsx)\0*.xlsx\0\0", "xlsx")
+        } else {
+            ("CSV template (*.csv)\0*.csv\0\0", "csv")
+        }
+    } else if report {
         match std::path::Path::new(default)
             .extension()
             .and_then(|s| s.to_str())
@@ -118,10 +130,13 @@ pub(crate) fn choose(owner: HWND, selection: FileSelection) -> Result<Option<Pat
                 .extension()
                 .is_some_and(|expected| expected.eq_ignore_ascii_case(&ext))
         }
+        FileSelection::SaveTemplate(name) => std::path::Path::new(name)
+            .extension()
+            .is_some_and(|expected| expected.eq_ignore_ascii_case(&ext)),
         _ => ext == "squadlogic",
     };
     if !path.is_absolute() || !allowed {
-        return Err(if report{"REPORT_FORMAT: Keep the selected CSV or calendar file extension."}else if permit{"PERMIT_FORMAT: Keep the recorded attachment type when saving and choose a PDF, JPEG or PNG when opening."}else{"ARCHIVE_FORMAT: Choose a file with the .squadlogic extension."}.into());
+        return Err(if template{"TEMPLATE_FORMAT: Keep the selected template file extension."}else if report{"REPORT_FORMAT: Keep the selected CSV or calendar file extension."}else if permit{"PERMIT_FORMAT: Keep the recorded attachment type when saving and choose a PDF, JPEG or PNG when opening."}else{"ARCHIVE_FORMAT: Choose a file with the .squadlogic extension."}.into());
     }
     Ok(Some(path))
 }

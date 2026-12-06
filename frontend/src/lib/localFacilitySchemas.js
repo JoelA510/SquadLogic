@@ -29,6 +29,7 @@ const field = z.strictObject({
   max_age: label.max(80).nullish(),
   effective_to: activeDate,
   supports_halves: z.boolean(),
+  equipment: z.enum(['game', 'practice_only']).optional(),
   active: z.boolean(),
   priority_rating: z.number().int().positive(),
 });
@@ -190,7 +191,28 @@ const sharing = z
         message: 'The edited availability must match the selected record.',
       });
   });
+const fieldTemplateEdits = z
+  .array(
+    z.strictObject({
+      line: count.min(2),
+      newId: id.nullable(),
+      record: facility,
+    })
+  )
+  .min(1)
+  .max(10000);
+const fieldTemplateScope = { ...seasonContext, expectedRevision: count, edits: fieldTemplateEdits };
 const requestSchemas = {
+  previewFieldTemplate: z.strictObject({
+    type: z.literal('previewFieldTemplate'),
+    ...fieldTemplateScope,
+  }),
+  applyFieldTemplate: z.strictObject({
+    type: z.literal('applyFieldTemplate'),
+    ...fieldTemplateScope,
+    operationId: id,
+    previewToken: z.string().regex(/^[0-9a-f]{64}$/),
+  }),
   previewAvailabilitySharing: z.strictObject({
     type: z.literal('previewAvailabilitySharing'),
     ...previewRequest,
@@ -259,6 +281,15 @@ const seasonIdentity = z.object({ id, name: label });
 const sharingSeason = seasonIdentity.extend({ status: seasonStatus });
 const scope = z.object({ mode: sharingMode, seasons: z.array(sharingSeason) });
 const responseSchemas = {
+  previewFieldTemplate: z.strictObject({
+    revision: count,
+    previewToken: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .nullable(),
+    blocked: z.array(z.strictObject({ line: count.min(2), reason: z.string().min(1) })),
+  }),
+  applyFieldTemplate: z.strictObject({ revision: count, applied: count.min(1) }),
   previewAvailabilitySharing: z.object({
     id,
     kind: sharingKind,
@@ -430,6 +461,15 @@ export function checkLocalFacilityResponse(request, value) {
   const { type } = request;
   if (
     !parsed.success ||
+    (type === 'previewFieldTemplate' &&
+      (parsed.data.revision !== request.expectedRevision ||
+        Boolean(parsed.data.previewToken) !== (parsed.data.blocked.length === 0) ||
+        parsed.data.blocked.some(
+          (item) => !request.edits.some((edit) => edit.line === item.line)
+        ))) ||
+    (type === 'applyFieldTemplate' &&
+      (parsed.data.applied !== request.edits.length ||
+        parsed.data.revision !== request.expectedRevision + request.edits.length)) ||
     ((type === 'listSeasons' || type === 'readFacilities') &&
       parsed.data.leagueId !== request.leagueId) ||
     (type === 'listSeasons' &&
@@ -455,7 +495,8 @@ export function checkLocalFacilityResponse(request, value) {
     (type === 'saveFacility' && request.record.id && parsed.data.id !== request.record.id) ||
     (type === 'previewRollover' && parsed.data.source.id !== request.sourceSeasonId) ||
     (type === 'previewActivation' && parsed.data.target.id !== request.seasonId) ||
-    ('expectedRevision' in request &&
+    (type !== 'applyFieldTemplate' &&
+      'expectedRevision' in request &&
       parsed.data.revision !== request.expectedRevision + (type.startsWith('preview') ? 0 : 1))
   )
     throw new Error(

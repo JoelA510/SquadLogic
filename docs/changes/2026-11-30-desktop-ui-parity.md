@@ -164,6 +164,10 @@ Done means: scans green, the installer hash and installed receipt recorded in th
 
 One file describes every venue and field and when each can be used, so an administrator does not type them in one by one.
 
+The owner approved storing equipment with the field. A field from an older file has unspecified equipment until an administrator selects a value. The native backup picker continues to open encrypted league files. CSV and Excel share the same downloadable sample and weekly review on desktop and hosted deployments. An administrator can exclude a refused row and review the remaining rows again. The confirmation covers exactly the changes reviewed. It checks the current league version and any bookings or lighting requests made since preview.
+The CSV and Excel examples are packaged with the application. The desktop saves the chosen format through the Windows picker. The hosted page serves the same files. For an existing shared league, new grounds, field sections, availability and creation history travel together. The receiving database compares the actual result to the reviewed portable identities and keeps the existing register intact when it cannot reproduce the new records. Later edits preserve bookings, dated changes and lighting. Changing a field between full and half use keeps its section identities. Keeping an organization’s edit also keeps the declined change out of its history.
+
+
 Tasks:
 
 - A sample template the app can save to disk without a network, as CSV and as an Excel workbook, with a few synthetic rows and a short guide to each column. Offer the same file from the hosted field import.

@@ -1,3 +1,4 @@
+import { checkWeeklyFields } from './installed-weekly-fields.mjs';
 import assert from 'node:assert/strict';
 import { randomInt } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -185,6 +186,7 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     ).toBeVisible();
     const second = await createLeague(page, leagueB);
     await expect(page.getByText(/\b0 registered players · draft$/)).toBeVisible();
+    await checkWeeklyFields(page, appPid, path.dirname(evidence), true);
     await closeLeague(page);
     const first = await createLeague(page, leagueA);
     assert.match(first ?? '', uuid);
@@ -330,6 +332,7 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
       first,
       second,
       secondSeasonStatus: 'draft',
+      checkedWeeklyFields: true,
       teams,
       pin,
       name: leagueA,
@@ -347,6 +350,8 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
     await expect(
       page.getByText(new RegExp('\\b0 registered players · ' + controlStatus + '$'))
     ).toBeVisible();
+    if (saved.checkedWeeklyFields)
+      await checkWeeklyFields(page, appPid, path.dirname(evidence), false);
     await closeLeague(page);
     const first = page.getByRole('button', { name: leagueA, exact: true });
     await expect(first).toHaveAttribute('data-league-id', saved.first);

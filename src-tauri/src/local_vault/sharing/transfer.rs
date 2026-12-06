@@ -36,6 +36,7 @@ fn scope(table: &str) -> Option<&'static str> {
         | "local_sync_intents"
         | "local_sync_pulls"
         | "local_sync_audits"
+        | "local_field_template_receipts"
         | "local_operation_receipts"
         | "local_removed_coaches"
         | "local_removed_facilities"

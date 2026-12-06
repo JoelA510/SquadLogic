@@ -687,7 +687,10 @@ fn a_server_refused_stale_confirmation_can_be_canceled_and_reviewed_again() {
         "a refused apply ends the operation"
     );
     // Confirming it again is closed, not retried against the ended review.
-    assert_eq!(confirm_push(&t, l, refused, vec![], &[]).unwrap_err(), CLOSED);
+    assert_eq!(
+        confirm_push(&t, l, refused, vec![], &[]).unwrap_err(),
+        CLOSED
+    );
     // The administrator can close it. The deployment's own review row is closed too.
     let before = external.state.lock().unwrap().cancels;
     assert_eq!(
@@ -711,11 +714,15 @@ fn a_server_refused_stale_confirmation_can_be_canceled_and_reviewed_again() {
     // An interrupted reply stays ambiguous: it may have reached the deployment, so it is not
     // cancelable and only resuming the same operation can decide it.
     assert_eq!(read_intent(&t, &scope, retry).unwrap().stage, "confirming");
-    assert!(cancel_push(&t, l, retry).unwrap_err().starts_with("SYNC_PENDING"));
+    assert!(cancel_push(&t, l, retry)
+        .unwrap_err()
+        .starts_with("SYNC_PENDING"));
     let receipt = confirm_push(&t, l, retry, vec![], &[]).unwrap();
     assert_eq!(receipt["revision"], "1");
     // An applied operation is never cancelable either, and says so in its own words.
-    assert!(cancel_push(&t, l, retry).unwrap_err().starts_with("SYNC_APPLIED"));
+    assert!(cancel_push(&t, l, retry)
+        .unwrap_err()
+        .starts_with("SYNC_APPLIED"));
     assert_eq!(confirm_push(&t, l, retry, vec![], &[]).unwrap(), receipt);
 }
 

@@ -299,3 +299,26 @@ it('keeps a later edit visible and withholds the outdated team proposal', async 
   expect(screen.queryByRole('heading', { name: 'Review roster' })).toBeNull();
   expect(saveRoster).not.toHaveBeenCalled();
 });
+
+it('keeps an unsaved roster-limit edit when assigning a registration in the same division', async () => {
+  const { saveRoster, setPlayerDivision } = open([player('Unassigned', 10, null)], {
+    assign: true,
+  });
+  fireEvent.click(screen.getByText('Roster limits for U10', { exact: true }));
+  fireEvent.change(screen.getByLabelText('Maximum players per team'), { target: { value: '3' } });
+  expect(button('Generate teams')).toBeDisabled();
+  fireEvent.click(button('Assign a division'));
+  fireEvent.change(screen.getByLabelText('Division for Synthetic Unassigned'), {
+    target: { value: 'd' },
+  });
+  fireEvent.click(button('Save division assignment'));
+  await waitFor(() =>
+    expect(screen.queryByRole('region', { name: 'Players without a division' })).toBeNull()
+  );
+  expect(setPlayerDivision).toHaveBeenCalledOnce();
+  expect(screen.getByLabelText('Maximum players per team')).toHaveValue(3);
+  expect(button('Generate teams')).toBeDisabled();
+  expect(screen.queryByRole('heading', { name: 'Review roster' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Save roster' })).toBeNull();
+  expect(saveRoster).not.toHaveBeenCalled();
+});

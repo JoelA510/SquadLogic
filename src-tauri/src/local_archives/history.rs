@@ -564,7 +564,7 @@ pub(super) fn validate_change(action: &str, changes: &Value) -> Result<()> {
                 changes["action"] == "player.division_assigned"
                     && id(&changes["seasonId"])
                     && id(&changes["playerId"])
-                    && changes["before"].is_null()
+                    && changes.get("before") == Some(&Value::Null)
                     && id(&changes["after"]["divisionId"]),
             )
         }

@@ -4390,6 +4390,13 @@ fn assigned_division_and_player_history_survive_an_encrypted_copy_and_restart() 
     };
     let chosen = by_age(&read(&source, session, league_id), 10)["id"].clone();
     submit(json!({"type":"setPlayerDivision","divisionId":division,"playerId":chosen}));
+    let mut event = json!({"action":"player.division_assigned","seasonId":league["seasonId"],"playerId":chosen,"before":null,"after":{"divisionId":division}});
+    history::validate_change("setPlayerDivision", &event).unwrap();
+    event.as_object_mut().unwrap().remove("before");
+    assert!(
+        history::validate_change("setPlayerDivision", &event).is_err(),
+        "a missing old value must be refused on both sides of a transfer"
+    );
     export(&source, session, league_id, &f.file());
     let copy = f.vault("division-copy");
     let recipient = copy

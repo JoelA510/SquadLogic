@@ -154,6 +154,7 @@ export default function DesktopRosterEditor({
                   'The season changed again. Review the saved assignment and generate teams again.'
                 );
               }
+              if (target.id === divisionId && limitsChanged) return;
               const savedCount = fresh.teams.filter((team) => team.divisionId === target.id).length;
               const count =
                 target.id === divisionId &&
@@ -321,7 +322,10 @@ export default function DesktopRosterEditor({
                 </section>
               )}
               <div className="local-actions">
-                <Button disabled={action.busy || !draft.teams.length} onClick={save}>
+                <Button
+                  disabled={action.busy || limitsChanged || !draft.teams.length}
+                  onClick={save}
+                >
                   Save roster
                 </Button>
                 <Button variant="secondary" disabled={action.busy} onClick={() => setDraft(null)}>

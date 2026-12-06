@@ -208,6 +208,13 @@ it('reuses a former division label for hosted schedule reads, registration and d
       importAliases: ['Travel'],
     });
   }
+  const refused = await supabase.rpc('upsert_division_for_import', {
+    p_organization_id: MOCK_ORG_ID,
+    p_season_settings_id: season.id,
+    p_name: 'Travel',
+    p_birthdate_start: '2016-01-01',
+  });
+  expect(refused).toMatchObject({ data: null, error: { details: 'window_incomplete' } });
   const result = await supabase.rpc('upsert_division_for_import', {
     p_organization_id: MOCK_ORG_ID,
     p_season_settings_id: season.id,

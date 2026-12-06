@@ -692,7 +692,9 @@ SELECT is(
         -- 20261207140000: the coach name and practice series editors, admin RPCs gated by
         -- is_org_admin, so allowed; their reviewed-sync wrappers are internal (no client role
         -- may execute them) and are not on this list.
-        'admin_update_coach', 'admin_update_practice_series'
+        'admin_update_coach', 'admin_update_practice_series',
+        -- Pure division label and age helpers for the rename trigger and table constraint.
+        'division_import_name_ages', 'valid_division_import_aliases'
       ])),
     NULL,
     'every function a signed-in caller may execute is on the anonymous list: refused, required, or allowed'
@@ -774,7 +776,9 @@ SELECT is(
         -- (is_org_admin), and the first never for a demo, so allowed.
         'desktop_permit_object_releasable', 'desktop_permit_object_stageable',
         'desktop_cancel_organization_changes', 'get_season_availability_exclusions', 'desktop_sync_capabilities',
-        'admin_update_coach', 'admin_update_practice_series'
+        'admin_update_coach', 'admin_update_practice_series',
+        -- Pure division label and age helpers for the rename trigger and table constraint.
+        'division_import_name_ages', 'valid_division_import_aliases'
       ]) n WHERE n NOT IN (SELECT name FROM t_client_fns)),
     NULL,
     'control: every name on the list is still a function a signed-in caller may execute'

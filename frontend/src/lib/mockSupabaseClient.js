@@ -5260,7 +5260,7 @@ export const mockSupabase = {
         db.divisions.push(division);
       }
       if (params.p_birthdate_start != null || params.p_birthdate_end != null) {
-        const window = handleSeasonRpc(
+        const { error } = handleSeasonRpc(
           db,
           'admin_set_division_birthdate_window',
           {
@@ -5270,7 +5270,7 @@ export const mockSupabase = {
           },
           { currentUserId, isOrgAdmin }
         );
-        if (window.error) return window;
+        if (error) return { data: null, error };
       }
       saveDB(db);
       return { data: { ...division }, error: null };

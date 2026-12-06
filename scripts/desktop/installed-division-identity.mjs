@@ -15,7 +15,8 @@ export async function checkDivisionIdentity(page, previous) {
       buffer: Buffer.from(csv),
     });
   }
-  if (!previous) {
+  const firstRun = !previous;
+  if (firstRun) {
     await importOriginal();
     await expect(page.getByText('1 new · 0 changed · 0 unchanged', { exact: true })).toBeVisible();
     await button('Import players').click();
@@ -66,5 +67,33 @@ export async function checkDivisionIdentity(page, previous) {
     'data-player-id',
     previous.playerId
   );
+  await openSection(page, 'Import');
+  const registrationFile = page.getByLabel('Registration file', { exact: true });
+  const header = 'Registration ID,First Name,Last Name,Date of Birth,Age Group,Division,Gender';
+  if (firstRun) {
+    await registrationFile.setInputFiles({
+      name: 'boys-division.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(header + '\nidentity-2,Second,Player,2016-02-01,9,U10B,M'),
+    });
+    await button('Import players').click();
+    await expect(
+      page.getByText('Registrations saved. Added 1 and updated 0.', { exact: true })
+    ).toBeVisible();
+  }
+  await registrationFile.setInputFiles({
+    name: 'age-only.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(header + '\nidentity-3,Third,Player,2016-02-01,9,,M'),
+  });
+  const choice = page
+    .getByRole('group', { name: 'Resolve division matches' })
+    .getByRole('combobox');
+  await expect(button('Preview matched registrations')).toBeDisabled();
+  await expect(choice.getByRole('option', { name: 'Falcons', exact: true })).toHaveCount(1);
+  await choice.selectOption({ label: 'U10B' });
+  await button('Preview matched registrations').click();
+  await expect(page.getByText('1 new · 0 changed · 0 unchanged', { exact: true })).toBeVisible();
+  await button('Cancel import').click();
   return previous;
 }

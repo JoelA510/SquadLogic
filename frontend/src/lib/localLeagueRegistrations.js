@@ -49,25 +49,27 @@ function matchDivision(divisions, label, ageGroup, gender) {
       ? { name: matching[0].name }
       : { name: null, question: value };
   }
-  const match = resolveLabel(source);
-  if (match) return match;
+  if (label) {
+    const match = resolveLabel(source);
+    if (match) return match;
+  }
   const namedPolicy = parseGenderFromName(source);
   if (namedPolicy && namedPolicy !== 'coed' && namedPolicy !== policy) {
     return { name: null, question: source };
   }
   if (!label && age) {
     const derived = source + (policy === 'boys' ? 'B' : policy === 'girls' ? 'G' : '');
-    const derivedMatch = derived !== source && resolveLabel(derived);
-    if (derivedMatch) return derivedMatch;
+    const labels = new Set([source.toLowerCase(), derived.toLowerCase()]);
     const candidates = divisions.filter((row) => {
+      if ([row.name, ...(row.importAliases ?? [])].some((name) => labels.has(name.toLowerCase())))
+        return true;
       const parsed = parseAgeNumbersFromName(row.name);
       const min = row.min_age ?? parsed?.minAge;
       const max = row.max_age ?? parsed?.maxAge;
       return min != null && max != null && min <= age && age <= max;
     });
     const fitting = candidates.filter(matchesGender);
-    if (fitting.length === 1 && (policy || candidatePolicy(fitting[0]) === 'coed'))
-      return { name: fitting[0].name };
+    if (fitting.length === 1) return { name: fitting[0].name };
     if (candidates.length || (gender && !policy)) return { name: null, question: source };
     return { name: derived };
   }

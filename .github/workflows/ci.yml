@@ -78,9 +78,9 @@ jobs:
     if: github.event_name != 'schedule' && !inputs.keepalive_only
     name: Build & Test
     runs-on: ubuntu-latest
-    # Coverage, the build and the mock E2E (191 scenarios, --workers=1) took 34-35 min on
-    # 2026-10-27, and one run was cancelled at the old 35-min limit with every test passing.
-    timeout-minutes: 50
+    # The 268 single-worker browser scenarios share this job with coverage and the build.
+    # Run 47666271134 reached 50 minutes during E2E; its unchanged retry passed.
+    timeout-minutes: 65
 
     steps:
       - name: Checkout Code

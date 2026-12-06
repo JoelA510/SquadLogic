@@ -195,7 +195,13 @@ export default function DesktopRosterEditor({
           </form>
           {division.rosterLimits && (
             <DesktopRosterLimits
-              key={divisionId}
+              key={[
+                divisionId,
+                division.rosterLimits.minRosterSize,
+                division.rosterLimits.targetTeamSize,
+                division.rosterLimits.maxRosterSize,
+              ].join(':')}
+              disabled={action.busy}
               onPreview={(values) => {
                 setEditLimits({ divisionId, values });
                 setDraft(null);
@@ -226,7 +232,7 @@ export default function DesktopRosterEditor({
                 snapshot={snapshot}
                 division={division}
                 draft={draft}
-                teamCount={Number(teamCount)}
+                teamCount={draft.teams.length || Number(teamCount)}
                 client={client}
                 facilityClient={facilityClient}
                 playerName={playerName}
@@ -235,7 +241,17 @@ export default function DesktopRosterEditor({
                   void action.run(async () => {
                     const result = await operation();
                     if (!result.receipt) {
-                      preview(snapshot, result.count);
+                      const next = prepareLocalTeams(snapshot, {
+                        divisionId,
+                        teamCount: result.count,
+                      });
+                      if (next.teams.length <= draft.teams.length)
+                        throw new Error(
+                          'The roster limits keep this proposal at ' +
+                            draft.teams.length +
+                            ' teams. Review the minimum or raise the roster maximum.'
+                        );
+                      preview(snapshot, result.count, next);
                       return;
                     }
                     setDraft(null);

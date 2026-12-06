@@ -180,3 +180,66 @@ it.each([4, 5])(
     expect(saveRoster).toHaveBeenCalledTimes(revisionAfterSave === 5 ? 0 : 1);
   }
 );
+
+it('adds capacity to the generated team count when buddy pairs overflow an adjusted proposal', async () => {
+  const players = Array.from({ length: 12 }, (_, i) => ({
+    ...player(String(i), 10),
+    mutual_buddy_code: 'pair-' + Math.floor(i / 2),
+  }));
+  open(players, {
+    divisions: [
+      { ...division, rosterLimits: { minRosterSize: 1, targetTeamSize: 3, maxRosterSize: 3 } },
+    ],
+  });
+  await generateOne();
+  const unplaced = () =>
+    within(screen.getByRole('region', { name: 'Not placed' })).getAllByRole('listitem');
+  expect(unplaced()).toHaveLength(4);
+  fireEvent.click(within(unplaced()[0]).getByRole('button', { name: 'Add a team' }));
+  expect(screen.getByText('Preview 5 teams for U10. The current proposal has 4.')).toBeVisible();
+  fireEvent.click(button('Preview added team'));
+  await waitFor(() => expect(unplaced()).toHaveLength(2));
+  expect(screen.getByLabelText('Number of teams')).toHaveValue(5);
+});
+
+it('retains the raised maximum when another limit is edited before saving the roster', async () => {
+  const { saveDivisionRosterLimits } = open(capacityPlayers(), { teams: savedTeams() });
+  await generateOne();
+  fireEvent.click(button('Raise the maximum to 3'));
+  fireEvent.click(button('Save setting and regenerate'));
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Raise the maximum to 3' })).toBeNull()
+  );
+  fireEvent.click(screen.getByText('Roster limits for U10', { exact: true }));
+  expect(screen.getByLabelText('Maximum players per team')).toHaveValue(3);
+  fireEvent.change(screen.getByLabelText('Target players per team'), { target: { value: '1' } });
+  fireEvent.click(button('Save roster limits'));
+  expect(saveDivisionRosterLimits).toHaveBeenLastCalledWith(
+    'league',
+    4,
+    'd',
+    { minRosterSize: 1, targetTeamSize: 1, maxRosterSize: 3 },
+    expect.any(String)
+  );
+});
+
+it('keeps the current preview and explains when the minimum prevents an extra team', async () => {
+  const players = Array.from({ length: 12 }, (_, i) => ({
+    ...player(String(i), 10),
+    mutual_buddy_code: 'group-' + Math.floor(i / 2),
+  }));
+  const { saveRoster } = open(players, {
+    divisions: [
+      { ...division, rosterLimits: { minRosterSize: 3, targetTeamSize: 3, maxRosterSize: 3 } },
+    ],
+  });
+  await generateOne();
+  const list = screen.getByRole('region', { name: 'Not placed' });
+  fireEvent.click(within(list).getAllByRole('button', { name: 'Add a team' })[0]);
+  fireEvent.click(button('Preview added team'));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The roster limits keep this proposal at 4 teams.'
+  );
+  expect(within(list).getAllByRole('listitem')).toHaveLength(4);
+  expect(saveRoster).not.toHaveBeenCalled();
+});

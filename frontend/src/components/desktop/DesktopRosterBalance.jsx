@@ -1,5 +1,6 @@
 import { isCoachingLeadAnswer } from '@squadlogic/core/coachingLeads.js';
 import { DEFAULT_ROSTER_LIMITS } from '@squadlogic/core/rosterSizing.js';
+import { normalizeGender } from '@squadlogic/core/coedTransition.js';
 import { teamBalanceMetrics } from '@squadlogic/core/balanceSignals.js';
 import BalanceBoard from '../teaming/BalanceBoard.jsx';
 
@@ -21,6 +22,7 @@ export default function DesktopRosterBalance({ teams, players, limits }) {
     );
     const boardPlayers = roster.map((p) => ({
       ...p,
+      gender: normalizeGender(p.gender),
       willing_to_coach: isCoachingLeadAnswer(p.willing_to_coach),
     }));
     byTeam.set(team.id, boardPlayers);

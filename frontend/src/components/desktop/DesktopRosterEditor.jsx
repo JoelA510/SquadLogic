@@ -51,15 +51,20 @@ export default function DesktopRosterEditor({
     Object.keys(limits).some((key) => Number(limits[key]) !== Number(division.rosterLimits[key]))
   );
   const override = requestedCount?.divisionId === divisionId ? requestedCount.value : null;
-  const assessment =
-    division &&
-    sizeLocalDivision(
-      division,
-      enrollment.get(divisionId),
-      saved.length,
-      override ?? (saved.length || null),
-      limits
+  const assessment = useMemo(() => {
+    const savedCount = counts.get(divisionId) ?? 0;
+    return (
+      division &&
+      sizeLocalDivision(
+        snapshot,
+        division,
+        enrollment.get(divisionId),
+        savedCount,
+        override ?? (savedCount || null),
+        limits
+      )
     );
+  }, [division, snapshot, counts, enrollment, divisionId, override, limits]);
   const teamCount = override ?? String(saved.length || assessment?.recommendedTeamCount || 1);
   const selectedTeam = saved.find((team) => team.id === selectedTeamId);
   const lastRun = snapshot.runs.find((run) => run.divisionId === divisionId);
@@ -69,7 +74,9 @@ export default function DesktopRosterEditor({
     event.preventDefault();
     setDraft(null);
     void action.run(async () => {
-      const result = prepareLocalTeams(snapshot, { divisionId, teamCount: Number(teamCount) });
+      const result =
+        assessment?.proposal ??
+        prepareLocalTeams(snapshot, { divisionId, teamCount: Number(teamCount) });
       setDraft({ ...result, operationId: crypto.randomUUID() });
     });
   }

@@ -70,7 +70,7 @@ Standing rule that applies: AGENTS.md rule 14. D5, D6, D7 and D10 change persist
 | D0 | This plan and the C18 row | docs | done | #807 | 2026-11-30 |
 | D1 | Shell: sidebar, top bar, routes, theme | (a) | Shell merged. Theme repair verified on this PC. CI and merge pending. | #808, #809; this change | 2026-12-05 |
 | D2 | Import, export and league file screens | (a) | Windows import, relaunch, report controls and league file dialog verified. CI pending. | | 2026-12-05 |
-| D3 | Team sizing: summary, recommendation, balance, warnings | (a) | not started | | |
+| D3 | Team sizing: summary, recommendation, balance, warnings | (a) | Verified in the installed offline workspace. CI pending. | | 2026-12-05 |
 | D4 | Actions on unplaced players | (a) | not started | | |
 | D5 | Play format and the max-roster guideline | (c), rule 14 | not started | | |
 | D6 | Rename a division | (c), rule 14 | not started | | |
@@ -187,6 +187,8 @@ Done means: from an empty league, saving the template, filling it in and importi
 - Why a mixed-gender age group landed in one gendered division in an owner test. The importer should split by each player's gender unless the file names the division. To be answered in D6 with a synthetic file.
 
 ## Log
+
+- 2026-12-05. D3 on `codex/desktop-team-sizing`. Use the same eligible players and linked coaches as generation when advising a team count. Preview roster limits before save and preserve all existing teams. Show proposed team sizes and recorded rating or experience differences with the hosted balance board in read-only mode. The hosted board displays averages to one decimal place. Display differences at that precision and exclude missing observations. _Executed_: 36 tests covering sizing, generation, the shell and saved roster review. _Fully validated on this PC_: 51 registrations, including one waitlisted player, produced 50 eligible players and a recommendation of five teams. Selecting four predicted 12–13 players per team. Restoring five, generating, and saving produced five distinct team IDs. Reopening the same league in a new process preserved all five. Both launches recorded zero external requests.
 
 - 2026-12-05. D2 on `codex/desktop-import-screens`. Moved player registration into Import. Coach and schedule imports also remain available beside their directories and schedules. The shared file chooser supports keyboard selection and dropping CSV or Excel files. Encrypted league files use the Windows picker so the native process opens only the file the operator selects. The league file screen explains backup, transfer, passphrase and merge. Reports identify the recipient and contents. _Executed_: import, archive, report and navigation tests, including axe checks on the three routes. _Fully validated on this PC_: opened the Windows picker by keyboard, imported one synthetic player, exited, reopened the same league, and selected the same file. The review showed one unchanged and disabled Apply. Both processes opened the report controls and encrypted merge dialog with zero outbound requests observed. The full suite also identified the two hosted pipeline registries that must classify this desktop chooser. CI pending.
 

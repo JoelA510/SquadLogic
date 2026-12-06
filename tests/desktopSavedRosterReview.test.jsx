@@ -80,5 +80,5 @@ it('defaults to the saved count and previews a requested expansion through the n
   fireEvent.change(number, { target: { value: '3' } });
   fireEvent.click(screen.getByRole('button', { name: 'Generate teams' }));
   const region = await screen.findByRole('region', { name: 'Review roster' });
-  expect(within(region).getByText(/U10 Team 03/)).toBeVisible();
+  expect(within(region).getByText('U10 Team 03', { exact: true })).toBeVisible();
 });

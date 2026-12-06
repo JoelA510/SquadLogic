@@ -18,36 +18,41 @@ function PlayerChip({ player, signalKind, teams, onMove, currentTeamId }) {
   const name = `${player.first_name || ''} ${player.last_name || ''}`.trim();
   const sigLabel = signalKind === 'years' ? `${player.years_played || 0}y` : null;
 
-  const moveItems = [
-    {
-      id: 'pool',
-      label: 'Unassigned pool',
-      icon: Minus,
-      checked: !currentTeamId,
-      onSelect: () => onMove(player.id, null),
-    },
-    ...teams.map((team) => ({
-      id: team.id,
-      label: team.name,
-      checked: currentTeamId === team.id,
-      onSelect: () => onMove(player.id, team.id),
-    })),
-  ];
+  const moveItems = !onMove
+    ? []
+    : [
+        {
+          id: 'pool',
+          label: 'Unassigned pool',
+          icon: Minus,
+          checked: !currentTeamId,
+          onSelect: () => onMove(player.id, null),
+        },
+        ...teams.map((team) => ({
+          id: team.id,
+          label: team.name,
+          checked: currentTeamId === team.id,
+          onSelect: () => onMove(player.id, team.id),
+        })),
+      ];
 
   return (
     <div
       className={`pchip ${dragging ? 'dragging' : ''}`}
-      draggable
+      draggable={Boolean(onMove)}
       onDragStart={(event) => {
+        if (!onMove) return;
         event.dataTransfer.setData('text/plain', player.id);
         event.dataTransfer.effectAllowed = 'move';
         setDragging(true);
       }}
       onDragEnd={() => setDragging(false)}
     >
-      <span className="pchip-grip" title="Drag to move">
-        <GripVertical size={13} aria-hidden="true" />
-      </span>
+      {onMove && (
+        <span className="pchip-grip" title="Drag to move">
+          <GripVertical size={13} aria-hidden="true" />
+        </span>
+      )}
       <Avatar name={name || '?'} size="sm" />
       <span className="pchip-name">{name}</span>
       {/* A coaching lead (Phase B6): a parent volunteers to coach. A mark, not a coach. */}
@@ -73,22 +78,24 @@ function PlayerChip({ player, signalKind, teams, onMove, currentTeamId }) {
         </span>
       )}
       {sigLabel && <span className="pchip-sig">{sigLabel}</span>}
-      <Dropdown
-        header="Move to"
-        items={moveItems}
-        renderTrigger={({ toggle, triggerProps }) => (
-          <button
-            type="button"
-            className="row-act"
-            style={{ width: 22, height: 22 }}
-            aria-label={`Move ${name}`}
-            onClick={toggle}
-            {...triggerProps}
-          >
-            <MoreHorizontal size={14} aria-hidden="true" />
-          </button>
-        )}
-      />
+      {onMove && (
+        <Dropdown
+          header="Move to"
+          items={moveItems}
+          renderTrigger={({ toggle, triggerProps }) => (
+            <button
+              type="button"
+              className="row-act"
+              style={{ width: 22, height: 22 }}
+              aria-label={`Move ${name}`}
+              onClick={toggle}
+              {...triggerProps}
+            >
+              <MoreHorizontal size={14} aria-hidden="true" />
+            </button>
+          )}
+        />
+      )}
     </div>
   );
 }
@@ -97,7 +104,7 @@ PlayerChip.propTypes = {
   player: PropTypes.object.isRequired,
   signalKind: PropTypes.string.isRequired,
   teams: PropTypes.array.isRequired,
-  onMove: PropTypes.func.isRequired,
+  onMove: PropTypes.func,
   currentTeamId: PropTypes.string,
 };
 
@@ -121,6 +128,7 @@ function BalanceColumn({
       className={`balance-col ${isPool ? 'pool' : ''} ${over ? 'drag-over' : ''}`}
       aria-label={title}
       onDragEnter={(event) => {
+        if (!onMove) return;
         event.preventDefault();
         dragDepth.current += 1;
         setOver(true);
@@ -133,10 +141,12 @@ function BalanceColumn({
         }
       }}
       onDragOver={(event) => {
+        if (!onMove) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = 'move';
       }}
       onDrop={(event) => {
+        if (!onMove) return;
         event.preventDefault();
         dragDepth.current = 0;
         setOver(false);
@@ -180,7 +190,13 @@ function BalanceColumn({
       <div className="bc-body">
         {players.length === 0 && (
           <div className="muted" style={{ fontSize: 12, textAlign: 'center', padding: '12px 0' }}>
-            {isPool ? 'All placed 🎉' : over ? 'Drop here' : 'Empty — drag players here'}
+            {!onMove
+              ? 'No players assigned.'
+              : isPool
+                ? 'All placed 🎉'
+                : over
+                  ? 'Drop here'
+                  : 'Empty — drag players here'}
           </div>
         )}
         {players.map((player) => (
@@ -204,7 +220,7 @@ BalanceColumn.propTypes = {
   capacity: PropTypes.number,
   signalKind: PropTypes.string.isRequired,
   teams: PropTypes.array.isRequired,
-  onMove: PropTypes.func.isRequired,
+  onMove: PropTypes.func,
   currentTeamId: PropTypes.string,
   isPool: PropTypes.bool,
 };
@@ -214,18 +230,26 @@ BalanceColumn.propTypes = {
  * team. Drag chips between columns or use each chip's "Move to" menu
  * (keyboard/screen-reader path). Pure presentation — `onMove` persists.
  */
-export default function BalanceBoard({ pool, teams, playersByTeam, signalKind, onMove }) {
+export default function BalanceBoard({
+  pool,
+  teams,
+  playersByTeam,
+  signalKind,
+  onMove = undefined,
+}) {
   return (
     <div className="balance-board" style={{ flex: 1, minHeight: 0 }}>
-      <BalanceColumn
-        title="Unassigned"
-        players={pool}
-        signalKind={signalKind}
-        teams={teams}
-        onMove={onMove}
-        currentTeamId={null}
-        isPool
-      />
+      {(onMove || pool.length > 0) && (
+        <BalanceColumn
+          title="Unassigned"
+          players={pool}
+          signalKind={signalKind}
+          teams={teams}
+          onMove={onMove}
+          currentTeamId={null}
+          isPool
+        />
+      )}
       {teams.map((team) => (
         <BalanceColumn
           key={team.id}
@@ -247,5 +271,5 @@ BalanceBoard.propTypes = {
   teams: PropTypes.array.isRequired,
   playersByTeam: PropTypes.instanceOf(Map).isRequired,
   signalKind: PropTypes.string.isRequired,
-  onMove: PropTypes.func.isRequired,
+  onMove: PropTypes.func,
 };

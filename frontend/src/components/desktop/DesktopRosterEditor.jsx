@@ -1,5 +1,12 @@
-import { useState } from 'react';
-import { prepareLocalTeams, restoreLocalRosterReview } from '../../lib/localLeagueTeaming.js';
+import DesktopRosterBalance from './DesktopRosterBalance.jsx';
+import TeamSizeOutcomeList from '../teaming/TeamSizeOutcomeList.jsx';
+import DesktopDivisionSizing, { sizeLocalDivision } from './DesktopDivisionSizing.jsx';
+import { useMemo, useState } from 'react';
+import {
+  localDivisionEnrollment,
+  prepareLocalTeams,
+  restoreLocalRosterReview,
+} from '../../lib/localLeagueTeaming.js';
 import PlacementReviewList from '../teaming/PlacementReviewList.jsx';
 import PlayUpList from '../teaming/PlayUpList.jsx';
 import Button from '../ui/Button.jsx';
@@ -30,8 +37,35 @@ export default function DesktopRosterEditor({
   const action = useDesktopAction();
   const players = new Map(snapshot.players.map((player) => [player.id, player]));
   const saved = snapshot.teams.filter((team) => team.divisionId === divisionId);
-  const teamCount =
-    requestedCount?.divisionId === divisionId ? requestedCount.value : String(saved.length || 2);
+  const enrollment = useMemo(() => localDivisionEnrollment(snapshot), [snapshot]);
+  const counts = useMemo(() => {
+    const result = new Map();
+    for (const team of snapshot.teams)
+      result.set(team.divisionId, (result.get(team.divisionId) ?? 0) + 1);
+    return result;
+  }, [snapshot.teams]);
+  const [editLimits, setEditLimits] = useState(null);
+  const limits = editLimits?.divisionId === divisionId ? editLimits.values : undefined;
+  const limitsChanged = Boolean(
+    limits &&
+    Object.keys(limits).some((key) => Number(limits[key]) !== Number(division.rosterLimits[key]))
+  );
+  const override = requestedCount?.divisionId === divisionId ? requestedCount.value : null;
+  const assessment = useMemo(() => {
+    const savedCount = counts.get(divisionId) ?? 0;
+    return (
+      division &&
+      sizeLocalDivision(
+        snapshot,
+        division,
+        enrollment.get(divisionId),
+        savedCount,
+        override ?? (savedCount || null),
+        limits
+      )
+    );
+  }, [division, snapshot, counts, enrollment, divisionId, override, limits]);
+  const teamCount = override ?? String(saved.length || assessment?.recommendedTeamCount || 1);
   const selectedTeam = saved.find((team) => team.id === selectedTeamId);
   const lastRun = snapshot.runs.find((run) => run.divisionId === divisionId);
   const savedReview = lastRun && restoreLocalRosterReview(snapshot, lastRun);
@@ -40,7 +74,9 @@ export default function DesktopRosterEditor({
     event.preventDefault();
     setDraft(null);
     void action.run(async () => {
-      const result = prepareLocalTeams(snapshot, { divisionId, teamCount: Number(teamCount) });
+      const result =
+        assessment?.proposal ??
+        prepareLocalTeams(snapshot, { divisionId, teamCount: Number(teamCount) });
       setDraft({ ...result, operationId: crypto.randomUUID() });
     });
   }
@@ -79,7 +115,10 @@ export default function DesktopRosterEditor({
                 Division
                 <select
                   value={divisionId}
-                  onChange={(e) => change(onChooseDivision, e.target.value)}
+                  onChange={(e) => {
+                    setEditLimits(null);
+                    change(onChooseDivision, e.target.value);
+                  }}
                 >
                   {snapshot.divisions.map((division) => (
                     <option value={division.id} key={division.id}>
@@ -100,6 +139,17 @@ export default function DesktopRosterEditor({
                   onChange={(e) => change(setRequestedCount, { divisionId, value: e.target.value })}
                 />
               </label>
+              <DesktopDivisionSizing
+                snapshot={snapshot}
+                selected={divisionId}
+                enrollment={enrollment}
+                counts={counts}
+                assessment={assessment}
+                onUseRecommendation={(value) => change(setRequestedCount, { divisionId, value })}
+              />
+              {limitsChanged && (
+                <p>Save the new roster limits before generating teams with them.</p>
+              )}
               {saved.length > 0 && (
                 <p id="local-team-count-hint">
                   Keep the {saved.length} saved {saved.length === 1 ? 'team' : 'teams'} or increase
@@ -107,13 +157,19 @@ export default function DesktopRosterEditor({
                 </p>
               )}
               <div>
-                <Button type="submit">Generate teams</Button>
+                <Button type="submit" disabled={limitsChanged}>
+                  Generate teams
+                </Button>
               </div>
             </fieldset>
           </form>
           {division.rosterLimits && (
             <DesktopRosterLimits
               key={divisionId}
+              onPreview={(values) => {
+                setEditLimits({ divisionId, values });
+                setDraft(null);
+              }}
               division={division}
               league={snapshot.league}
               client={client}
@@ -123,22 +179,12 @@ export default function DesktopRosterEditor({
           {draft && (
             <section aria-labelledby="review-local-roster" className="local-fields">
               <h3 id="review-local-roster">Review roster</h3>
-              <ul className="local-list">
-                {draft.teams.map((team) => (
-                  <li key={team.id}>
-                    <details>
-                      <summary>
-                        {team.name} · {team.playerIds.length} players
-                      </summary>
-                      <ul>
-                        {team.playerIds.map((id) => (
-                          <li key={id}>{playerName(id)}</li>
-                        ))}
-                      </ul>
-                    </details>
-                  </li>
-                ))}
-              </ul>
+              <DesktopRosterBalance
+                teams={draft.teams}
+                players={players}
+                limits={division.rosterLimits}
+              />
+              <TeamSizeOutcomeList results={draft.reviewResults} />
               {!draft.teams.length && (
                 <p role="status">
                   No teams could be generated. Review player eligibility and roster settings for

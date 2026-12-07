@@ -237,3 +237,13 @@ Merge the new reviewed release to your fork’s `main`. Check that **Deploy Data
 and **Deploy Edge Functions** both ran successfully with the expected project ref and that your
 website redeployed. Run the desktop connection check again. A release that needs a different order
 says so in its changelog entry.
+
+## Password changes and recovery
+
+In Authentication → Sign In / Providers → Email, set the minimum password length to 12
+and enable both **Require current password when updating** and **Secure password change**.
+Verify the minimum before applying migration 20261207230000. Auth enforces it when it
+receives the password. The database stores the resulting hash. For a self-managed Auth
+service, enable `GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD` alongside
+`GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_REAUTHENTICATION`. Confirm that recovery emails
+reach the intended mailbox and return to the deployed site's reset-password page.

@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
   from: vi.fn(),
   updatePassword: vi.fn(),
+  reauthenticate: vi.fn(),
   switchOrganization: vi.fn(),
   refetchOrgs: vi.fn(),
 }));
@@ -45,6 +46,7 @@ vi.mock('../frontend/src/components/settings/InvitesSettings.jsx', () => ({
 
 vi.mock('../frontend/src/lib/supabaseClient.js', () => ({
   supabase: {
+    auth: { reauthenticate: mocks.reauthenticate },
     rpc: mocks.rpc,
     from: mocks.from,
   },
@@ -169,6 +171,9 @@ describe('AccountSettingsPage', () => {
       'new-password'
     );
 
+    fireEvent.change(screen.getByLabelText('Current Password'), {
+      target: { value: 'existing-password' },
+    });
     fireEvent.change(screen.getByLabelText('New Password'), {
       target: { value: 'long-password-123' },
     });
@@ -189,6 +194,35 @@ describe('AccountSettingsPage', () => {
       'account-password-message'
     );
     expect(mocks.updatePassword).not.toHaveBeenCalled();
+  });
+
+  it('requests a verification code for an older session and clears the fields only after success', async () => {
+    mocks.updatePassword.mockResolvedValueOnce({ error: { code: 'reauthentication_needed' } });
+    mocks.reauthenticate.mockResolvedValue({ error: null });
+    render(<AccountSettingsPage />);
+    const fill = (label, value) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const submit = screen.getByRole('button', { name: 'Update Password' });
+    fill('New Password', 'new-example-password');
+    fill('Confirm Password', 'new-example-password');
+    expect(submit).toBeDisabled();
+    fill('Current Password', 'original-example');
+    fireEvent.click(submit);
+    await screen.findByText('Check your email for a verification code.');
+    expect(submit).toBeDisabled();
+    expect(mocks.reauthenticate).toHaveBeenCalledTimes(1);
+    fill('Email verification code', '12345678');
+    fireEvent.click(submit);
+    await screen.findByText('Password updated.');
+    expect(mocks.updatePassword).toHaveBeenLastCalledWith(
+      'new-example-password',
+      expect.objectContaining({
+        currentPassword: 'original-example',
+        nonce: '12345678',
+      })
+    );
+    expect(screen.getByLabelText('Current Password')).toHaveValue('');
+    expect(screen.queryByLabelText('Email verification code')).not.toBeInTheDocument();
   });
 
   it('announces invite code validation errors and links them to the input', () => {

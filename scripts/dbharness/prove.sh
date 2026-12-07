@@ -162,7 +162,7 @@ R47="$REPO/docs/sql/20261029020000_revert.sql"
 M48="$REPO/supabase/migrations/20261030010000_demo_sessions.sql"
 # D4: an anonymous sign-in carries no password, so the password-length trigger's
 # function skips an anonymous INSERT (and nothing else), and the revert.
-M49="$REPO/supabase/migrations/20261031010000_anonymous_signups_skip_password_check.sql"
+PASSWORD_AUTH="$REPO/supabase/migrations/20261207230000_delegate_password_validation_to_auth.sql"
 # E1: one active season per organization, imports that carry their season (the two finalizers,
 # the two division writers and create_import_job replaced), and the revert. The plants that aimed
 # at the bodies it replaces are re-aimed here.
@@ -4842,21 +4842,16 @@ plant "M48 the purge deletes an organization that is not a demo" "$M48" \
         RETURNING demo_owner" \
   "smoke 20261030010000"
 
-# D4's password-length exemption, two plants (the smoke 20261031010000 must go red for each): the
-# anonymous skip never firing (so no visitor can sign in), and the password-change test back to `<>`
-# (an anonymous user's NULL password then never differs, so their first password goes unchecked; the
-# smoke makes the column nullable, as Supabase's is, to see it).
-plant "M49 an anonymous sign-up is refused for want of a password_length" "$M49" \
-  "    IF TG_OP = 'INSERT' AND NEW.is_anonymous IS TRUE THEN
-        RETURN NEW;" \
-  "    IF TG_OP = 'INSERT' AND NEW.is_anonymous IS TRUE AND false THEN
-        RETURN NEW;" \
-  "smoke 20261031010000"
+# Auth now owns password validation. Exercise the installed function and its privilege mode.
+plant "password delegation stops returning the Auth row" "$PASSWORD_AUTH" \
+  "    RETURN NEW;" \
+  "    RETURN NULL;" \
+  "smoke 20261207230000"
 
-plant "M49 an anonymous user's first password goes unchecked" "$M49" \
-  "NEW.encrypted_password IS DISTINCT FROM OLD.encrypted_password) OR" \
-  "NEW.encrypted_password <> OLD.encrypted_password) OR" \
-  "applying 20261031010000_anonymous_signups_skip_password_check.sql"
+plant "password delegation runs with owner privileges" "$PASSWORD_AUTH" \
+  "LANGUAGE plpgsql SECURITY INVOKER SET search_path = public" \
+  "LANGUAGE plpgsql SECURITY DEFINER SET search_path = public" \
+  "smoke 20261207230000"
 
 # Phase E1 and E2: three plants (the smokes 20261101010000 and 20261101020000 must go red for each,
 # each also applied by hand in a scratch cluster and caught by the smoke and by the pgTAP files

@@ -2219,21 +2219,28 @@ export const mockSupabase = {
         return {
           data: { user: null, session: null },
           error: {
-            message:
-              'Database error: Password must be at least 12 characters long (Postgres Trigger Enforcement)',
+            message: 'Password must be at least 12 characters long.',
           },
         };
       }
       // Simple mock signup
       return { data: { user: { id: 'new-user', email }, session: null }, error: null };
     },
-    updateUser: async ({ password, data: _data }) => {
+    updateUser: async ({ password, current_password: currentPassword }) => {
+      if (currentPassword !== undefined && currentPassword !== MOCK_PASSWORD) {
+        return {
+          data: { user: null },
+          error: {
+            code: 'current_password_invalid',
+            message: 'The current password is incorrect.',
+          },
+        };
+      }
       if (password && password.length < 12) {
         return {
           data: { user: null },
           error: {
-            message:
-              'Database error: Password must be at least 12 characters long (Postgres Trigger Enforcement)',
+            message: 'Password must be at least 12 characters long.',
           },
         };
       }

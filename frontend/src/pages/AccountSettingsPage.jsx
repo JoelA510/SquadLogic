@@ -6,6 +6,7 @@ import { supabase } from '../lib/supabaseClient.js';
 import { logger } from '../lib/logger.js';
 import { PERMISSIONS } from '../constants/permissions.js';
 import Button from '../components/ui/Button.jsx';
+import ChangePasswordForm from '../components/settings/ChangePasswordForm.jsx';
 import InvitesSettings from '../components/settings/InvitesSettings.jsx';
 
 const getProfileForm = (user) => ({
@@ -18,7 +19,7 @@ const getProfileForm = (user) => ({
 const getErrorMessage = (error, fallback) => error?.message || fallback;
 
 export default function AccountSettingsPage() {
-  const { user, updatePassword } = useAuth();
+  const { user } = useAuth();
   const {
     organizations = [],
     currentOrganization,
@@ -30,10 +31,6 @@ export default function AccountSettingsPage() {
   const [profileForm, setProfileForm] = useState(() => getProfileForm(user));
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileMessage, setProfileMessage] = useState(null);
-
-  const [passwordForm, setPasswordForm] = useState({ password: '', confirm: '' });
-  const [passwordSaving, setPasswordSaving] = useState(false);
-  const [passwordMessage, setPasswordMessage] = useState(null);
 
   const [inviteCode, setInviteCode] = useState('');
   const [inviteSaving, setInviteSaving] = useState(false);
@@ -99,42 +96,6 @@ export default function AccountSettingsPage() {
       });
     } finally {
       setProfileSaving(false);
-    }
-  };
-
-  const handlePasswordSubmit = async (event) => {
-    event.preventDefault();
-    if (passwordSaving) return;
-
-    if (passwordForm.password !== passwordForm.confirm) {
-      setPasswordMessage({ type: 'error', text: 'Passwords do not match.' });
-      return;
-    }
-
-    if (passwordForm.password.length < 12) {
-      setPasswordMessage({ type: 'error', text: 'Password must be at least 12 characters.' });
-      return;
-    }
-
-    setPasswordSaving(true);
-    setPasswordMessage(null);
-
-    try {
-      const { error } = await updatePassword(passwordForm.password, {
-        organizationId: currentOrganization?.id,
-      });
-      if (error) throw error;
-
-      setPasswordForm({ password: '', confirm: '' });
-      setPasswordMessage({ type: 'success', text: 'Password updated.' });
-    } catch (error) {
-      logger.error('Account password update failed', error);
-      setPasswordMessage({
-        type: 'error',
-        text: getErrorMessage(error, 'Could not update password.'),
-      });
-    } finally {
-      setPasswordSaving(false);
     }
   };
 
@@ -257,38 +218,7 @@ export default function AccountSettingsPage() {
           <p className="text-sm text-text-muted mt-1">Change your account password.</p>
         </div>
 
-        <form onSubmit={handlePasswordSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <PasswordField
-            id="account-new-password"
-            label="New Password"
-            value={passwordForm.password}
-            onChange={(value) => {
-              setPasswordForm((current) => ({ ...current, password: value }));
-              setPasswordMessage(null);
-            }}
-            describedBy={passwordMessage?.type === 'error' ? 'account-password-message' : undefined}
-          />
-          <PasswordField
-            id="account-confirm-password"
-            label="Confirm Password"
-            value={passwordForm.confirm}
-            onChange={(value) => {
-              setPasswordForm((current) => ({ ...current, confirm: value }));
-              setPasswordMessage(null);
-            }}
-            describedBy={passwordMessage?.type === 'error' ? 'account-password-message' : undefined}
-          />
-          <div className="md:col-span-2 flex flex-col sm:flex-row sm:items-center gap-3">
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={passwordSaving || !passwordForm.password || !passwordForm.confirm}
-            >
-              {passwordSaving ? 'Updating Password...' : 'Update Password'}
-            </Button>
-            <StatusMessage id="account-password-message" message={passwordMessage} />
-          </div>
-        </form>
+        <ChangePasswordForm organizationId={currentOrganization?.id} />
       </section>
 
       <section className="glass-panel p-6 space-y-6" aria-labelledby="account-org-heading">
@@ -411,26 +341,6 @@ function FormField({
           {helper}
         </p>
       )}
-    </div>
-  );
-}
-
-function PasswordField({ id, label, value, onChange, describedBy }) {
-  return (
-    <div className="space-y-2">
-      <label htmlFor={id} className="block text-sm font-medium text-text-secondary">
-        {label}
-      </label>
-      <input
-        id={id}
-        type="password"
-        required
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        autoComplete="new-password"
-        aria-describedby={describedBy}
-        className="w-full glass-input"
-      />
     </div>
   );
 }

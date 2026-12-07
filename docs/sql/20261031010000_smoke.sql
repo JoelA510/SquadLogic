@@ -21,6 +21,25 @@
 
 \set ON_ERROR_STOP on
 
+-- 20261207230000 moves password validation to Auth. At head the surviving
+-- contract from this migration is anonymous signup and profile provisioning.
+SELECT md5(replace(prosrc, chr(13), '')) = 'be542a1cf4ef8cf2f7d7aa6eecc7d80d' AS delegated
+FROM pg_proc WHERE oid = 'public.check_password_length_on_auth_users()'::regprocedure
+\gset
+\if :delegated
+BEGIN;
+ALTER TABLE auth.users ALTER COLUMN encrypted_password DROP NOT NULL;
+DO $anonymous$
+DECLARE uid uuid := gen_random_uuid();
+BEGIN
+    INSERT INTO auth.users(id, is_anonymous, encrypted_password) VALUES (uid, true, NULL);
+    IF NOT EXISTS (SELECT 1 FROM public.profiles WHERE id = uid AND email IS NULL) THEN
+        RAISE EXCEPTION 'Missing anonymous profile';
+    END IF;
+END;
+$anonymous$;
+ROLLBACK;
+\else
 BEGIN;
 
 ALTER TABLE auth.users ALTER COLUMN encrypted_password DROP NOT NULL;
@@ -126,3 +145,4 @@ END;
 $$;
 
 ROLLBACK;
+\endif

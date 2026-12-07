@@ -326,6 +326,9 @@ describe('audit calls name the active organization, never the profile’s', () =
         <AccountModule />
       </Ready>
     );
+    fireEvent.change(screen.getByLabelText('Current Password'), {
+      target: { value: 'original-password' },
+    });
     fireEvent.change(screen.getByLabelText('New Password'), {
       target: { value: 'a-long-enough-password' },
     });
@@ -335,6 +338,7 @@ describe('audit calls name the active organization, never the profile’s', () =
     fireEvent.click(screen.getByRole('button', { name: 'Update Password' }));
     await waitFor(() =>
       expect(mocks.updatePassword).toHaveBeenCalledWith('a-long-enough-password', {
+        currentPassword: 'original-password',
         organizationId: ORG_B,
       })
     );

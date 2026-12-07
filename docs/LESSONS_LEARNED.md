@@ -7,6 +7,8 @@ evolves. If you are about to make a decision one of these covers, read it first.
 
 ## Security & multi-tenancy
 
+- Test password changes through Auth using an existing account and an emailed recovery link. A database fixture that writes the hash and user metadata together does not exercise the writes Auth actually makes.
+
 1. **Every `SECURITY DEFINER` function must lock its search path.** Definer
    functions in a multi-tenant schema are hijackable through the caller's
    `search_path` unless they `SET search_path = public`. The `check:advisors`

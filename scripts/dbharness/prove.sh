@@ -4842,7 +4842,7 @@ plant "M48 the purge deletes an organization that is not a demo" "$M48" \
         RETURNING demo_owner" \
   "smoke 20261030010000"
 
-# D4's password-length exemption, two plants (the smoke 20261031010000 must go red for each): the
+# D4's password-length exemption, two plants. The retirement migration checks the old body first. The
 # anonymous skip never firing (so no visitor can sign in), and the password-change test back to `<>`
 # (an anonymous user's NULL password then never differs, so their first password goes unchecked; the
 # smoke makes the column nullable, as Supabase's is, to see it).
@@ -4851,7 +4851,7 @@ plant "M49 an anonymous sign-up is refused for want of a password_length" "$M49"
         RETURN NEW;" \
   "    IF TG_OP = 'INSERT' AND NEW.is_anonymous IS TRUE AND false THEN
         RETURN NEW;" \
-  "smoke 20261031010000"
+  "applying 20261207230000_delegate_password_validation_to_auth.sql"
 
 plant "M49 an anonymous user's first password goes unchecked" "$M49" \
   "NEW.encrypted_password IS DISTINCT FROM OLD.encrypted_password) OR" \

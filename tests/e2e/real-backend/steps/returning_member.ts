@@ -85,7 +85,6 @@ Then('that administrator can sign back in with the new password', async ({ page 
   await page.locator('#email').fill(rotationEmail);
   await page.locator('#password').fill(nextPassword);
   await page.locator('button[type="submit"]').click();
-  await expect(page).toHaveURL(/\/organizations\/new$/);
-  await page.goto('/account');
+  await expect(page).toHaveURL(/\/account$/);
   await expect(page.getByLabel('Current Password', { exact: true })).toBeVisible();
 });

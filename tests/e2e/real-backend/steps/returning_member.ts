@@ -32,8 +32,8 @@ Then('I am back on my club dashboard', async ({ page }) => {
 });
 
 const rotationEmail = `rotate-${randomUUID()}@example.test`;
-const currentPassword = `Aa1-${randomUUID()}`;
-const nextPassword = `Bb2-${randomUUID()}`;
+const currentPassword = randomUUID();
+const nextPassword = randomUUID();
 
 When('an existing administrator without password metadata signs in', async ({ page }) => {
   const url = new URL(process.env.E2E_REAL_BACKEND_SUPABASE_URL ?? '');

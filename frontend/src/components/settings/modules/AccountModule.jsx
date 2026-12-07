@@ -1,48 +1,12 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { User } from 'lucide-react';
-import Button from '../../ui/Button.jsx';
+import ChangePasswordForm from '../ChangePasswordForm.jsx';
 import { useAuth } from '../../../contexts/AuthContext.jsx';
 import { useOrganization } from '../../../contexts/OrganizationContext.jsx';
 
 export default function AccountModule() {
-  const { user, updatePassword } = useAuth();
+  const { user } = useAuth();
   const { currentOrganization } = useOrganization();
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState({ type: '', text: '' });
-
-  const handlePasswordUpdate = async (e) => {
-    e.preventDefault();
-    if (newPassword !== confirmPassword) {
-      setMessage({ type: 'error', text: 'New passwords do not match' });
-      return;
-    }
-    if (newPassword.length < 12) {
-      setMessage({ type: 'error', text: 'Password must be at least 12 characters' });
-      return;
-    }
-
-    setLoading(true);
-    setMessage({ type: '', text: '' });
-
-    try {
-      // `updatePassword` writes the `auth.password_updated` audit row, to the active organization.
-      const { error } = await updatePassword(newPassword, {
-        organizationId: currentOrganization?.id,
-      });
-      if (error) throw error;
-
-      setMessage({ type: 'success', text: 'Password updated successfully' });
-      setNewPassword('');
-      setConfirmPassword('');
-    } catch (error) {
-      setMessage({ type: 'error', text: error.message || 'Failed to update password' });
-    } finally {
-      setLoading(false);
-    }
-  };
-
   return (
     <div className="space-y-6 animate-fadeIn">
       <div className="p-4 bg-bg-surface rounded-lg border border-border-subtle flex items-center gap-4">
@@ -57,64 +21,10 @@ export default function AccountModule() {
 
       <div className="border-t border-border-subtle pt-6">
         <h3 className="text-lg font-medium text-text-primary mb-4">Change Password</h3>
-        <form onSubmit={handlePasswordUpdate} className="space-y-4">
-          {message.text && (
-            <div
-              className={`p-3 rounded-lg text-sm ${
-                message.type === 'success'
-                  ? 'bg-emerald-500/10 text-status-success-text border border-emerald-500/20'
-                  : 'bg-red-500/10 text-status-error-text border border-red-500/20'
-              }`}
-            >
-              {message.text}
-            </div>
-          )}
-
-          <div>
-            <label
-              htmlFor="new-password"
-              className="block text-sm font-medium text-text-secondary mb-2"
-            >
-              New Password
-            </label>
-            <input
-              id="new-password"
-              type="password"
-              autoComplete="new-password"
-              required
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              className="w-full bg-bg-surface border border-border-subtle rounded-lg px-4 py-3 text-text-primary focus:outline-none focus:border-brand-400 transition-colors"
-              placeholder="Min. 12 characters"
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="confirm-password"
-              className="block text-sm font-medium text-text-secondary mb-2"
-            >
-              Confirm New Password
-            </label>
-            <input
-              id="confirm-password"
-              type="password"
-              autoComplete="new-password"
-              required
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              className="w-full bg-bg-surface border border-border-subtle rounded-lg px-4 py-3 text-text-primary focus:outline-none focus:border-brand-400 transition-colors"
-            />
-          </div>
-          <Button
-            type="submit"
-            variant="secondary"
-            size="sm"
-            loading={loading}
-            disabled={loading || !newPassword || !confirmPassword}
-          >
-            Update Password
-          </Button>
-        </form>
+        <ChangePasswordForm
+          organizationId={currentOrganization?.id}
+          confirmLabel="Confirm New Password"
+        />
       </div>
     </div>
   );

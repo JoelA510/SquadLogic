@@ -101,9 +101,16 @@ describe('updatePassword audit row', () => {
     await act(async () => {
       result = await seen.current.updatePassword('a-long-enough-password', {
         organizationId: ORG_B,
+        currentPassword: 'previous-example',
+        nonce: '12345678',
       });
     });
     expect(result).toEqual({ error: null });
+    expect(mocks.updateUser).toHaveBeenCalledWith({
+      password: 'a-long-enough-password',
+      current_password: 'previous-example',
+      nonce: '12345678',
+    });
     expect(audits()).toEqual([
       [
         'record_audit_event',

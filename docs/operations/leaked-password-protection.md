@@ -10,8 +10,8 @@
 > SquadLogic prod runs on the free tier, so the toggle cannot be enabled and
 > the security advisor warning is **accepted** until/unless the project moves
 > to Pro. Compensating controls in place on free tier: 12-character minimum
-> password length (auth config + `check_password_length_on_auth_users`
-> trigger) and `secure_password_change`. If the project upgrades to Pro,
+> password length in Supabase Auth, current-password verification for signed-in changes,
+> and secure password change for older sessions. If the project upgrades to Pro,
 > follow the procedure below — it is a one-click operator action; no code
 > change is required.
 

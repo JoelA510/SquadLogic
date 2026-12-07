@@ -10,7 +10,7 @@ import { sharedAppOrigin } from '../lib/sharedAppOrigin.js';
  * @property {boolean} loading
  * @property {() => Promise<any>} signOut
  * @property {(email: string, options?: { captchaToken?: string }) => Promise<{error: any}>} resetPasswordForEmail
- * @property {(password: string, options?: { organizationId?: string }) => Promise<{error: any}>} updatePassword
+ * @property {(password: string, options?: { organizationId?: string, currentPassword?: string, nonce?: string }) => Promise<{error: any}>} updatePassword
  * @property {boolean} isConfigured
  * @property {boolean} isAdmin
  */
@@ -177,13 +177,14 @@ export const AuthProvider = ({ children }) => {
   // when the caller is a member of it, else the first membership.
   /**
    * @param {string} newPassword
-   * @param {{ organizationId?: string }} [options]
+   * @param {{ organizationId?: string, currentPassword?: string, nonce?: string }} [options]
    */
-  const updatePassword = async (newPassword, { organizationId } = {}) => {
+  const updatePassword = async (newPassword, { organizationId, currentPassword, nonce } = {}) => {
     try {
       const { data, error } = await supabase.auth.updateUser({
         password: newPassword,
-        data: { password_length: newPassword.length },
+        ...(currentPassword !== undefined && { current_password: currentPassword }),
+        ...(nonce && { nonce }),
       });
       if (error) throw error;
 

@@ -34,6 +34,12 @@ league records for advertising or sell them.
 
 ## Local storage and sharing
 
+If you use both the direct installer and a packaged version on one Windows
+account, they may show the same local profiles. Installing another version
+does not create a privacy boundary or a backup. Close one version before
+opening the other. Export and verify an encrypted league file before switching
+versions or uninstalling.
+
 The app encrypts the local league database. Windows protects its key for your Windows
 account. A profile PIN or password adds another check. Without a profile lock, anyone
 using your signed-in Windows account may be able to open that profile. Use separate

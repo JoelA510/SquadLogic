@@ -76,6 +76,13 @@ Windows Server can exercise packaging. It cannot establish Windows 11 compatibil
 or Microsoft certification. Look for the separate AppCert results or an explicit
 warning when the runner lacks the kit. Retain the Windows 11 checks below.
 
+In the [v1.3.0 exercise](https://github.com/JoelA510/SquadLogic/actions/runs/49024563244)
+the packaged app could see the direct installation's profile. The original league
+still opened after MSIX removal. Treat the profiles as potentially shared. Close
+one app before opening the other and restore a verified encrypted backup into a
+new profile. The exercise used a test publisher on Windows Server. Repeat on
+Windows 11 before relying on any particular file location or removal behavior.
+
 ## Before submitting
 
 - Compare the package family, x64 architecture, version and publisher with Partner

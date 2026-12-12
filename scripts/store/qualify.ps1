@@ -60,16 +60,11 @@ function Invoke-CertificationProbe($Package) {
     $test = Start-Process $kit -ArgumentList "test -packagefullname $($Package.PackageFullName) -reportoutputpath ""$report""" -PassThru
     if (!$test.WaitForExit(600000)) { throw 'AppCert timed out.' }
     Write-Host "AppCert on Windows Server exited with $($test.ExitCode)"
-    [xml]$xml = Get-Content -LiteralPath $report -Raw
-    $results = @($xml.SelectNodes('//@RESULT | //@Result | //@result') | ForEach-Object { $_.Value })
-    foreach ($group in $results | Group-Object) {
-        if ($group.Name -match '^[a-zA-Z ]{1,30}$') { Write-Host "AppCert $($group.Name) = $($group.Count)" }
-    }
-    if ($test.ExitCode -or !$results.Count -or ($results -match 'fail') -or !($results -match '^pass(ed)?$')) {
-        throw 'Investigate failed or inconclusive AppCert report before submission.'
-    }
+    if ($test.ExitCode) { throw 'AppCert process failed.' }
+    & "$PSScriptRoot/check-report.ps1" -Report (Get-Content -LiteralPath $report -Raw)
 }
 
+& "$PSScriptRoot/check-report.Tests.ps1"
 $setup = "$qa/setup.exe"
 curl.exe --fail --location --output $setup https://github.com/JoelA510/SquadLogic/releases/download/v1.3.0/SquadLogic_1.3.0_x64-setup.exe
 if ($LASTEXITCODE -or (Get-FileHash $setup).Hash -ne 'B929360D1315A02FCD629761928CBC6DFB381238F67EFE6CA3E253EEFB3AAE5C') {

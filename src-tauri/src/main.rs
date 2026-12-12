@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::ptr::null_mut;
+mod isolation;
 mod local_archives;
 mod local_connections;
 mod local_domain;
@@ -135,7 +136,7 @@ async fn local_league_archive(
 fn pick_file(
     window: &WebviewWindow,
     selection: local_archives::FileSelection,
-) -> Result<Option<std::path::PathBuf>, String> {
+) -> Result<Option<local_archives::PickedFile>, String> {
     let (sender, receiver) = std::sync::mpsc::sync_channel(1);
     let dialog = window.clone();
     window
@@ -147,9 +148,10 @@ fn pick_file(
             let _ = sender.send(result); // A closing workspace can drop its waiting worker.
         })
         .map_err(|_| "FILE_DIALOG: Windows could not display the file picker.")?;
-    receiver
+    let finish = receiver
         .recv()
-        .map_err(|_| "FILE_DIALOG: The workspace closed before choosing a file.".to_owned())?
+        .map_err(|_| "FILE_DIALOG: The workspace closed before choosing a file.".to_owned())??;
+    finish()
 }
 
 #[tauri::command]
@@ -317,11 +319,17 @@ async fn local_deployment_connection(
     request: local_connections::Action,
 ) -> Result<serde_json::Value, String> {
     require_local_workspace(&window)?;
-    tauri::async_runtime::spawn_blocking(move||{
-        local_connections::run(&window.state::<LocalVault>(),&window.state::<local_connections::Operations>(),&session,request,|url|{
-            if launch_browser(url){Ok(())}else{Err("CONNECTION_BROWSER: Windows could not open the sign-in page. Check your default browser.".into())}
-        })
-    }).await.map_err(|_|"CONNECTION_INTERRUPTED: The connection was interrupted. Try again.".to_owned())?
+    tauri::async_runtime::spawn_blocking(move || {
+        local_connections::run(
+            &window.state::<LocalVault>(),
+            &window.state::<local_connections::Operations>(),
+            &session,
+            request,
+            |url| launch_sign_in(&window, url),
+        )
+    })
+    .await
+    .map_err(|_| "CONNECTION_INTERRUPTED: The connection was interrupted. Try again.".to_owned())?
 }
 
 #[tauri::command]
@@ -368,7 +376,7 @@ fn permit_link(url: &Url) -> bool {
 }
 
 fn open_browser(url: &Url) {
-    if !launch_browser(url) {
+    fn failed() {
         unsafe {
             MessageBoxW(
                 null_mut(),
@@ -378,7 +386,51 @@ fn open_browser(url: &Url) {
             );
         }
     }
+    match isolation::isolated() {
+        Ok(true) if url.scheme() == "https" => {
+            // Navigation callbacks are already on the UI thread. Never join here.
+            let Ok(launch) = windows::Foundation::Uri::CreateUri(&url.as_str().into())
+                .and_then(|uri| windows::System::Launcher::LaunchUriAsync(&uri))
+            else {
+                return failed();
+            };
+            tauri::async_runtime::spawn(async move {
+                if !matches!(launch.await, Ok(true)) {
+                    failed();
+                }
+            });
+        }
+        Ok(false) if launch_browser(url) => {}
+        _ => failed(),
+    }
 }
+fn launch_sign_in(window: &WebviewWindow, url: &Url) -> Result<(), String> {
+    const FAILURE: &str =
+        "CONNECTION_BROWSER: Windows could not open the sign-in page. Check your default browser.";
+    if !isolation::isolated()? {
+        return launch_browser(url)
+            .then_some(())
+            .ok_or_else(|| FAILURE.into());
+    }
+    if url.scheme() != "https" {
+        return Err(FAILURE.into());
+    }
+    let (send, receive) = std::sync::mpsc::sync_channel(1);
+    let address = windows::core::HSTRING::from(url.as_str());
+    window
+        .run_on_main_thread(move || {
+            let launch = windows::Foundation::Uri::CreateUri(&address)
+                .and_then(|uri| windows::System::Launcher::LaunchUriAsync(&uri));
+            let _ = send.send(launch); // A closing workspace can drop the waiting worker.
+        })
+        .map_err(|_| FAILURE)?;
+    let launch = receive.recv().map_err(|_| FAILURE)?.map_err(|_| FAILURE)?;
+    isolation::worker(|| launch.join())
+        .map_err(|_| FAILURE)?
+        .then_some(())
+        .ok_or_else(|| FAILURE.into())
+}
+
 fn launch_browser(url: &Url) -> bool {
     let address: Vec<u16> = url.as_str().encode_utf16().chain(Some(0)).collect();
     // ShellExecute receives one validated web URL, with no command interpreter.
@@ -397,6 +449,9 @@ fn launch_browser(url: &Url) -> bool {
 }
 
 fn main() {
+    if local_connections::handle_activation() {
+        return;
+    }
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             local_theme_preference,

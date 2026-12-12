@@ -3,6 +3,8 @@ mod alias;
 mod apply;
 pub(crate) use alias::decorate as decorate_league;
 mod attribution;
+mod broker;
+pub(crate) use broker::PickedFile;
 pub(crate) mod connected;
 mod dated_practice;
 mod encryption;
@@ -36,18 +38,14 @@ use std::{
     collections::BTreeSet,
     fs::{self, File, OpenOptions},
     io::{BufReader, Read},
-    os::windows::{
-        ffi::OsStrExt,
-        fs::{MetadataExt, OpenOptionsExt},
-    },
-    path::{Path, PathBuf},
+    os::windows::ffi::OsStrExt,
+    path::Path,
     time::{Duration, Instant},
 };
 pub(crate) use store::migrate;
 use uuid::Uuid;
 use windows_sys::Win32::Storage::FileSystem::{
-    MoveFileExW, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
-    MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+    MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
 };
 use zeroize::Zeroizing;
 
@@ -131,7 +129,7 @@ impl Staged {
 
 const FILE_ERROR:&str="ARCHIVE_IO: Windows could not finish the selected file operation. Your existing file is preserved.";
 
-fn save(path: &Path, app_root: &Path, archive: &Archive, passphrase: &str) -> Result<Value> {
+fn save(path: &PickedFile, app_root: &Path, archive: &Archive, passphrase: &str) -> Result<Value> {
     save_external(path, app_root, |file| {
         let clear = encryption::encode(archive)?;
         encryption::encrypt(clear.as_slice(), file, passphrase)
@@ -139,10 +137,13 @@ fn save(path: &Path, app_root: &Path, archive: &Archive, passphrase: &str) -> Re
 }
 
 pub(crate) fn save_external(
-    path: &Path,
+    path: &PickedFile,
     app_root: &Path,
-    write: impl FnOnce(&mut File) -> Result<()>,
+    write: impl FnOnce(&mut dyn std::io::Write) -> Result<()>,
 ) -> Result<Value> {
+    if path.brokered() {
+        return path.save(app_root, write);
+    }
     let parent = path
         .parent()
         .ok_or(FILE_ERROR)?
@@ -215,7 +216,7 @@ pub(crate) fn save_external(
     result
 }
 
-fn read_archive(path: &Path, passphrase: &str) -> Result<(Archive, String)> {
+fn read_archive(path: &PickedFile, passphrase: &str) -> Result<(Archive, String)> {
     struct HashingReader<R>(R, Sha256);
     impl<R: Read> Read for HashingReader<R> {
         fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
@@ -224,18 +225,11 @@ fn read_archive(path: &Path, passphrase: &str) -> Result<(Archive, String)> {
             Ok(count)
         }
     }
-    let file = OpenOptions::new()
-        .read(true)
-        .share_mode(FILE_SHARE_READ)
-        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-        .open(path)
-        .map_err(|_| FILE_ERROR)?;
-    let meta = file.metadata().map_err(|_| FILE_ERROR)?;
-    if !meta.is_file() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-        return Err(FILE_ERROR.into());
-    }
-    let mut reader = HashingReader(BufReader::new(file), Sha256::new());
-    let clear = encryption::decrypt(&mut reader, meta.len(), passphrase)?;
+    let (clear, digest) = path.read(|file, len| {
+        let mut reader = HashingReader(BufReader::new(file), Sha256::new());
+        let clear = encryption::decrypt(&mut reader, len, passphrase)?;
+        Ok((clear, reader.1.finalize()))
+    })?;
     let mut archive = match serde_json::from_slice::<Archive>(&clear) {
         Ok(archive) if archive.schema_version == 4 => match archive.validate() {
             Ok(()) => archive,
@@ -248,18 +242,18 @@ fn read_archive(path: &Path, passphrase: &str) -> Result<(Archive, String)> {
         Err(_) => legacy_v4::decode(&clear)?,
     };
     archive.canonicalize_exceptions()?;
-    Ok((archive, format!("{:x}", reader.1.finalize())))
+    Ok((archive, format!("{digest:x}")))
 }
 #[cfg(test)]
 fn open(path: &Path, passphrase: &str) -> Result<Archive> {
-    read_archive(path, passphrase).map(|v| v.0)
+    read_archive(&path.to_owned().into(), passphrase).map(|v| v.0)
 }
 
 pub(crate) fn run(
     vault: &LocalVault,
     session: &str,
     action: Action,
-    choose: impl FnOnce(bool) -> Result<Option<PathBuf>>,
+    choose: impl FnOnce(bool) -> Result<Option<PickedFile>>,
 ) -> Result<Value> {
     let _transfer = vault.claim_transfer()?;
     vault.with_connection(session, |_, _| Ok(()))?;

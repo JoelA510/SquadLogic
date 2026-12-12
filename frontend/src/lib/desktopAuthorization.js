@@ -69,6 +69,14 @@ export function checkedDesktopReturn(raw) {
     throw new Error(
       'The authorization response is incomplete. Start a new connection from SquadLogic.'
     );
+  // Keep the provider's redirect registration and the direct installer's loopback
+  // flow. Only the isolated client generates this versioned 32-byte nonce.
+  if (/^ac1\.[a-zA-Z0-9_-]{43}$/.test(state[0])) {
+    const target = 'tech.secureyour.squadlogic:/desktop/callback?state=' + state[0];
+    if (error[0] === 'access_denied') return target + '&error=access_denied';
+    if (code[0] && /^[a-zA-Z0-9._~-]{1,2048}$/.test(code[0])) return target + '&code=' + code[0];
+    throw new Error('The desktop response is invalid. Start a new connection from SquadLogic.');
+  }
   return url.href;
 }
 

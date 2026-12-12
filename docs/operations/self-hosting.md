@@ -158,6 +158,13 @@ the access token to verify the signed-in account and its organization membership
 registration off.
 [Configure a Supabase OAuth public client](https://supabase.com/docs/guides/auth/oauth-server/getting-started)
 
+Before testing an AppContainer build, deploy the matching desktop consent page.
+Keep the same public client and callback. For an isolated sign-in, the page
+checks the provider response and asks Windows to return to SquadLogic. Allow
+the browser to open SquadLogic only for a connection you started. If the
+request expires, cancel it in the desktop app and start again. The direct
+installer continues to receive the browser return on the local port.
+
 The bundled `frontend/public/.well-known/squadlogic-desktop.json` identifies the official service.
 For a personal deployment, replace that file with your own descriptor. Use your project’s API
 origin and the UUID of the public client you registered in that project. Deploy the file alongside

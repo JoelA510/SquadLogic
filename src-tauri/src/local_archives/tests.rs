@@ -1,5 +1,7 @@
 use super::*;
 use crate::local_domain;
+use std::{os::windows::fs::OpenOptionsExt, path::PathBuf};
+use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
 const PASSPHRASE: &str = "a separate synthetic backup secret";
 
@@ -832,7 +834,7 @@ fn a_facility_permit_and_its_replaced_file_survive_a_transfer_with_new_local_ide
     let file = f.0.join("City permit.pdf");
     let permit = |a: Value| {
         local_permits::run(&v, s, serde_json::from_value(a).unwrap(), |_| {
-            Ok(Some(file.clone()))
+            Ok(Some(file.clone().into()))
         })
         .unwrap()
     };
@@ -1793,7 +1795,7 @@ fn a_hosted_evaluation_keeps_measurements_and_the_original_clocks_in_an_independ
 
 fn archive(v: &LocalVault, session: &str, request: Value, path: &Path) -> Result<Value> {
     let action: Action = serde_json::from_value(request).unwrap();
-    run(v, session, action, |_| Ok(Some(path.to_owned())))
+    run(v, session, action, |_| Ok(Some(path.to_owned().into())))
 }
 fn export(v: &LocalVault, session: &str, league: &str, path: &Path) -> Value {
     archive(
@@ -3688,7 +3690,7 @@ fn saved_equipment_report_records_the_received_bytes_and_a_retry_never_repicks_t
         "csv".into(),
         "Earlier.csv".into(),
         "Team,Name".into(),
-        |_| Ok(Some(legacy.clone())),
+        |_| Ok(Some(legacy.clone().into())),
     )
     .unwrap();
     assert_eq!(unscoped["status"], "saved");
@@ -3698,19 +3700,20 @@ fn saved_equipment_report_records_the_received_bytes_and_a_retry_never_repicks_t
     let bytes = "Item,Quantity\r\nFlags,4\r\n";
     let name = "Equipment.csv";
     let path = f.0.join("Receiving league equipment.csv");
-    let save = |context: Value,
-                content: &str,
-                choose: &mut dyn FnMut(FileSelection) -> Result<Option<PathBuf>>| {
-        crate::local_reports::save_scoped(
-            &v,
-            s,
-            "csv".into(),
-            name.into(),
-            content.into(),
-            Some(serde_json::from_value(context).unwrap()),
-            choose,
-        )
-    };
+    let save =
+        |context: Value,
+         content: &str,
+         choose: &mut dyn FnMut(FileSelection) -> Result<Option<PickedFile>>| {
+            crate::local_reports::save_scoped(
+                &v,
+                s,
+                "csv".into(),
+                name.into(),
+                content.into(),
+                Some(serde_json::from_value(context).unwrap()),
+                choose,
+            )
+        };
     let canceled = save(first.clone(), bytes, &mut |_| Ok(None)).unwrap();
     assert_eq!(canceled["status"], "canceled");
     let log = || {
@@ -3723,7 +3726,7 @@ fn saved_equipment_report_records_the_received_bytes_and_a_retry_never_repicks_t
         .unwrap()
     };
     assert!(log()["receipts"].as_array().unwrap().is_empty());
-    let saved = save(first.clone(), bytes, &mut |_| Ok(Some(path.clone()))).unwrap();
+    let saved = save(first.clone(), bytes, &mut |_| Ok(Some(path.clone().into()))).unwrap();
     assert_eq!(saved["fileName"], "Receiving league equipment.csv");
     assert_eq!(saved["revision"], 1);
     assert_eq!(saved["byteLength"], bytes.len());
@@ -3763,7 +3766,7 @@ fn saved_equipment_report_records_the_received_bytes_and_a_retry_never_repicks_t
     assert_eq!(copied["receipts"][0]["recordedHere"], false);
     v.with_league(s,league.as_str().unwrap(),|db,_|db.execute_batch("CREATE TRIGGER simulated_full_history BEFORE INSERT ON local_operation_receipts BEGIN SELECT RAISE(ABORT,'synthetic history fault'); END;").map_err(|e|e.to_string())).unwrap();
     let another = f.0.join("Delivered with history warning.csv");
-    let landed = save(case(1), bytes, &mut |_| Ok(Some(another.clone()))).unwrap();
+    let landed = save(case(1), bytes, &mut |_| Ok(Some(another.clone().into()))).unwrap();
     assert_eq!(fs::read(&another).unwrap(), bytes.as_bytes());
     assert_eq!(landed["status"], "saved");
     assert!(landed["historyWarning"]

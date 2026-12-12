@@ -55,6 +55,17 @@ if ($result.Name -cne $fields.Name -or $result.Publisher -cne $fields.Publisher 
     throw 'Unpacked identity, version or digest mismatch.'
 }
 Assert-PackageRejected 'already exists'
+$params.Predecessor = $true
+Assert-PackageRejected 'requires the AppContainer pilot'
+$params.Predecessor = $false
+$params.AppContainer = $true
+Assert-PackageRejected 'Use the pilot identity'
+if ((Get-Content (Join-Path $BundleDirectory 'receipt.json') -Raw | ConvertFrom-Json).configuration -eq 'offline') {
+    $params.TestPackage = $false
+    Assert-PackageRejected 'newer release with the tested isolated upgrade digest'
+    $params.TestPackage = $true
+}
+$params.AppContainer = $false
 $uap10 = 'http://schemas.microsoft.com/appx/manifest/uap/windows10/10'
 [xml]$control = Get-Content -LiteralPath "$($params.OutputDirectory)/unpacked/AppxManifest.xml" -Raw
 $standard = $control.Package.Applications.Application
@@ -77,6 +88,11 @@ $pilot = & $builder @params
 [xml]$xml = Get-Content -LiteralPath "$($params.OutputDirectory)/unpacked/AppxManifest.xml" -Raw
 $app = $xml.Package.Applications.Application
 $capabilities = $xml.Package.Capabilities
+if ($app.Extensions.ChildNodes.Count -ne 1 -or $app.Extensions.Extension.Category -cne 'windows.protocol' -or
+    $app.Extensions.Extension.Protocol.Name -cne 'tech.secureyour.squadlogic' -or
+    $app.Extensions.Extension.HasAttribute('Executable') -or $standard.Extensions) {
+    throw 'Expected only the packaged return protocol on the isolated app.'
+}
 if ($pilot.TestPackage -ne $true -or $pilot.AppContainerPilot -ne $true -or
     $pilot.Path -cnotlike '*_appcontainer-test.msix' -or $pilot.ExecutableSha256 -ne $hash -or
     $xml.Package.Identity.Name -cne 'SquadLogic.AppContainerTest' -or
@@ -91,3 +107,10 @@ if ($pilot.TestPackage -ne $true -or $pilot.AppContainerPilot -ne $true -or
 }
 Write-Host 'Verified default desktop packaging and isolated AppContainer test package.'
 Write-Host 'MSIX pack, extraction, identity, digest, invalid input and overwrite checks passed.'
+# Only the unique synthetic packaging tree created by this invocation is disposable.
+$scratch = Get-Item -LiteralPath $work.FullName -Force
+if ($scratch.Parent.FullName -ne (Get-Item -LiteralPath $env:TEMP).FullName -or
+    $scratch.Name -notmatch '^squadlogic-msix-[0-9a-f-]{36}$' -or $scratch.LinkType) {
+    throw 'Unexpected temporary packaging path.'
+}
+Remove-Item -LiteralPath $scratch.FullName -Recurse -Force

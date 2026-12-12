@@ -1040,7 +1040,7 @@ mod tests {
                 &field,
                 &deputy.session,
                 serde_json::from_value(req).unwrap(),
-                |_| Ok(Some(path.clone())),
+                |_| Ok(Some(path.clone().into())),
             )
         };
         let secret = "Synthetic portable practice receipt";

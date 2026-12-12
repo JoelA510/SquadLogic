@@ -56,7 +56,7 @@ receipt, staging directory and extracted files private. Only the unsigned `.msix
 is a submission candidate. CI uses a synthetic identity with `-TestPackage` on PRs
 and uploads no package.
 
-## Separate AppContainer pilot
+## AppContainer qualification
 
 The [migration plan](../changes/2026-12-12-appcontainer.md) tracks compatibility
 separately from the current Store package. The packer accepts
@@ -65,13 +65,32 @@ separately from the current Store package. The packer accepts
 `_appcontainer-test.msix` and must stay out of Partner Center. The only declared
 capability is `internetClient` for optional connections.
 
-Run `tests/desktopMsix.Tests.ps1` as above for packaging tests. The Windows
-AppContainer pilot workflow separately installs the pinned v1.3.0 payload
-under a temporary identity on a disposable runner. It checks the native token,
-creates a synthetic local league, checks the database location and header,
-reopens the league after restart and removes the pilot. It uploads no files. The
-source receipt under `scripts/store/` is a minimal extract of run 48948260923.
-When changing the pinned release, review both digests in the test script.
+Run `tests/desktopMsix.Tests.ps1` as above for packaging tests. The desktop
+workflow tests both installed executables from its own offline build under a
+temporary identity. It checks the host token, creates a PIN-protected profile
+and league, checks the database location and header, reopens the league after
+restart and package update, and exercises encrypted save and restore. A
+separate Windows 11 Arm control uses the pinned x64 installer from run
+48948260923. That control exercises the old app under emulation. It cannot
+qualify the new executable. Neither test publishes the package.
+
+For a release after 1.3.0, use `-AppContainer` with the production identity,
+the offline handoff and its reviewed executable hash. The packer requires
+an upgrade receipt for that digest. Before changing the Store submission,
+finish the checklist below and the [migration plan](../changes/2026-12-12-appcontainer.md).
+Deploy the matching web consent page first on each deployment. Keep the
+registered loopback address. The packaged app requests an isolated return
+through the fixed `tech.secureyour.squadlogic` protocol. The initiating profile
+retains its proof key. Never log the callback. Cancel stale attempts and restart
+from the desktop. The direct desktop installer continues to use loopback.
+
+For a move from the direct installation, finish pending sync in the source
+workspace. Keep that installation intact. Export each league to an encrypted
+`.squadlogic` file outside the app, keep its passphrase separately, then open
+it as a copy in a fresh package profile. Compare the preview digest, rosters,
+schedules and permits. Reopen after restart before retiring anything. The
+copy has independent identifiers. Retain the original for history and
+connections. Never copy credentials or database files between package roots.
 
 ## Before submitting
 

@@ -1,4 +1,6 @@
+use super::broker::PickedFile;
 use std::{ffi::OsString, os::windows::ffi::OsStringExt, path::PathBuf};
+pub(crate) type Dialog = Box<dyn FnOnce() -> Result<Option<PickedFile>, String> + Send>;
 use windows_sys::Win32::{
     Foundation::HWND,
     UI::Controls::Dialogs::{
@@ -17,7 +19,7 @@ pub(crate) enum FileSelection {
 }
 /// The renderer supplies neither directories nor path fragments. Permit export suggests the
 /// previously validated filename recorded in this profile's encrypted database.
-pub(crate) fn choose(owner: HWND, selection: FileSelection) -> Result<Option<PathBuf>, String> {
+pub(crate) fn choose(owner: HWND, selection: FileSelection) -> Result<Dialog, String> {
     let save = matches!(
         selection,
         FileSelection::SaveArchive
@@ -75,6 +77,10 @@ pub(crate) fn choose(owner: HWND, selection: FileSelection) -> Result<Option<Pat
             "squadlogic",
         )
     };
+    if crate::isolation::isolated()? {
+        let (suggestion, extension) = (default.to_owned(), ext.to_owned());
+        return super::broker::pick(owner, selection, title, &suggestion, &extension, save);
+    }
     let filter: Vec<_> = filter.encode_utf16().collect();
     let title: Vec<_> = title.encode_utf16().chain(Some(0)).collect();
     let extension: Vec<_> = ext.encode_utf16().chain(Some(0)).collect();
@@ -108,7 +114,7 @@ pub(crate) fn choose(owner: HWND, selection: FileSelection) -> Result<Option<Pat
     };
     if ok == 0 {
         return if unsafe { CommDlgExtendedError() } == 0 {
-            Ok(None)
+            Ok(Box::new(|| Ok(None)))
         } else {
             Err("ARCHIVE_DIALOG: Windows could not open the file picker.".into())
         };
@@ -118,6 +124,17 @@ pub(crate) fn choose(owner: HWND, selection: FileSelection) -> Result<Option<Pat
         .position(|ch| *ch == 0)
         .ok_or("ARCHIVE_DIALOG: Windows returned an invalid archive selection.")?;
     let path = PathBuf::from(OsString::from_wide(&buffer[..end]));
+    validate(&path, &selection)?;
+    Ok(Box::new(move || Ok(Some(path.into()))))
+}
+
+pub(super) fn validate(path: &std::path::Path, selection: &FileSelection) -> Result<(), String> {
+    let template = matches!(selection, FileSelection::SaveTemplate(_));
+    let report = matches!(selection, FileSelection::SaveReport(_));
+    let permit = matches!(
+        selection,
+        FileSelection::OpenPermit | FileSelection::SavePermit(_)
+    );
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -126,7 +143,7 @@ pub(crate) fn choose(owner: HWND, selection: FileSelection) -> Result<Option<Pat
     let allowed = match selection {
         FileSelection::OpenPermit => matches!(ext.as_str(), "pdf" | "jpg" | "jpeg" | "png"),
         FileSelection::SavePermit(name) | FileSelection::SaveReport(name) => {
-            std::path::Path::new(&name)
+            std::path::Path::new(name)
                 .extension()
                 .is_some_and(|expected| expected.eq_ignore_ascii_case(&ext))
         }
@@ -138,5 +155,5 @@ pub(crate) fn choose(owner: HWND, selection: FileSelection) -> Result<Option<Pat
     if !path.is_absolute() || !allowed {
         return Err(if template{"TEMPLATE_FORMAT: Keep the selected template file extension."}else if report{"REPORT_FORMAT: Keep the selected CSV or calendar file extension."}else if permit{"PERMIT_FORMAT: Keep the recorded attachment type when saving and choose a PDF, JPEG or PNG when opening."}else{"ARCHIVE_FORMAT: Choose a file with the .squadlogic extension."}.into());
     }
-    Ok(Some(path))
+    Ok(())
 }

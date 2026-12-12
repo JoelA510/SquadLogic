@@ -1,6 +1,6 @@
 # Windows AppContainer migration
 
-Feature · December 12, 2026 · SquadLogic owner · Pilot in progress
+Feature · December 12, 2026 · SquadLogic owner · Migration in progress
 
 ## Why
 
@@ -22,16 +22,16 @@ follow-up to [C20](2026-11-23-completion.md) starts with a disposable package.
 
 ## Out of scope
 
-The pilot cannot replace a production package, install on a user's PC as part
-of a test, move profiles, change the solver, publish, or change the hosted service.
+Keep production available through qualification. No solver changes, automatic
+profile moves, copying Windows credentials or enrolling real accounts in tests.
 
 ## Against the rules
 
 No departure from [AGENTS.md](../../AGENTS.md) or [ADR 0001](../adr/0001-local-league-storage.md).
 Keep native commands local to the bundled main window. Require the active
 unlocked profile and authorized league locally. Retain RLS and RPC enforcement
-for shared data. Agree the storage design under §3 rule 14 before implementing
-changes to persistence. Use only synthetic identities and records.
+for shared data. The owner approved following the migration plan autonomously.
+Use only synthetic identities and records.
 
 ## Design
 
@@ -41,6 +41,26 @@ Inspect both the extracted manifest and the running **host** token. A sandboxed
 WebView2 renderer by itself proves nothing about its parent. Confirm that the
 fresh profile screen renders on a disposable Windows runner. Keep package files,
 signing material, profile contents and raw diagnostics off public artifacts.
+
+### Execution order
+
+1. Preserve the independent package profile root. Keep SQLCipher, DPAPI and the
+   schema unchanged. Exercise reopening, lock protection and package updates.
+   Move leagues by explicit encrypted export and preview as a copy. Keep the
+   original for history, pending sync and rollback. Never infer an empty source
+   or replay its pending operations in a different profile.
+2. Detect isolation from the host token. Use Windows file pickers and the
+   selected item for bounded reads and transacted writes. Preserve direct
+   installer semantics. Refuse private destinations and failed writes.
+3. Keep the registered OAuth redirect and PKCE exchange. Route only a marked
+   state from the hosted consent page to the packaged protocol. Bind it to an
+   outstanding attempt, handle cancellation and replay, and test an ordinary
+   install alongside the package. No new service or database permissions.
+4. Build the candidate from the reviewed source, exercise the installed MSIX
+   on disposable Windows, then qualify Windows 11 and real browser consent.
+   Deploy compatible consent first. Ship only the tested digest, with an
+   incremented Store version and manual publication held through certification.
+   Preserve the direct download and roll back independently if a check fails.
 
 ## Risks and rollback
 
@@ -61,7 +81,8 @@ interrupted upgrade with the original still readable.
 - [x] [Installed on Windows Server 2025](https://github.com/JoelA510/SquadLogic/actions/runs/49038640649).
       Fully validated the installed executable, native AppContainer token,
       enabled profile screen on two launches and removal.
-- [ ] In `scripts/desktop/check-appcontainer.ps1`, use the installed controls to
+- [x] [Verified on the disposable runner](https://github.com/JoelA510/SquadLogic/actions/runs/49039413151).
+      In `scripts/desktop/check-appcontainer.ps1`, use the installed controls to
       create a synthetic league with the default Windows account protection.
       Check the database location, reject a plaintext SQLite header, restart
       and reopen the same uniquely named profile and league.

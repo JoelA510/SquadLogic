@@ -365,3 +365,5 @@ An age exception belongs to a saved player, their registered division and their 
 - A transfer preview can already cross the network. In the Windows workspace the outgoing preview sends the proposed changes to the selected deployment for comparison. Describe that first transfer in the privacy policy. Canceling the review stops the apply step, but cannot retract the preview.
 
 - Windows can sandbox a WebView2 renderer independently of its host. Check the installed SquadLogic executable's own process token, then verify a usable application control after launch and restart. A validated MSIX alone establishes only that Windows can package the declared trust model.
+
+- Keep a Windows picker grant with its selected item. Use a transacted stream for replacement and verify that an interrupted write preserves the earlier bytes. A path alone cannot authorize a temporary file beside the user's selection.

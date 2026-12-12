@@ -14,6 +14,8 @@ use std::{
 };
 use tauri::Url;
 use zeroize::Zeroizing;
+mod packaged;
+pub(crate) use packaged::handle_activation;
 
 const BUSY: &str = "CONNECTION_CALLBACK: Another sign-in is using the desktop callback. Finish or cancel it and try again.";
 pub(super) enum ResultCode {
@@ -24,7 +26,11 @@ pub(super) enum ResultCode {
 pub(super) struct Handoff {
     pub verifier: Zeroizing<String>,
     stop: Arc<AtomicBool>,
-    result: Receiver<ResultCode>,
+    result: Return,
+}
+enum Return {
+    Browser(Receiver<ResultCode>),
+    Package(packaged::Pending),
 }
 
 fn nonce() -> Result<Zeroizing<String>, String> {
@@ -36,13 +42,24 @@ fn nonce() -> Result<Zeroizing<String>, String> {
 
 impl Handoff {
     pub fn start(project: &Project) -> Result<(Self, Url), String> {
+        if crate::isolation::isolated()? {
+            let state = format!("ac1.{}", nonce()?.as_str());
+            let (verifier, url) = Self::request(project, &state)?;
+            let result = Return::Package(packaged::Pending::new(state)?);
+            return Ok((
+                Self {
+                    verifier,
+                    stop: Arc::new(AtomicBool::new(false)),
+                    result,
+                },
+                url,
+            ));
+        }
         let listener = TcpListener::bind(("127.0.0.1", 47963)).map_err(|_| BUSY)?;
         Self::with_listener(project, listener)
     }
 
-    fn with_listener(project: &Project, listener: TcpListener) -> Result<(Self, Url), String> {
-        listener.set_nonblocking(true).map_err(|_| BUSY)?;
-        let state = nonce()?;
+    fn request(project: &Project, state: &str) -> Result<(Zeroizing<String>, Url), String> {
         let verifier = nonce()?;
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
         let mut url = Url::parse(&format!(
@@ -57,10 +74,17 @@ impl Handoff {
             // The desktop uses the access and refresh tokens. Asking for an ID
             // token would require asymmetric ID-token signing on every deployment.
             ("scope", "email"),
-            ("state", state.as_str()),
+            ("state", state),
             ("code_challenge", &challenge),
             ("code_challenge_method", "S256"),
         ]);
+        Ok((verifier, url))
+    }
+
+    fn with_listener(project: &Project, listener: TcpListener) -> Result<(Self, Url), String> {
+        listener.set_nonblocking(true).map_err(|_| BUSY)?;
+        let state = nonce()?;
+        let (verifier, url) = Self::request(project, &state)?;
         let stop = Arc::new(AtomicBool::new(false));
         let canceled = Arc::clone(&stop);
         let (send, result) = mpsc::sync_channel(1);
@@ -97,14 +121,18 @@ impl Handoff {
             Self {
                 verifier,
                 stop,
-                result,
+                result: Return::Browser(result),
             },
             url,
         ))
     }
 
-    pub fn poll(&self) -> Option<ResultCode> {
-        match self.result.try_recv() {
+    pub fn poll(&mut self) -> Option<ResultCode> {
+        let receiver = match &mut self.result {
+            Return::Browser(receiver) => receiver,
+            Return::Package(pending) => return pending.poll(),
+        };
+        match receiver.try_recv() {
             Ok(result) => Some(result),
             Err(TryRecvError::Empty) => None,
             Err(TryRecvError::Disconnected) => Some(ResultCode::Expired),

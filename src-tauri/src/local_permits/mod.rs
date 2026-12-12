@@ -3,7 +3,7 @@ pub(crate) mod pdf;
 #[cfg(test)]
 mod tests;
 use crate::{
-    local_archives::{self, FileSelection},
+    local_archives::{self, FileSelection, PickedFile},
     local_vault::LocalVault,
 };
 use chrono::NaiveDate;
@@ -14,8 +14,6 @@ use serde_json::{json, Value};
 use sha2::Digest;
 use std::{
     collections::BTreeSet,
-    io::Write,
-    path::PathBuf,
     time::{Duration, Instant},
 };
 use uuid::Uuid;
@@ -318,7 +316,7 @@ pub(crate) fn run(
     vault: &LocalVault,
     session: &str,
     action: Action,
-    choose: impl FnOnce(FileSelection) -> Result<Option<PathBuf>>,
+    choose: impl FnOnce(FileSelection) -> Result<Option<PickedFile>>,
 ) -> Result<Value> {
     let mut request = serde_json::to_value(&action).map_err(|_| INVALID)?;
     // Use distinct durable action names so audit history and archive readers recognize the

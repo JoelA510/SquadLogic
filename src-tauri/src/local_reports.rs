@@ -1,10 +1,7 @@
-use crate::local_archives::{save_external, FileSelection};
+use crate::local_archives::{save_external, FileSelection, PickedFile};
 use crate::local_vault::LocalVault;
 use serde_json::{json, Value};
-use std::{
-    io::Write,
-    path::{Path, PathBuf},
-};
+use std::path::Path;
 
 const MAX_BYTES: usize = 32 * 1024 * 1024;
 const INVALID: &str = "REPORT_INVALID: Choose a named CSV or calendar report of up to 32 MiB.";
@@ -56,7 +53,7 @@ pub(crate) fn save(
     format: String,
     suggested_name: String,
     content: String,
-    choose: impl FnOnce(FileSelection) -> Result<Option<PathBuf>, String>,
+    choose: impl FnOnce(FileSelection) -> Result<Option<PickedFile>, String>,
 ) -> Result<Value, String> {
     save_scoped(
         vault,
@@ -75,7 +72,7 @@ pub(crate) fn save_scoped(
     suggested_name: String,
     content: String,
     context: Option<crate::local_archives::ExportContext>,
-    choose: impl FnOnce(FileSelection) -> Result<Option<PathBuf>, String>,
+    choose: impl FnOnce(FileSelection) -> Result<Option<PickedFile>, String>,
 ) -> Result<Value, String> {
     validate(&format, &suggested_name, &content)?;
     let _transfer = vault.claim_transfer()?;
@@ -127,7 +124,7 @@ pub(crate) fn save_weekly_template(
     vault: &LocalVault,
     session: &str,
     format: &str,
-    choose: impl FnOnce(FileSelection) -> Result<Option<PathBuf>, String>,
+    choose: impl FnOnce(FileSelection) -> Result<Option<PickedFile>, String>,
 ) -> Result<Value, String> {
     let (name, bytes): (&str, &[u8]) = match format {
         "csv" => (

@@ -6,15 +6,25 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ExpectedSha256,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [switch]$TestPackage,
-    [switch]$AppContainerPilot
+    [switch]$AppContainerPilot,
+    [switch]$Predecessor,
+    [switch]$AppContainer
 )
 $ErrorActionPreference = 'Stop'
 if ($AppContainerPilot -and !$TestPackage) { throw 'AppContainer pilot requires -TestPackage.' }
+if ($Predecessor -and !$AppContainerPilot) { throw 'Predecessor requires the AppContainer pilot.' }
+if ($AppContainer -and $TestPackage) { throw 'Use the pilot identity for test packages.' }
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
 $version = (Get-Content "$root/package.json" -Raw | ConvertFrom-Json).version
 $receipt = Get-Content -LiteralPath (Join-Path $BundleDirectory 'receipt.json') -Raw | ConvertFrom-Json
 $exe = Join-Path $BundleDirectory 'candidate-squadlogic.exe'
 $source = $receipt.candidate.squadlogic
+if ($Predecessor) {
+    $source = $receipt.predecessor.squadlogic
+    if ([version]$source.version -ge [version]$version) { throw 'Expected an older installed build.' }
+    $version = $source.version
+    $exe = Join-Path $BundleDirectory 'predecessor-squadlogic.exe'
+}
 if ($receipt.configuration -isnot [string] -or
     ($receipt.configuration -cne 'offline' -and !($TestPackage -and $receipt.configuration -ceq 'offline-smoke'))) {
     throw 'Expected an offline build. A smoke build is only valid for a test package.'
@@ -31,6 +41,12 @@ if ($source.sha256 -isnot [string] -or $source.sha256 -ne $ExpectedSha256 -or
     throw 'Candidate digest mismatch.'
 }
 $info = (Get-Item -LiteralPath $exe).VersionInfo
+if ($AppContainer -and ([version]$version -le [version]'1.3.0' -or
+    $receipt.appContainer.installedSha256 -isnot [string] -or
+    $receipt.appContainer.installedSha256 -ne $ExpectedSha256 -or
+    $receipt.appContainer.upgrade -cne 'passed')) {
+    throw 'AppContainer requires a newer release with the tested isolated upgrade digest.'
+}
 if ($info.ProductName -cne 'SquadLogic' -or $info.ProductVersion -notin @($version, "$version.0")) {
     throw 'The application product or version does not match the release.'
 }
@@ -46,6 +62,7 @@ if ($identity -is [array] -or $identity.Name -isnot [string] -or $identity.Publi
 if ($AppContainerPilot -and $identity.Name -cne 'SquadLogic.AppContainerTest') {
     throw 'Expected the dedicated AppContainer pilot identity.'
 }
+if (!$TestPackage -and $identity.Name -eq 'SquadLogic.AppContainerTest') { throw 'A pilot identity cannot be released.' }
 $display = [Security.SecurityElement]::Escape($identity.PublisherDisplayName)
 $sdk = Get-ChildItem -LiteralPath (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin') -Directory |
     Where-Object { $_.Name -match '^10\.0\.\d+\.\d+$' -and (Test-Path "$($_.FullName)/x64/makeappx.exe") } |
@@ -67,12 +84,14 @@ try {
     }
 } finally { $logo.Dispose() }
 
-if ($AppContainerPilot) {
+if ($AppContainerPilot -or $AppContainer) {
     $namespace = 'xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"'
     $ignorable = 'uap uap10'
     $activation = 'uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="appContainer"'
     $capability = '<Capability Name="internetClient"/>'
+    $extensions = '<Extensions><uap:Extension Category="windows.protocol"><uap:Protocol Name="tech.secureyour.squadlogic"/></uap:Extension></Extensions>'
 } else {
+    $extensions = ''
     $namespace = 'xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"'
     $ignorable = 'uap rescap'
     $activation = 'EntryPoint="Windows.FullTrustApplication"'
@@ -98,6 +117,7 @@ $manifest = @"
     <Application Id="SquadLogic" Executable="SquadLogic.exe" $activation>
       <uap:VisualElements DisplayName="SquadLogic" Description="Plan league rosters, practices and games."
           BackgroundColor="transparent" Square150x150Logo="Assets\Logo150.png" Square44x44Logo="Assets\Logo44.png"/>
+      $extensions
     </Application>
   </Applications>
   <Capabilities>$capability</Capabilities>
@@ -141,5 +161,6 @@ $result = [ordered]@{
     TestPackage = [bool]$TestPackage
 }
 if ($AppContainerPilot) { $result.AppContainerPilot = $true }
+if ($AppContainer) { $result.AppContainer = $true }
 $result | ConvertTo-Json | Set-Content -LiteralPath "$output/package-receipt.json" -Encoding utf8
 [pscustomobject]$result

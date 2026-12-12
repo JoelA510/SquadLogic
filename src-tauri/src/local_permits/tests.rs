@@ -39,7 +39,7 @@ fn replacement_is_reviewed_and_the_exact_permit_reopens_after_restart() {
     );
     let save = json!({"type":"save","leagueId":l,"expectedRevision":1,"operationId":op(),"permit":{"issuer":"City","validFrom":"2027-01-01","validTo":"2027-06-30","locationIds":[site["id"]],"fieldIds":[]}});
     let action = |v| serde_json::from_value(v).unwrap();
-    let invoke = |v| run(&vault, s, action(v), |_| Ok(Some(outside.clone())));
+    let invoke = |v| run(&vault, s, action(v), |_| Ok(Some(outside.clone().into())));
     let created = invoke(save.clone()).unwrap();
     assert_eq!(invoke(save).unwrap(), created);
     let id = &created["id"];
@@ -89,7 +89,7 @@ fn replacement_is_reviewed_and_the_exact_permit_reopens_after_restart() {
         &reopened,
         &owner.session,
         action(json!({"type":"exportAttachment","leagueId":l,"permitId":id})),
-        |_| Ok(Some(export.clone())),
+        |_| Ok(Some(export.clone().into())),
     )
     .unwrap();
     assert_eq!(receipt["sha256"], digest);

@@ -2,20 +2,24 @@
 param(
     [Parameter(Mandatory)][string]$Msix,
     [Parameter(Mandatory)][string]$Publisher,
-    [Parameter(Mandatory)][ValidatePattern('^[0-9A-F]{64}$')][string]$ExpectedSha256
+    [Parameter(Mandatory)][ValidatePattern('^[0-9A-F]{64}$')][string]$ExpectedSha256,
+    [string]$Predecessor,
+    [ValidatePattern('^[0-9A-F]{64}$')][string]$PriorSha256
 )
 $ErrorActionPreference = 'Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_ACTIONS -ne 'true' -or
     $env:GITHUB_REPOSITORY -ne 'JoelA510/SquadLogic' -or !$env:RUNNER_TEMP -or $env:RUNNER_OS -ne 'Windows') {
     throw 'Requires a disposable GitHub-hosted Windows runner.'
 }
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
 Add-Type -TypeDefinition @'
 using System;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 public static class HostIsolation {
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetForegroundWindow();
     [DllImport("advapi32.dll", SetLastError = true)]
     static extern bool OpenProcessToken(IntPtr process, uint access, out SafeAccessTokenHandle token);
     [DllImport("advapi32.dll", SetLastError = true)]
@@ -53,7 +57,13 @@ function Wait-WorkspaceControl($App, [string]$Label, [Windows.Automation.Control
         if ($App.MainWindowHandle -eq [IntPtr]::Zero) { continue }
         $window = [Windows.Automation.AutomationElement]::FromHandle($App.MainWindowHandle)
         $item = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
-        if ($item -and $item.Current.IsEnabled -and !$item.Current.IsOffscreen) { return $item }
+        if ($item -and $item.Current.IsEnabled) {
+            if (!$item.Current.IsOffscreen) { return $item }
+            $scroll = $null
+            if ($item.TryGetCurrentPattern([Windows.Automation.ScrollItemPattern]::Pattern, [ref]$scroll)) {
+                $scroll.ScrollIntoView()
+            }
+        }
     } until ([DateTime]::UtcNow -gt $limit)
     throw "Expected an enabled $Label control in the installed window."
 }
@@ -68,9 +78,70 @@ function Set-WorkspaceField($App, [string]$Label, [string]$Value) {
     $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($Value)
 }
 
-function Test-IsolatedWindow($Package, [switch]$Reopen) {
+function Select-BrokeredArchive($App, [string]$Path) {
+    # The Windows broker owns the common dialog. Do not assume it shares the host PID.
+    $limit = [DateTime]::UtcNow.AddSeconds(35)
+    do {
+        Start-Sleep -Milliseconds 250
+        $handle = [HostIsolation]::GetForegroundWindow()
+        if ($handle -eq [IntPtr]::Zero -or $handle -eq $App.MainWindowHandle) { continue }
+        $dialog = [Windows.Automation.AutomationElement]::FromHandle($handle)
+        $owner = Get-Process -Id $dialog.Current.ProcessId
+        if ($owner.ProcessName -notin @('PickerHost','FilePicker','ApplicationFrameHost','explorer','RuntimeBroker','dllhost','SquadLogic')) { continue }
+        $name = [Windows.Automation.PropertyCondition]::new(
+            [Windows.Automation.AutomationElement]::NameProperty, 'File name:')
+        $field = $dialog.FindFirst([Windows.Automation.TreeScope]::Descendants, $name)
+        if (!$field -or !$field.Current.IsEnabled) { continue }
+        $edit = $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+        $field.SetFocus()
+        $edit.SetValue($Path)
+        if ($edit.Current.Value -cne $Path -or [HostIsolation]::GetForegroundWindow() -ne $handle) {
+            throw 'The selected archive path or focused dialog changed.'
+        }
+        [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+        return
+    } until ([DateTime]::UtcNow -gt $limit)
+    throw 'Windows did not display a brokered file selection dialog.'
+}
+
+function Test-ArchiveRoundTrip($App) {
+    $archive = Join-Path ([Environment]::GetFolderPath('MyDocuments')) ("Test-" + [guid]::NewGuid() + ".squadlogic")
+    if (Test-Path -LiteralPath $archive) { throw 'Archive location already in use.' }
+    $secret = [guid]::NewGuid().ToString('N')
+    $link = Wait-WorkspaceControl $App 'League file' ([Windows.Automation.ControlType]::Hyperlink)
+    $link.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Invoke-WorkspaceButton $App 'Export league file'
+    Set-WorkspaceField $App 'Archive passphrase' $secret
+    Set-WorkspaceField $App 'Confirm archive passphrase' $secret
+    Invoke-WorkspaceButton $App 'Choose where to save'
+    Select-BrokeredArchive $App $archive
+    $limit = [DateTime]::UtcNow.AddSeconds(40)
+    do {
+        Start-Sleep -Milliseconds 300
+        $saved = Get-Item -LiteralPath $archive -ErrorAction SilentlyContinue
+    } until ($saved.Length -gt 54 -or [DateTime]::UtcNow -gt $limit)
+    if ($saved.Length -le 54) { throw 'Expected a populated league archive.' }
+    $header = Get-Content -LiteralPath $archive -Encoding Byte -TotalCount 8
+    if ([Text.Encoding]::ASCII.GetString($header) -cne 'SQUADARC') { throw 'Expected an encrypted archive.' }
+    $digest = (Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant()
+    Invoke-WorkspaceButton $App "Active League: $leagueName"
+    $all = Wait-WorkspaceControl $App 'All local leagues' ([Windows.Automation.ControlType]::MenuItem)
+    $all.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Invoke-WorkspaceButton $App 'Open league file as a copy'
+    Set-WorkspaceField $App 'Archive passphrase' $secret
+    Invoke-WorkspaceButton $App 'Choose file to preview'
+    Select-BrokeredArchive $App $archive
+    [void](Wait-WorkspaceControl $App $digest ([Windows.Automation.ControlType]::Text))
+    Invoke-WorkspaceButton $App 'Create independent copy'
+    [void](Wait-WorkspaceControl $App "Active League: $leagueName (copy)" ([Windows.Automation.ControlType]::Button))
+    if ((Get-FileHash -LiteralPath $archive).Hash -ne $digest) { throw 'Import changed the backup.' }
+    Remove-Item -LiteralPath $archive
+    Write-Host 'Verified encrypted file save, preview digest and independent copy via Windows pickers.'
+}
+
+function Test-IsolatedWindow($Package, [string]$Digest, [switch]$Reopen, [switch]$Archive) {
     $target = Join-Path $Package.InstallLocation 'SquadLogic.exe'
-    if ((Get-FileHash -LiteralPath $target).Hash -ne $ExpectedSha256) { throw 'Installed payload mismatch.' }
+    if ((Get-FileHash -LiteralPath $target).Hash -ne $Digest) { throw 'Installed payload mismatch.' }
     if (Get-Process -Name SquadLogic -ErrorAction SilentlyContinue) { throw 'App already running.' }
     Start-Process explorer.exe -ArgumentList "shell:AppsFolder\$($Package.PackageFamilyName)!SquadLogic"
     $limit = [DateTime]::UtcNow.AddSeconds(45)
@@ -83,10 +154,16 @@ function Test-IsolatedWindow($Package, [switch]$Reopen) {
     Write-Host 'Verified the installed SquadLogic executable and its AppContainer token.'
     if ($Reopen) {
         Invoke-WorkspaceButton $app $profileName
+        Set-WorkspaceField $app 'PIN or password' $pin
+        Invoke-WorkspaceButton $app 'Unlock profile'
         Invoke-WorkspaceButton $app $leagueName
     } else {
         Invoke-WorkspaceButton $app 'Create local profile'
         Set-WorkspaceField $app 'Profile name' $profileName
+        $lock = Wait-WorkspaceControl $app 'Profile lock' ([Windows.Automation.ControlType]::ComboBox)
+        $lock.SetFocus()
+        [System.Windows.Forms.SendKeys]::SendWait('{HOME}{DOWN}')
+        Set-WorkspaceField $app 'PIN (at least 6 digits)' $pin
         Invoke-WorkspaceButton $app 'Create profile'
         Invoke-WorkspaceButton $app 'Create league'
         Set-WorkspaceField $app 'League name' $leagueName
@@ -95,20 +172,24 @@ function Test-IsolatedWindow($Package, [switch]$Reopen) {
     }
     [void](Wait-WorkspaceControl $app "Active League: $leagueName" ([Windows.Automation.ControlType]::Button))
     Write-Host "Verified the active synthetic league. Reopened = $([bool]$Reopen)"
+    if ($Archive) { Test-ArchiveRoundTrip $app }
     if (!$app.CloseMainWindow() -or !$app.WaitForExit(20000) -or $app.ExitCode -ne 0) {
         throw 'App did not exit cleanly.'
     }
 }
 
 $profileName = 'Test office ' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+$pin = [string](Get-Random -Minimum 100000 -Maximum 1000000)
 $leagueName = 'Test league ' + [guid]::NewGuid().ToString('N').Substring(0, 8)
 $name = 'SquadLogic.AppContainerTest'
 if (Get-AppxPackage -Name $name) { throw 'Pilot identity already registered.' }
-Add-AppxPackage -Path $Msix
+$first = if ($Predecessor) { $Predecessor } else { $Msix }
+$firstHash = if ($Predecessor) { $PriorSha256 } else { $ExpectedSha256 }
+Add-AppxPackage -Path $first
 $package = Get-AppxPackage -Name $name
 if (@($package).Count -ne 1 -or $package.Publisher -ne $Publisher) { throw 'Unexpected package identity.' }
 try {
-    Test-IsolatedWindow $package
+    Test-IsolatedWindow $package $firstHash
     $data = Join-Path $env:LOCALAPPDATA "Packages\$($package.PackageFamilyName)"
     $databases = @(Get-ChildItem -LiteralPath $data -Recurse -File -Filter league.sqlite3 -Force)
     if ($databases.Count -ne 1 -or $databases[0].Length -lt 16 -or
@@ -121,7 +202,22 @@ try {
         throw 'Unexpected plaintext SQLite header.'
     }
     Write-Host 'Verified the database location and absence of the plaintext SQLite header.'
-    Test-IsolatedWindow $package -Reopen
+    Test-IsolatedWindow $package $firstHash -Reopen
+    if ($Predecessor) {
+        $before = $package
+        Add-AppxPackage -Path $Msix
+        $package = Get-AppxPackage -Name $name
+        if (@($package).Count -ne 1 -or $package.PackageFamilyName -cne $before.PackageFamilyName -or
+            [version]$package.Version -le [version]$before.Version) {
+            throw 'Expected a newer package in the same family.'
+        }
+        Test-IsolatedWindow $package $ExpectedSha256 -Reopen -Archive
+        if (!(Test-Path -LiteralPath $databases[0].FullName -PathType Leaf) -or
+            @(Get-ChildItem -LiteralPath $data -Recurse -File -Filter league.sqlite3 -Force).Count -ne 1) {
+            throw 'Upgrade changed the profile location.'
+        }
+        Write-Host 'Reopened the same PIN-protected profile and league after the installed package update.'
+    }
 } finally {
     Remove-AppxPackage -Package $package.PackageFullName
     if (Get-AppxPackage -Name $name) { throw 'Pilot still registered.' }

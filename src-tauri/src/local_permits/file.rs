@@ -1,13 +1,5 @@
 use super::*;
-use std::{
-    fs::OpenOptions,
-    io::Read,
-    os::windows::fs::{MetadataExt, OpenOptionsExt},
-    path::Path,
-};
-use windows_sys::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
-};
+use std::{io::Read, path::Path};
 
 pub const MAX: usize = 10 * 1024 * 1024;
 const INVALID: &str = "PERMIT_FILE: Choose a PDF, JPEG or PNG facility permit of up to 10 MiB.";
@@ -81,24 +73,20 @@ fn media_type(bytes: &[u8]) -> Option<&'static str> {
         None
     }
 }
-pub(super) fn read(path: &Path) -> Result<(Attachment, Zeroizing<Vec<u8>>)> {
-    let file = OpenOptions::new()
-        .read(true)
-        .share_mode(FILE_SHARE_READ)
-        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-        .open(path)
-        .map_err(|_| "PERMIT_IO: Windows could not open the selected permit.")?;
-    let meta = file.metadata().map_err(|_| INVALID)?;
-    if !meta.is_file()
-        || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-        || !(1..=MAX as u64).contains(&meta.len())
-    {
-        return Err(INVALID.into());
-    }
-    let mut data = Zeroizing::new(Vec::with_capacity(meta.len() as usize));
-    file.take(MAX as u64 + 1)
-        .read_to_end(&mut data)
-        .map_err(|_| INVALID)?;
+pub(super) fn read(path: &PickedFile) -> Result<(Attachment, Zeroizing<Vec<u8>>)> {
+    let data = path.read(|file, len| {
+        if !(1..=MAX as u64).contains(&len) {
+            return Err(INVALID.into());
+        }
+        let mut data = Zeroizing::new(Vec::with_capacity(len as usize));
+        file.take(MAX as u64 + 1)
+            .read_to_end(&mut data)
+            .map_err(|_| INVALID)?;
+        if data.len() as u64 != len {
+            return Err(INVALID.into());
+        }
+        Ok(data)
+    })?;
     let info = Attachment {
         name: path
             .file_name()

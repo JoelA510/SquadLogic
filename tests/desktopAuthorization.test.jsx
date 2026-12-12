@@ -29,6 +29,27 @@ const options = {
   returnToApp: vi.fn(),
 };
 describe('desktop OAuth consent', () => {
+  it('routes only validated package returns to the fixed Windows protocol', () => {
+    const marker = 'ac1.' + 'b'.repeat(43);
+    const target = 'tech.secureyour.squadlogic:/desktop/callback?state=' + marker;
+    const source = redirect + '?state=' + marker;
+    expect(checkedDesktopReturn(source + '&code=approved')).toBe(target + '&code=approved');
+    expect(checkedDesktopReturn(source + '&error=access_denied&error_description=declined')).toBe(
+      target + '&error=access_denied'
+    );
+    for (const bad of [
+      source + '&code=approved&state=' + marker,
+      source + '&code=bad%22value',
+      source + '&code=' + 'a'.repeat(2049),
+      source + '&error=other',
+      target + '&code=approved',
+      source.replace('127.0.0.1', 'localhost') + '&code=approved',
+    ]) {
+      expect(() => checkedDesktopReturn(bad)).toThrow();
+    }
+    const legacy = redirect + '?state=' + state + '&code=abc';
+    expect(checkedDesktopReturn(legacy)).toBe(legacy);
+  });
   it('uses only one well-formed provider authorization request', () => {
     expect(authorizationRequestId('?authorization_id=' + authorizationId)).toBe(authorizationId);
     expect(

@@ -219,7 +219,7 @@ mod tests {
                 &owner,
                 &a.session,
                 serde_json::from_value(action).unwrap(),
-                |_| Ok(Some(file.clone())),
+                |_| Ok(Some(file.clone().into())),
             )
             .unwrap()
         };

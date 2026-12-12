@@ -1,4 +1,5 @@
 mod callback;
+pub(crate) use callback::handle_activation;
 mod checkpoint;
 mod checkpoint_schema;
 #[cfg(test)]
@@ -261,7 +262,7 @@ enum Decision {
 fn poll(vault: &LocalVault, session: &str, id: Uuid, provider: &Provider) -> Reply {
     let outcome=vault.with_deployment(session,|db,state|{
         let a=active(state,id)?;
-        match &a.stage{
+        match &mut a.stage{
             Stage::Done{connection_id,..}=>Ok(Decision::Reply(json!({"status":"connected","connection":store::find(db,*connection_id)?.view(true,true)}))),
             Stage::Choosing(grant)=>Ok(Decision::Choosing(a.project.clone(),grant.clone())),
             Stage::Waiting(listener)=>match listener.poll(){

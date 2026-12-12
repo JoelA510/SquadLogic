@@ -16,7 +16,7 @@ permissions: {}
 jobs:
   isolated:
     name: Verify isolated desktop activation
-    runs-on: windows-2025
+    runs-on: windows-11-arm
     timeout-minutes: 12
     permissions:
       contents: read

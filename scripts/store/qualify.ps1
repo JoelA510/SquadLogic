@@ -13,6 +13,8 @@ foreach ($path in (Split-Path $direct), "$env:LOCALAPPDATA/tech.secureyour.squad
     if (Test-Path -LiteralPath $path) { throw 'Requires a fresh profile.' }
 }
 
+. "$PSScriptRoot/runtime.ps1"
+
 function Invoke-Workspace([string]$Phase, $Package) {
     Write-Host "Testing $Phase"
     $target = if ($Package) { Join-Path $Package.InstallLocation 'SquadLogic.exe' } else { $direct }
@@ -24,8 +26,10 @@ function Invoke-Workspace([string]$Phase, $Package) {
     if (!(Test-Path $policy)) { [void](New-Item -Path $policy -Force) }
     $flags = "--remote-debugging-port=$port --remote-debugging-address=127.0.0.1 --disable-background-networking"
     [void](New-ItemProperty -LiteralPath $policy -Name 'squadlogic.exe' -PropertyType String -Value $flags)
+    $trace = "workspace-$Phase"
     $app = $null
     try {
+        Register-CimIndicationEvent -Query 'SELECT * FROM Win32_ProcessStartTrace' -SourceIdentifier $trace
         if ($Package) {
             Start-Process explorer.exe -ArgumentList "shell:AppsFolder\$($Package.PackageFamilyName)!SquadLogic"
         } else {
@@ -38,15 +42,24 @@ function Invoke-Workspace([string]$Phase, $Package) {
                 Where-Object { $_.Path -eq $target -and $_.MainWindowHandle -ne 0 }
         } until ($app -or [DateTime]::UtcNow -gt $deadline)
         if (@($app).Count -ne 1) { throw "Expected one window for $Phase." }
+        $perMonitorV2 = [SquadLogicDpi]::PerMonitorV2($app.MainWindowHandle)
         node "$PSScriptRoot/workspace.mjs" $Phase $port $app.Id $qa
         if ($LASTEXITCODE) { throw "Workspace check failed for $Phase." }
     } finally {
         Remove-ItemProperty -LiteralPath $policy -Name 'squadlogic.exe'
-        if ($app) {
-            [void]$app.CloseMainWindow()
-            if (!$app.WaitForExit(15000)) { throw 'Window did not close.' }
+        try {
+            if ($app) {
+                [void]$app.CloseMainWindow()
+                if (!$app.WaitForExit(15000)) { throw 'Window did not close.' }
+                Start-Sleep -Seconds 2
+                $starts = @(Get-Event -SourceIdentifier $trace | ForEach-Object { $_.SourceEventArgs.NewEvent })
+            }
+        } finally {
+            if (Get-EventSubscriber | Where-Object SourceIdentifier -eq $trace) { Unregister-Event -SourceIdentifier $trace }
+            if (Get-Event | Where-Object SourceIdentifier -eq $trace) { Remove-Event -SourceIdentifier $trace }
         }
     }
+    Assert-WorkspaceRuntime -AppId $app.Id -Starts $starts -PerMonitorV2 $perMonitorV2
 }
 
 function Invoke-CertificationProbe($Package) {
@@ -69,6 +82,7 @@ function Invoke-CertificationProbe($Package) {
     & "$PSScriptRoot/check-report.ps1" -Report (Get-Content -LiteralPath $report -Raw)
 }
 
+& "$PSScriptRoot/runtime.Tests.ps1"
 & "$PSScriptRoot/check-report.Tests.ps1"
 $setup = "$qa/setup.exe"
 curl.exe --fail --location --output $setup https://github.com/JoelA510/SquadLogic/releases/download/v1.3.0/SquadLogic_1.3.0_x64-setup.exe

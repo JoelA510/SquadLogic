@@ -20,6 +20,16 @@ request elevation. The package relies on an existing WebView2 runtime. The direc
 installer bundles its own runtime installer. Check runtime availability separately
 for the Store channel.
 
+The [Windows capability rules](https://learn.microsoft.com/windows/apps/package-and-deploy/app-capability-declarations)
+require that capability for the current entry point. MakeAppx rejected a copy
+without it. A separate AppContainer manifest passed packaging, which says nothing
+about compatibility. Browser sign-in receives a local callback from the default
+browser. The [loopback rules](https://learn.microsoft.com/windows/apps/develop/communication/interprocess-communication#loopback)
+prevent assuming that an arbitrary browser can reach an isolated app. Changing
+the trust model requires a sign-in design and verified access to existing encrypted
+profiles, file selections, backups and connected deployments. Do not require users
+to change firewall rules or grant broad file access.
+
 ## Build from an approved receipt
 
 Use PowerShell 7 on Windows with the x64 [Windows SDK packaging tools](https://learn.microsoft.com/en-us/windows/msix/package/create-app-package-with-makeappx-tool).
@@ -79,6 +89,13 @@ reads the PR head commit or dispatched tip and retains a CMS-encrypted XML file
 for one day. Without the trailer, only the summary counts leave the runner.
 Decrypt locally with Git for Windows OpenSSL (`cms -decrypt -binary -inform DER`).
 Never include the report or its diagnostic details in public review comments.
+
+The offline exercise compares each real window with the PerMonitorV2 context
+and traces process starts through shutdown. It requires the app start and a
+WebView2 child and rejects unexpected descendant names. No process arguments
+are recorded. This covers offline use only. Review browser sign-in separately.
+Keep the original AppCert verdict. Review [required and optional tests](https://learn.microsoft.com/windows/uwp/debug-test-perf/windows-desktop-bridge-app-tests)
+alongside the runtime evidence before deciding whether to submit.
 
 Windows Server can exercise packaging. It cannot establish Windows 11 compatibility
 or Microsoft certification. Look for the separate AppCert results or an explicit

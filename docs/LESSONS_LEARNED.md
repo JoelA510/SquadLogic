@@ -365,3 +365,5 @@ An age exception belongs to a saved player, their registered division and their 
 - A transfer preview can already cross the network. In the Windows workspace the outgoing preview sends the proposed changes to the selected deployment for comparison. Describe that first transfer in the privacy policy. Canceling the review stops the apply step, but cannot retract the preview.
 
 - An MSIX and a direct installer can ship identical executables but expose different profile locations. Test encrypted copies in both directions with disposable profiles. Reopen the original after package removal and compare saved team assignments and games, beyond checking record totals.
+
+- For a packaged Windows application, verify the actual window DPI context and observe process starts during installed tests. A static scanner can miss runtime configuration or flag references that the exercised path never uses. Preserve its original report and distinguish required tests from optional diagnostics.

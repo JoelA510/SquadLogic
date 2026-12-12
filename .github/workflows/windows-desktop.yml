@@ -8,6 +8,7 @@ on:
       - 'src-tauri/**'
       - 'scripts/desktop/**'
       - 'tests/desktopProfileProof.Tests.ps1'
+      - 'tests/desktopMsix.Tests.ps1'
       - 'tests/desktopPackaging.test.js'
       - 'scripts/runViteWithPersistenceEndpoint.js'
       - 'scripts/configurePersistenceEndpoint.js'
@@ -100,6 +101,10 @@ jobs:
       - name: Install and exercise a local workspace with no cloud credentials
         if: github.event_name == 'pull_request'
         run: ./scripts/desktop/windows-pilot.ps1 -BundleDirectory "$env:RUNNER_TEMP/pilot/files" -OfflineSmoke -VerifySecondUser
+
+      - name: Pack and inspect a test MSIX with a synthetic publisher
+        if: github.event_name == 'pull_request'
+        run: ./tests/desktopMsix.Tests.ps1 -BundleDirectory "$env:RUNNER_TEMP/pilot/files"
 
       - name: Build and exercise the private offline candidate
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.workspace == 'offline'

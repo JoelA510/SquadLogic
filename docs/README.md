@@ -5,6 +5,8 @@
 
 [Windows setup and download guide](windows.md) covers local profiles, league backups and optional connections.
 
+[Windows privacy policy](windows-privacy.md) · [Code signing policy](code-signing.md) · [Store packaging](operations/windows-store.md)
+
 ## Reading Path for New Contributors
 
 1. Start with [`architecture/system-overview.md`](architecture/system-overview.md) — technology stack and top-level diagram.

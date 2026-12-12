@@ -361,3 +361,5 @@ An age exception belongs to a saved player, their registered division and their 
 - A division name can supply its numeric age limits. When syncing a rename, compare those effective limits before treating the write as a change to an existing birthdate window. Exercise the populated season as well as the empty one.
 
 - A hosted release and a downloadable installer have separate evidence. Pin the installer independently of the web version. Verify a signed-out download against the tested file before advertising it. A matching digest checks file integrity. Publisher identity requires separate evidence. Keep the signature status visible wherever users download the installer.
+
+- A transfer preview can already cross the network. In the Windows workspace the outgoing preview sends the proposed changes to the selected deployment for comparison. Describe that first transfer in the privacy policy. Canceling the review stops the apply step, but cannot retract the preview.

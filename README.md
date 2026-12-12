@@ -122,6 +122,8 @@ npm run frontend:build
 
 ### Windows desktop
 
+[Windows privacy policy](docs/windows-privacy.md) · [Code signing policy](docs/code-signing.md)
+
 The local Windows 11 x64 workspace supports profiles, season administration and encrypted league
 backups without an online account. Connecting to an organization is optional. See the
 [Windows setup and download guide](docs/windows.md) for availability and local data handling.

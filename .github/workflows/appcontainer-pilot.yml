@@ -1,0 +1,29 @@
+name: Windows AppContainer pilot
+
+on:
+  push:
+    branches: [codex/appcontainer-pilot]
+    paths:
+      - '.github/workflows/appcontainer-pilot.yml'
+      - 'scripts/desktop/*appcontainer*.ps1'
+      - 'scripts/desktop/build-msix.ps1'
+      - 'scripts/store/receipt.json'
+      - 'tests/desktopMsix.Tests.ps1'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  isolated:
+    name: Verify isolated desktop activation
+    runs-on: windows-2025
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Exercise the pinned v1.3.0 executable with a disposable identity
+        shell: pwsh
+        run: ./scripts/desktop/test-appcontainer.ps1

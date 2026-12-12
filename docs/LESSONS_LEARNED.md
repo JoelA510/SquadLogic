@@ -363,3 +363,5 @@ An age exception belongs to a saved player, their registered division and their 
 - A hosted release and a downloadable installer have separate evidence. Pin the installer independently of the web version. Verify a signed-out download against the tested file before advertising it. A matching digest checks file integrity. Publisher identity requires separate evidence. Keep the signature status visible wherever users download the installer.
 
 - A transfer preview can already cross the network. In the Windows workspace the outgoing preview sends the proposed changes to the selected deployment for comparison. Describe that first transfer in the privacy policy. Canceling the review stops the apply step, but cannot retract the preview.
+
+- Windows can sandbox a WebView2 renderer independently of its host. Check the installed SquadLogic executable's own process token, then verify a usable application control after launch and restart. A validated MSIX alone establishes only that Windows can package the declared trust model.

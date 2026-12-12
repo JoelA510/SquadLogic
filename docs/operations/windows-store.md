@@ -56,6 +56,22 @@ receipt, staging directory and extracted files private. Only the unsigned `.msix
 is a submission candidate. CI uses a synthetic identity with `-TestPackage` on PRs
 and uploads no package.
 
+## Separate AppContainer pilot
+
+The [migration plan](../changes/2026-12-12-appcontainer.md) tracks compatibility
+separately from the current Store package. The packer accepts
+`-TestPackage -AppContainerPilot` only with the synthetic package name
+`SquadLogic.AppContainerTest`. Use a disposable publisher. The output ends in
+`_appcontainer-test.msix` and must stay out of Partner Center. The only declared
+capability is `internetClient` for optional connections.
+
+Run `tests/desktopMsix.Tests.ps1` as above for packaging tests. The Windows
+AppContainer pilot workflow separately installs the pinned v1.3.0 payload
+under a temporary identity on a disposable runner. It checks the native token
+and the profile screen twice and removes the pilot. It uploads no files. The
+source receipt under `scripts/store/` is a minimal extract of run 48948260923.
+When changing the pinned release, review both digests in the test script.
+
 ## Before submitting
 
 - Compare the package family, x64 architecture, version and publisher with Partner

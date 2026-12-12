@@ -5,9 +5,11 @@ param(
     [Parameter(Mandatory)][string]$IdentityFile,
     [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ExpectedSha256,
     [Parameter(Mandatory)][string]$OutputDirectory,
-    [switch]$TestPackage
+    [switch]$TestPackage,
+    [switch]$AppContainerPilot
 )
 $ErrorActionPreference = 'Stop'
+if ($AppContainerPilot -and !$TestPackage) { throw 'AppContainer pilot requires -TestPackage.' }
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
 $version = (Get-Content "$root/package.json" -Raw | ConvertFrom-Json).version
 $receipt = Get-Content -LiteralPath (Join-Path $BundleDirectory 'receipt.json') -Raw | ConvertFrom-Json
@@ -41,6 +43,9 @@ if ($identity -is [array] -or $identity.Name -isnot [string] -or $identity.Publi
     !$identity.PublisherDisplayName.Trim() -or $identity.PublisherDisplayName -match '[\x00-\x1f]') {
     throw 'Invalid Store identity. Copy the three fields from Partner Center.'
 }
+if ($AppContainerPilot -and $identity.Name -cne 'SquadLogic.AppContainerTest') {
+    throw 'Expected the dedicated AppContainer pilot identity.'
+}
 $display = [Security.SecurityElement]::Escape($identity.PublisherDisplayName)
 $sdk = Get-ChildItem -LiteralPath (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin') -Directory |
     Where-Object { $_.Name -match '^10\.0\.\d+\.\d+$' -and (Test-Path "$($_.FullName)/x64/makeappx.exe") } |
@@ -62,12 +67,23 @@ try {
     }
 } finally { $logo.Dispose() }
 
+if ($AppContainerPilot) {
+    $namespace = 'xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"'
+    $ignorable = 'uap uap10'
+    $activation = 'uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="appContainer"'
+    $capability = '<Capability Name="internetClient"/>'
+} else {
+    $namespace = 'xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"'
+    $ignorable = 'uap rescap'
+    $activation = 'EntryPoint="Windows.FullTrustApplication"'
+    $capability = '<rescap:Capability Name="runFullTrust"/>'
+}
 $manifest = @"
 <?xml version="1.0" encoding="utf-8"?>
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
     xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
-    xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-    IgnorableNamespaces="uap rescap">
+    $namespace
+    IgnorableNamespaces="$ignorable">
   <Identity Name="$($identity.Name)" Publisher="$($identity.Publisher)" Version="$version.0" ProcessorArchitecture="x64"/>
   <Properties>
     <DisplayName>SquadLogic</DisplayName>
@@ -79,16 +95,16 @@ $manifest = @"
   </Dependencies>
   <Resources><Resource Language="en-US"/></Resources>
   <Applications>
-    <Application Id="SquadLogic" Executable="SquadLogic.exe" EntryPoint="Windows.FullTrustApplication">
+    <Application Id="SquadLogic" Executable="SquadLogic.exe" $activation>
       <uap:VisualElements DisplayName="SquadLogic" Description="Plan league rosters, practices and games."
           BackgroundColor="transparent" Square150x150Logo="Assets\Logo150.png" Square44x44Logo="Assets\Logo44.png"/>
     </Application>
   </Applications>
-  <Capabilities><rescap:Capability Name="runFullTrust"/></Capabilities>
+  <Capabilities>$capability</Capabilities>
 </Package>
 "@
 [IO.File]::WriteAllText("$stage/AppxManifest.xml", $manifest)
-$suffix = if ($TestPackage) { 'test' } else { 'unsigned' }
+$suffix = if ($AppContainerPilot) { 'appcontainer-test' } elseif ($TestPackage) { 'test' } else { 'unsigned' }
 $file = "$output/SquadLogic_$version.0_x64_$suffix.msix"
 & $makeappx pack /d $stage /p $file /h SHA256 /no | Out-Host
 if ($LASTEXITCODE -ne 0) { throw 'MakeAppx could not validate and pack the desktop app.' }
@@ -101,7 +117,9 @@ $actual = @(Get-ChildItem -LiteralPath $check -File -Force -Recurse | ForEach-Ob
     [IO.Path]::GetRelativePath($check, $_.FullName)
 })
 if (Compare-Object $expected $actual -CaseSensitive) { throw 'Unexpected files in the MSIX.' }
-[xml]$xml = Get-Content -LiteralPath "$check/AppxManifest.xml" -Raw
+$extracted = Get-Content -LiteralPath "$check/AppxManifest.xml" -Raw
+if ($extracted -cne $manifest) { throw 'Packaged manifest differs from the requested manifest.' }
+[xml]$xml = $extracted
 $pkg = $xml.Package
 $hash = (Get-FileHash -LiteralPath "$check/SquadLogic.exe").Hash
 if ($hash -ne $ExpectedSha256 -or $pkg.Identity.Name -cne $identity.Name -or
@@ -122,5 +140,6 @@ $result = [ordered]@{
     Sdk = $sdk.Name
     TestPackage = [bool]$TestPackage
 }
+if ($AppContainerPilot) { $result.AppContainerPilot = $true }
 $result | ConvertTo-Json | Set-Content -LiteralPath "$output/package-receipt.json" -Encoding utf8
 [pscustomobject]$result

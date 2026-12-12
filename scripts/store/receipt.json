@@ -1,0 +1,14 @@
+{
+  "commit": "48a98cc918d7673668d872d0d90673874054e527",
+  "configuration": "offline",
+  "installedSmoke": "passed",
+  "tools": {
+    "architecture": "X64"
+  },
+  "candidate": {
+    "squadlogic": {
+      "version": "1.3.0",
+      "sha256": "413EC106807B195260401C432FDF55E4C4E99E2B9D4B5CDCAF497488A5026C57"
+    }
+  }
+}

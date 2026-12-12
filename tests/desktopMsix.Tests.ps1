@@ -55,4 +55,39 @@ if ($result.Name -cne $fields.Name -or $result.Publisher -cne $fields.Publisher 
     throw 'Unpacked identity, version or digest mismatch.'
 }
 Assert-PackageRejected 'already exists'
+$uap10 = 'http://schemas.microsoft.com/appx/manifest/uap/windows10/10'
+[xml]$control = Get-Content -LiteralPath "$($params.OutputDirectory)/unpacked/AppxManifest.xml" -Raw
+$standard = $control.Package.Applications.Application
+if ($standard.EntryPoint -cne 'Windows.FullTrustApplication' -or
+    $standard.HasAttribute('TrustLevel', $uap10) -or
+    $control.Package.Capabilities.ChildNodes.Count -ne 1 -or
+    $control.Package.Capabilities.Capability.Name -cne 'runFullTrust') {
+    throw 'Default packaging changed its desktop activation contract.'
+}
+
+$params.OutputDirectory = Join-Path $work 'pilot'
+$params.AppContainerPilot = $true
+Assert-PackageRejected 'pilot identity'
+$fields.Name = 'SquadLogic.AppContainerTest'
+$fields | ConvertTo-Json | Set-Content -LiteralPath $identity
+$params.TestPackage = $false
+Assert-PackageRejected 'requires -TestPackage'
+$params.TestPackage = $true
+$pilot = & $builder @params
+[xml]$xml = Get-Content -LiteralPath "$($params.OutputDirectory)/unpacked/AppxManifest.xml" -Raw
+$app = $xml.Package.Applications.Application
+$capabilities = $xml.Package.Capabilities
+if ($pilot.TestPackage -ne $true -or $pilot.AppContainerPilot -ne $true -or
+    $pilot.Path -cnotlike '*_appcontainer-test.msix' -or $pilot.ExecutableSha256 -ne $hash -or
+    $xml.Package.Identity.Name -cne 'SquadLogic.AppContainerTest' -or
+    $xml.Package.Applications.ChildNodes.Count -ne 1 -or $app.HasAttribute('EntryPoint') -or
+    $app.GetAttribute('RuntimeBehavior', $uap10) -cne 'packagedClassicApp' -or
+    $app.GetAttribute('TrustLevel', $uap10) -cne 'appContainer' -or
+    $capabilities.ChildNodes.Count -ne 1 -or $capabilities.FirstChild.LocalName -cne 'Capability' -or
+    $capabilities.FirstChild.NamespaceURI -cne $xml.Package.NamespaceURI -or
+    $capabilities.FirstChild.GetAttribute('Name') -cne 'internetClient' -or
+    $xml.OuterXml -match 'runFullTrust|FullTrustApplication|mediumIL|restrictedcapabilities') {
+    throw 'AppContainer pilot has unexpected identity, trust level, payload or capabilities.'
+}
+Write-Host 'Verified default desktop packaging and isolated AppContainer test package.'
 Write-Host 'MSIX pack, extraction, identity, digest, invalid input and overwrite checks passed.'

@@ -1,4 +1,5 @@
 # Isolated release exercise only. The runner and its non-exportable test key die together.
+param([string]$Recipient)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
     $env:GITHUB_REPOSITORY -ne 'JoelA510/SquadLogic' -or $env:RUNNER_OS -ne 'Windows' -or !$env:RUNNER_TEMP) {
@@ -60,6 +61,10 @@ function Invoke-CertificationProbe($Package) {
     $test = Start-Process $kit -ArgumentList "test -packagefullname $($Package.PackageFullName) -reportoutputpath ""$report""" -PassThru
     if (!$test.WaitForExit(600000)) { throw 'AppCert timed out.' }
     Write-Host "AppCert on Windows Server exited with $($test.ExitCode)"
+    if ($Recipient -and (Test-Path -LiteralPath $report)) {
+        & "$PSScriptRoot/protect-report.ps1" -Report $report -Recipient $Recipient
+        Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value 'encrypted=true'
+    }
     if ($test.ExitCode) { throw 'AppCert process failed.' }
     & "$PSScriptRoot/check-report.ps1" -Report (Get-Content -LiteralPath $report -Raw)
 }

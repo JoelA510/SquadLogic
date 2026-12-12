@@ -69,8 +69,16 @@ download, creates an invented season, then packages the checked executable with 
 temporary publisher. It trusts a one-day test certificate on that runner only.
 It checks wrong passphrases, restored rosters and a game, restart, removal and
 restore back into the original installation. Review the profile visibility message
-and inspect the synthetic PNGs before using them. The job never uploads archives,
-keys, installers or certification reports.
+and inspect the synthetic PNGs before using them. The job never uploads league
+archives, private keys, installers or unencrypted certification reports.
+
+To investigate AppCert findings privately, put an `AppCert-Recipient` trailer on
+the test branch's tip commit with a short-lived RSA public certificate encoded as
+single-line base64 DER. Keep the private key outside the checkout. The workflow
+reads the PR head commit or dispatched tip and retains a CMS-encrypted XML file
+for one day. Without the trailer, only the summary counts leave the runner.
+Decrypt locally with Git for Windows OpenSSL (`cms -decrypt -binary -inform DER`).
+Never include the report or its diagnostic details in public review comments.
 
 Windows Server can exercise packaging. It cannot establish Windows 11 compatibility
 or Microsoft certification. Look for the separate AppCert results or an explicit

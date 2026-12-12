@@ -21,6 +21,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
@@ -38,8 +39,21 @@ jobs:
           if ((npm.cmd --version) -ne $version) { throw 'Corepack did not select the pinned npm.' }
           npm.cmd ci
       - name: Verify installed Windows builds on a disposable runner
+        id: report
         shell: pwsh
-        run: ./scripts/store/qualify.ps1
+        run: |
+          $revision = if ($env:GITHUB_EVENT_NAME -eq 'pull_request') { 'HEAD^2' } else { 'HEAD' }
+          $recipient = git log -1 '--format=%(trailers:key=AppCert-Recipient,valueonly)' $revision
+          if ($LASTEXITCODE) { throw 'Cannot read the test commit.' }
+          ./scripts/store/qualify.ps1 -Recipient ([string]$recipient).Trim()
+      - name: Retain the encrypted diagnostic report if requested
+        if: ${{ !cancelled() && steps.report.outputs.encrypted == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: appcert-encrypted
+          path: ${{ runner.temp }}/store-qa/appcert.xml.cms
+          if-no-files-found: error
+          retention-days: 1
       - name: Retain only synthetic app screenshots
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

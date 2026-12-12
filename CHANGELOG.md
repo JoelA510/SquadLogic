@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- Sign-in and account settings explain how to keep a league on a Windows PC, with setup guidance and the current installer availability.
+- Sign-in and account settings link to the unsigned Windows installer, checksum and local setup guide.
 
 ## [1.3.0] - 2026-12-11
 
@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Try the [demo league](https://squadlogic.secureyour.tech/demo/start) with 128 teams and placeholder data. Choose Spring or Fall, schedule the older divisions and download the master schedule. The session lasts 30 minutes. Imports are disabled in the demo.
 - **For existing leagues:** SquadLogic now focuses on league administrators. Use your registration platform for family registration and communications. Review the removals below and replace older calendar subscription links.
 - **For self-hosters:** review the [hosting guide](docs/operations/self-hosting.md) before upgrading, including Auth configuration and the database changes since 1.2.0. Back up first. Some migrations remove data permanently.
-- **Windows pilot:** the source includes offline league administration, encrypted league files and reviewed transfers. The installer remains private.
+- **Windows 11 x64:** the [unsigned installer](https://github.com/JoelA510/SquadLogic/releases/tag/v1.3.0) was added on 2026-12-12. It supports offline league administration, encrypted league files and reviewed transfers.
 
 ### Added
 

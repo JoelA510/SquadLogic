@@ -159,6 +159,21 @@ describe('installed and browser entry points', () => {
   });
 });
 
+it('warns visitors about the unsigned installer and shows the tested checksum', () => {
+  build.revision = '';
+  render(<WindowsDownload />);
+  fireEvent.click(screen.getByText('Work offline on Windows'));
+  const download = screen.getByRole('link', { name: 'Download for Windows' });
+  expect(download).toHaveAccessibleDescription(/unsigned.*unknown publisher/i);
+  expect(download).toHaveAttribute(
+    'href',
+    'https://github.com/JoelA510/SquadLogic/releases/download/v1.3.0/SquadLogic_1.3.0_x64-setup.exe'
+  );
+  expect(
+    screen.getByText('B929360D1315A02FCD629761928CBC6DFB381238F67EFE6CA3E253EEFB3AAE5C')
+  ).toBeVisible();
+});
+
 it('links to the exact Windows release independently of the browser version', () => {
   build.revision = '';
   const sha256 = '0123456789abcdef'.repeat(4);

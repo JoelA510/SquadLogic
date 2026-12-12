@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Added the [Windows privacy policy](docs/windows-privacy.md), [code signing policy](docs/code-signing.md) and [MSIX preparation steps](docs/operations/windows-store.md). The direct download remains unsigned.
+
 - Sign-in and account settings link to the unsigned Windows installer, checksum and local setup guide.
 
 ## [1.3.0] - 2026-12-11

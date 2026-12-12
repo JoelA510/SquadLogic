@@ -2,6 +2,8 @@
 
 # Use SquadLogic on one Windows PC
 
+[Windows privacy policy](windows-privacy.md) · [Code signing policy](code-signing.md)
+
 **Windows 11 x64 · Version 1.3.0 · Unsigned.** The installer and app have no publisher
 signature. Windows may show an unknown publisher or block the installation. Follow your
 organization's software policy. If you need a verified publisher, wait for a signed release.
@@ -48,6 +50,8 @@ check for configuration or updates. An optional organization connection lets an 
 review and transfer records. Leave it disconnected for local-only use.
 
 ## For release maintainers
+
+The [Store packaging guide](operations/windows-store.md) covers the separate MSIX build.
 
 Use the [Windows acceptance plan](changes/2026-11-28-windows-desktop.md#pilot-release-and-recovery-decisions).
 The owner authorized unsigned v1.3.0 from commit `48a98cc9`. The public download matched

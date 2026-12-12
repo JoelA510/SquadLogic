@@ -3,6 +3,8 @@
 > **Status**: v1.3.0 (2026-12-11). See the [release notes](../CHANGELOG.md) and [release checks](operations/release-prep.md).
 > **Documentation standard**: Active docs live in categorized subdirectories and describe the _current_ system. Historical records (completed plans, point-in-time audits, progress logs) are retired to git history; their durable knowledge is consolidated in [`LESSONS_LEARNED.md`](LESSONS_LEARNED.md).
 
+[Windows setup and download guide](windows.md) covers local profiles, league backups and optional connections.
+
 ## Reading Path for New Contributors
 
 1. Start with [`architecture/system-overview.md`](architecture/system-overview.md) — technology stack and top-level diagram.

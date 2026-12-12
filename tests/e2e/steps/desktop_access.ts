@@ -55,3 +55,27 @@ Then('the dashboard identifies the installed build when present', async ({ page 
     await expect(banner.getByText(/^Desktop /)).toHaveCount(0);
   }
 });
+
+Then('I can open the Windows download information with the keyboard', async ({ page }) => {
+  const entry = page.getByText('Work offline on Windows', { exact: true });
+  if (revision) {
+    await expect(entry).toHaveCount(0);
+    return;
+  }
+  await expect(entry).toBeVisible();
+  await entry.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText(/No online account or server setup/)).toBeVisible();
+  const guide = page.getByRole('link', { name: 'Windows setup guide' });
+  await expect(guide).toBeVisible();
+  await expect(guide).toHaveAttribute(
+    'href',
+    'https://github.com/JoelA510/SquadLogic/blob/main/docs/windows.md'
+  );
+  const download = page.getByRole('link', { name: /Download for Windows|Check releases/ });
+  await expect(download).toBeVisible();
+  await expect(download).toHaveAttribute(
+    'href',
+    /^https:\/\/github\.com\/JoelA510\/SquadLogic\/releases(?:\/download\/v[0-9.]+\/SquadLogic_[0-9.]+_x64-setup\.exe)?$/
+  );
+});

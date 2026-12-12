@@ -7,7 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-11
+
+### Release highlights
+
+- Administrators can keep seasons separate, review roster exceptions, schedule practices and games, and export changes since publication. Published and scored games stay in place during regeneration.
+- Try the [demo league](https://squadlogic.secureyour.tech/demo/start) with 128 teams and placeholder data. Choose Spring or Fall, schedule the older divisions and download the master schedule. The session lasts 30 minutes. Imports are disabled in the demo.
+- **For existing leagues:** SquadLogic now focuses on league administrators. Use your registration platform for family registration and communications. Review the removals below and replace older calendar subscription links.
+- **For self-hosters:** review the [hosting guide](docs/operations/self-hosting.md) before upgrading, including Auth configuration and the database changes since 1.2.0. Back up first. Some migrations remove data permanently.
+- **Windows pilot:** the source includes offline league administration, encrypted league files and reviewed transfers. The installer remains private.
+
 ### Added
+
+- Weekly field availability imports now work in the hosted app and the Windows pilot (#819).
 
 - Divisions with two weekly practices can inherit paired weekdays from their organization or program. The practice scheduler places both on the same pitch or half at the same time. Imports and repair recommendations flag a differing pair.
 
@@ -122,7 +134,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Copy the team subscription link again to replace older links that opened the app�s HTML page. New links reach the calendar feed directly. Team schedule downloads and calendar subscriptions name known opponents. Team CSV and Excel files include imported and generated TIME TBD games. Calendars show a tentative all-day entry when the date is known and count games still awaiting a date.
+- Administrators can change a password with their current password, verify an older session by email and use a recovery link (#775, #827).
+- Roster reviews preserve saved team names. Interrupted import confirmations can recover the applied result (#773, #776, #777, #780).
+- Copy the team subscription link again to replace older links that opened the app instead of the calendar. New links reach the calendar feed directly. Team schedule downloads and calendar subscriptions name known opponents. Team CSV and Excel files include imported and generated TIME TBD games. Calendars show a tentative all-day entry when the date is known and count games still awaiting a date.
 - Game schedule imports now accept formatted column names and keep their cells. Repeated names are reported before an import is created. The mock assigns new divisions to the default program for their season, which lets rollback remove an unused division.
 
 - Program settings now list the whole season in name order, and the delete and merge dialogs explain

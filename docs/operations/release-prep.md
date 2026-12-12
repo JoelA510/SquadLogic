@@ -2,106 +2,49 @@
 
 # Release Prep Closure
 
-**Last refreshed:** 2026-10-22, for release **1.2.0**.
-**Status:** release candidate. The code side is closed; the operator checks below not marked
-done remain the owner's before the `v1.2.0` tag.
+**Hosted release v1.3.0 (2026-12-11)**
 
-This page records the evidence behind the release and what it does not cover. It claims only what
-was checked on the date above; each item says how.
+The [changelog](../../CHANGELOG.md) covers the changes since v1.2.0. This release PR updates the
+version reported by the app and Sentry, aligns the Rust package and records the release.
+It has no migration, Edge change or dependency upgrade. The Windows installer remains a
+[private pilot](../changes/2026-11-28-windows-desktop.md). The
+[1.2.0 checklist](https://github.com/JoelA510/SquadLogic/blob/v1.2.0/docs/operations/release-prep.md)
+is historical.
 
-## Verified Evidence (2026-10-22)
+## Evidence before the version change
 
-- **Release contents:** `CHANGELOG.md` section `[1.2.0] - 2026-10-22`: everything merged after
-  the 1.1.0 cut (`4459faf`, #622): idempotent evaluation-run saves (#624), the team-count
-  recommendation (#626), Phase A (privacy and access), the `admin_delete_team` and UTC-idiom
-  fixes, and the plans for phases B to E. `package.json` and the lockfile's root entry move to
-  `1.2.0` (`npm version`); the `[1.1.0]` section is unchanged. No tag exists on the remote yet
-  (*executed*: `git ls-remote --tags origin` lists none); a draft `v1.2.0` release exists.
-- **Migrations, repo against production** (*executed*): 143 SQL migrations under
-  `supabase/migrations/` on `main`, and 143 versions in production's
-  `supabase_migrations.schema_migrations`, from `20240405180000` to `20261021040000`. CI is the only
-  writer (AGENTS.md section 11); the last deploy job (`main` CI run 1507, commit `6a22d29`) pushed
-  `20261021040000` and found nothing pending.
-- **Database tests:** 63 pgTAP files under `supabase/tests/`, run by the required `Run pgTAP
-  against local Supabase` check on every pull request; the migration harness (smokes, reverts,
-  planted defects) runs on every pull request touching SQL.
-- **Production deployment** (*executed*, Vercel API): `dpl_6zRCz24Tga9nxjTd9gDJjcAAQ3AM` is `READY`,
-  target `production`, for `main` commit `6a22d29` (#633). Confirm again for the release commit
-  (operator check below).
-- **Production security advisors** (*executed*, Supabase advisors, 2026-10-22): no ERROR. WARN:
-  - `authenticated_security_definer_function_executable` (98): the RPC layer. Every state write is
-    a SECURITY DEFINER RPC that checks the caller itself (AGENTS.md: RPC enforcement), and
-    `supabase/tests/definer_function_grants.sql` holds the grants. Accepted by design.
-  - `anon_security_definer_function_executable` (1): `submit_registration`, the public
-    registration form, excluded on purpose from the anon revoke
-    (`20260603120000_revoke_anon_execute_on_definer_functions.sql`). Accepted then; migration
-    `20261022020000` drops the function, so the next refresh expects 0, and
-    `supabase/tests/definer_function_grants.sql` asserts anon can run no SECURITY DEFINER function.
-  - `function_search_path_mutable` (1): `public.min(uuid)` is an aggregate, which cannot carry
-    `SET search_path`; its state function `min_uuid` pins it
-    (`20260612000000_min_uuid_aggregate.sql`). A false positive.
-  - `auth_leaked_password_protection` (1): needs the Pro plan; accepted with compensating controls
-    in [leaked-password-protection.md](./leaked-password-protection.md).
+- **Statically reviewed.** The [completion plan](../changes/2026-11-23-completion.md#gates)
+  records hosted acceptance through #769 and the test audit. Owner operations remain separate.
+- **Executed.** [Main at 6802814c](https://github.com/JoelA510/SquadLogic/actions/runs/47777614571)
+  passed 10,633 tests with coverage, the separate performance test and 268 browser scenarios.
+  The migration and Edge deployment jobs succeeded. Vercel reported that revision ready for production.
+- **Executed.** [Local Supabase in CI](https://github.com/JoelA510/SquadLogic/actions/runs/47770671628)
+  passed 12 scenarios, including starting the demo, scheduling practices, exporting all 128 teams
+  and removing the expired copy. The [production cleanup check](https://github.com/JoelA510/SquadLogic/actions/runs/48872890024)
+  passed on December 11. The live browser check reached season selection. Starting a hosted session
+  and receiving a Sentry event remain unverified in this pass.
 
-  The June refresh recorded 68 WARN findings in other categories (5 mutable search paths, 31
-  anon-executable definer functions); those are closed.
-- **Node parity:** `.nvmrc` 24, `engines.node` `^24.15.0`, CI reads `.nvmrc`, Vercel builds on
-  `24.x` (remediation plan item M1.4).
-- **Release checks:** `npm ci`, `npm run typecheck`, `npm run lint`, `npm run check:unused`,
-  `npm run test:coverage`, `npm run frontend:build`, `npm run check:bundle`,
-  `npm run check:advisors`, `npm run test:e2e -- --workers=1`, and the pgTAP suite; each ran green
-  in CI on the pull requests that make up the release.
+## Operator checks before tagging
 
-## Explicit Deferrals
+1. Check the release PR against current main. Require all [merge checks](ci-cd.md), Windows
+   packaging and resolved review threads. Record the exact squash commit.
+2. Confirm main CI, including both deployment jobs, and a ready Vercel production deployment
+   for that commit. Check the official site and demo entry in a fresh browser.
+3. Publish the approved [hosted release](https://github.com/JoelA510/SquadLogic/releases)
+   at that commit. Check the tag target and public notes. Keep pilot binaries private.
 
-- **Lighthouse:** no repo-native command. Run it manually against production and record the URL,
-  mode, device profile and score before claiming it.
-- **Sentry:** the SDK is wired and its release tag pinned (`tests/sentryConfig.test.js`).
-  `VITE_SENTRY_DSN` is set in Vercel Production (*owner-confirmed* 2026-10-22; the Vercel API
-  refused to list environment variables to us, 403). That an event reaches Sentry was not
-  checked: [sentry-smoke.md](./sentry-smoke.md).
-- **Storage retention:** the scheduled `Cleanup storage buckets (retention)` workflow failed its
-  runs from 2026-10-20 to 2026-10-22 for lack of its two Actions secrets. The owner set them on
-  2026-10-22, and a manual dry run (run 183) passed both jobs (*executed*). Both buckets held no
-  objects (*executed*, `storage.objects`), so that run proved the secrets are present and the list
-  call is accepted, not a deletion ([storage-retention.md](./storage-retention.md)).
-- **Phases B to E** shipped on `main` after 1.2.0. The merged work includes teaming (#647, #651,
-  #652, #654, #656, #658),
-  field permits (#669, #670, with admin-only access in #673 and #675), scheduling (#674, #676,
-  #678, #681–#683, #685), and seasons and programs (#666, #679, #680, #684).
-
-## Operator Checks Before Tagging
-
-- Confirm the production deployment for the release commit (the merge of this release PR) is
-  `READY` in Vercel.
-- Done 2026-10-22 (*owner-confirmed*): Vercel Production sets `VITE_SENTRY_DSN`,
-  `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`, and not `VITE_USE_MOCK_SUPABASE`; the live
-  `main` ruleset matches `.github/rulesets/main.json`. Done (*executed*): the retention secrets
-  and a green dry run (run 183).
-- Tag `4459faf` (#622, the 1.1.0 cut) as `v1.1.0`, so that release has its own tag.
-- Publish the draft `v1.2.0` release with its target set to the merge commit of this release PR
-  (publishing creates the tag there), using the `[1.2.0]` notes.
+For a separate deployment upgrading from 1.2.0, review the [hosting guide](self-hosting.md)
+and back up before upgrading. Check the Email provider settings before migration
+`20261207230000`. Use the [CI migration path](ci-cd.md#database-migrations-deploy-migrations).
 
 ## Demo launch (owner checklist)
 
-Demo mode (`docs/changes/2026-10-22-demo-mode.md`, D3 to D5) is merged dark: nothing shows until the
-steps below, in this order. The settings live in Supabase, Cloudflare and Vercel, outside the
-repository, so none of this is *executed* by the code's checks; each step names how to confirm it.
+Use these steps when configuring a deployment or checking the official demo after release.
 
-1. **Migrations applied.** `deploy-migrations` has pushed `20261030010000` (the demo organization,
-   its fences and the purge job) and `20261031010000` (anonymous sign-ins skip the password-length
-   check). Confirm: `supabase migration list` shows both, and `select jobname from cron.job` lists
-   `purge-expired-demos`. **Do not enable anonymous sign-ins before this:** the fences are what keep
-   an anonymous visitor out of everything real.
-2. **Production's password-length function.** `20261031010000` replaces
-   `public.check_password_length_on_auth_users()` in place (no trigger DDL: the deploy role does not own
-   `auth.users`), so an anonymous insert skips the check and a first password is checked like any
-   change. Read on 2026-10-26 (*executed*, read-only): the function body's md5 is
-   `bfc595ef5b1716f20b70f5182f4d5bf4`, the repository's text with its comments stripped. The migration
-   replaces only a body whose md5 is that, the build's (`57d76d79...`, or `be77982e...` without carriage
-   returns) or the revert's; any other aborts the deploy. Confirm after it deploys:
-   `select prosrc from pg_proc where proname = 'check_password_length_on_auth_users'` shows
-   `NEW.is_anonymous IS TRUE` and `IS DISTINCT FROM`, and `proconfig` is `{search_path=public}`.
+1. **Migrations.** Confirm CI applied the demo migrations starting with `20261030010000`
+   and the scheduled purge is running before enabling anonymous sign-ins.
+2. **Authentication.** Follow the [current Auth settings](self-hosting.md). Migration
+   `20261207230000` supersedes the password trigger logic in `20261031010000`.
 3. **Turnstile.** Create a Cloudflare Turnstile widget that allows the official domain. Keep its
    site key (public) and secret key.
 4. **Vercel Production variables:** `VITE_DEMO_ENABLED=true`, `VITE_OFFICIAL_SITE_URL` (the
@@ -116,13 +59,12 @@ repository, so none of this is *executed* by the code's checks; each step names 
 7. **Confirm the watch:** the `Demo purge health` workflow (`demo-health.yml`) has run green once
    (Actions, run it by hand with `workflow_dispatch` if no scheduled run has happened yet).
 
-Rollback is `docs/changes/2026-10-22-demo-mode.md`, "Risks and rollback": unset
-`VITE_DEMO_ENABLED` and redeploy, disable anonymous sign-ins, then (only if wanted) revert the
-migrations with their `docs/sql/` scripts.
+To turn off demo access, unset `VITE_DEMO_ENABLED`, redeploy and disable anonymous sign-ins.
+Keep cleanup running for existing sessions.
 
 ## Rollback
 
-This page and the changelog are docs only: revert the PR that changed them. Migrations from
-`20260530000000` on have a revert under `docs/sql/`, except four recorded as deferred gaps in the
-remediation plan: `20260602010000`, `20260603190000`, `20260612000000` and `20260612000001`.
-Earlier migrations predate the revert rule. Tagging runs none of them.
+If the release checks fail, hold publication. For a regression in the version change, revert the
+release PR through normal review and verify the resulting deployment. That reverts the version
+and documentation only. Tagging runs no migrations. Diagnose regressions in earlier changes
+separately before reverting any application or database change. Keep published tags immutable.

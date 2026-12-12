@@ -9,7 +9,7 @@
 >
 > SquadLogic converts raw GotSport registration data into actionable teaming and scheduling frameworks, designed specifically to support youth sports organizations.
 
-> **Release status**: v1.3.0 (2026-12-11) adds multi-season administration, roster review, practice and game scheduling improvements, and a [30-minute demo](https://squadlogic.secureyour.tech/demo/start). The Windows installer remains a private pilot. See the [changelog](CHANGELOG.md) and [deployment process](docs/operations/ci-cd.md).
+> **Release status**: v1.3.0 (2026-12-11) adds multi-season administration, roster review, practice and game scheduling improvements, and a [30-minute demo](https://squadlogic.secureyour.tech/demo/start). The [Windows 11 x64 download](docs/windows.md) is unsigned. See the [changelog](CHANGELOG.md) and [deployment process](docs/operations/ci-cd.md).
 > **CI**: [![CI](https://github.com/JoelA510/SquadLogic/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/JoelA510/SquadLogic/actions/workflows/ci.yml)
 > **Deployment**: https://squadlogic.vercel.app/
 

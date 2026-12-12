@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { DESKTOP_REVISION } from '../../env.js';
 
 const repository = 'https://github.com/JoelA510/SquadLogic';
@@ -5,9 +6,13 @@ const repository = 'https://github.com/JoelA510/SquadLogic';
 // Pin the separately published Windows asset after the checks in docs/windows.md.
 // A web version bump alone does not produce an installer.
 /** @type {{version: string, sha256: string} | null} */
-const publishedInstaller = null;
+const publishedInstaller = {
+  version: '1.3.0',
+  sha256: 'B929360D1315A02FCD629761928CBC6DFB381238F67EFE6CA3E253EEFB3AAE5C',
+};
 
 export default function WindowsDownload({ installer = publishedInstaller }) {
+  const warningId = useId();
   if (DESKTOP_REVISION) return null;
 
   const { version, sha256 } = installer ?? {};
@@ -33,7 +38,12 @@ export default function WindowsDownload({ installer = publishedInstaller }) {
         </p>
         {available ? (
           <>
+            <p id={warningId}>
+              <strong>Unsigned installer and app.</strong> Windows may show an unknown publisher or
+              block installation. Check the file before opening it.
+            </p>
             <a
+              aria-describedby={warningId}
               className="btn btn-primary"
               href={`${repository}/releases/download/v${version}/SquadLogic_${version}_x64-setup.exe`}
               rel="noreferrer"
@@ -43,10 +53,17 @@ export default function WindowsDownload({ installer = publishedInstaller }) {
             <p className="break-all text-xs">
               Version {version} · SHA-256 <code>{sha256}</code>
             </p>
+            <a
+              className="text-link inline-block"
+              href={`${repository}/releases/tag/v${version}`}
+              rel="noreferrer"
+            >
+              How to verify the download
+            </a>
           </>
         ) : (
           <p>
-            The signed installer is not yet available.{' '}
+            The installer is not yet available.{' '}
             <a className="text-link" href={`${repository}/releases`} rel="noreferrer">
               Check releases
             </a>

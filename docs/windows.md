@@ -2,9 +2,26 @@
 
 # Use SquadLogic on one Windows PC
 
-**Installer availability.** The Windows 11 x64 installer is awaiting publisher signing.
-The [GitHub releases page](https://github.com/JoelA510/SquadLogic/releases) lists published
-downloads. The source archives there are for developers. They are not installers.
+**Windows 11 x64 · Version 1.3.0 · Unsigned.** The installer and app have no publisher
+signature. Windows may show an unknown publisher or block the installation. Follow your
+organization's software policy. If you need a verified publisher, wait for a signed release.
+
+[Download the Windows installer](https://github.com/JoelA510/SquadLogic/releases/download/v1.3.0/SquadLogic_1.3.0_x64-setup.exe) · [SHA-256 file](https://github.com/JoelA510/SquadLogic/releases/download/v1.3.0/SquadLogic_1.3.0_x64-setup.exe.sha256) · [Build and installation tests](https://github.com/JoelA510/SquadLogic/actions/runs/48948260923)
+
+Before opening the installer, open PowerShell in the folder where you saved it and run
+
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath .\SquadLogic_1.3.0_x64-setup.exe
+```
+
+Compare the full hash with the value below. Stop if they differ. A match confirms that
+the file matches the tested build. It cannot establish who published it.
+
+```text
+B929360D1315A02FCD629761928CBC6DFB381238F67EFE6CA3E253EEFB3AAE5C
+```
+
+If you already have a local league, export an encrypted backup before upgrading.
 
 ## Keep league records local
 
@@ -33,6 +50,11 @@ review and transfer records. Leave it disconnected for local-only use.
 ## For release maintainers
 
 Use the [Windows acceptance plan](changes/2026-11-28-windows-desktop.md#pilot-release-and-recovery-decisions).
+The owner authorized unsigned v1.3.0 from commit `48a98cc9`. The public download matched
+the installer tested in [run 48948260923](https://github.com/JoelA510/SquadLogic/actions/runs/48948260923).
+Keep the unsigned notice on the release and in the web app for that build.
+
+For a signed release, update the signature notice and its tests with the new asset.
 Build the local workspace from the selected tag. Sign and timestamp the executable before
 packaging and the final installer before acceptance. Verify both signatures and publisher
 identities on Windows. Run the disconnected install, upgrade, restart, second-account and
@@ -43,4 +65,5 @@ GitHub release. Download it without a login and verify its signature and SHA-256
 tested file. Set `publishedInstaller` in
 [`WindowsDownload.jsx`](../frontend/src/components/chrome/WindowsDownload.jsx) to the verified
 version and SHA-256, update this availability notice and test the link from a fresh browser.
-To withdraw the link, reset the entry to `null`. Web releases do not advance this entry.
+To withdraw the link, reset the entry to `null`, update the availability tests and remove
+direct links from this guide and the release notes. Web releases do not advance this entry.

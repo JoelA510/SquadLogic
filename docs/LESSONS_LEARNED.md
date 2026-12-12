@@ -360,4 +360,4 @@ An age exception belongs to a saved player, their registered division and their 
 
 - A division name can supply its numeric age limits. When syncing a rename, compare those effective limits before treating the write as a change to an existing birthdate window. Exercise the populated season as well as the empty one.
 
-- A hosted release and a downloadable installer have separate evidence. A matching package version and a passing Windows build do not establish that a signed installer is available. Pin the verified asset independently of the web version, and test what visitors see before publication.
+- A hosted release and a downloadable installer have separate evidence. Pin the installer independently of the web version. Verify a signed-out download against the tested file before advertising it. A matching digest checks file integrity. Publisher identity requires separate evidence. Keep the signature status visible wherever users download the installer.

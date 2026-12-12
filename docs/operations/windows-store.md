@@ -56,6 +56,26 @@ receipt, staging directory and extracted files private. Only the unsigned `.msix
 is a submission candidate. CI uses a synthetic identity with `-TestPackage` on PRs
 and uploads no package.
 
+## Exercise the two distribution channels
+
+Run **Windows Store qualification** from the Actions tab on the reviewed release
+branch. The job also runs on PRs that change its workflow or `scripts/store/`.
+It is pinned to v1.3.0. For a new release, refresh the download URL, digests,
+version and revision checks and the minimal fields in `scripts/store/receipt.json`
+from the verified handoff (currently run 48948260923). Keep the full receipt private.
+
+Only a fresh GitHub-hosted Windows runner may run this test. It installs the public
+download, creates an invented season, then packages the checked executable with a
+temporary publisher. It trusts a one-day test certificate on that runner only.
+It checks wrong passphrases, restored rosters and a game, restart, removal and
+restore back into the original installation. Review the profile visibility message
+and inspect the synthetic PNGs before using them. The job never uploads archives,
+keys, installers or certification reports.
+
+Windows Server can exercise packaging. It cannot establish Windows 11 compatibility
+or Microsoft certification. Look for the separate AppCert results or an explicit
+warning when the runner lacks the kit. Retain the Windows 11 checks below.
+
 ## Before submitting
 
 - Compare the package family, x64 architecture, version and publisher with Partner

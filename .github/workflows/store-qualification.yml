@@ -1,0 +1,50 @@
+name: Windows Store qualification
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/store-qualification.yml'
+      - 'scripts/store/**'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  qualify:
+    name: Exercise direct installer and MSIX migration
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Install locked test dependencies
+        shell: pwsh
+        run: |
+          $manager = (Get-Content package.json -Raw | ConvertFrom-Json).packageManager
+          if ($manager -notmatch '^npm@(\d+\.\d+\.\d+)$') { throw 'Expected an exact npm version.' }
+          $version = $Matches[1]
+          $shims = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/squadlogic-corepack"
+          corepack.cmd enable --install-directory $shims.FullName npm
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:PATH = "$($shims.FullName);$env:PATH"
+          if ((npm.cmd --version) -ne $version) { throw 'Corepack did not select the pinned npm.' }
+          npm.cmd ci
+      - name: Verify installed Windows builds on a disposable runner
+        shell: pwsh
+        run: ./scripts/store/qualify.ps1
+      - name: Retain only synthetic app screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store-screens
+          path: ${{ runner.temp }}/store-qa/screens/*.png
+          if-no-files-found: error
+          retention-days: 5

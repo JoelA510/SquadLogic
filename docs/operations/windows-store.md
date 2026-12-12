@@ -67,8 +67,9 @@ capability is `internetClient` for optional connections.
 
 Run `tests/desktopMsix.Tests.ps1` as above for packaging tests. The Windows
 AppContainer pilot workflow separately installs the pinned v1.3.0 payload
-under a temporary identity on a disposable runner. It checks the native token
-and the profile screen twice and removes the pilot. It uploads no files. The
+under a temporary identity on a disposable runner. It checks the native token,
+creates a synthetic local league, checks the database location and header,
+reopens the league after restart and removes the pilot. It uploads no files. The
 source receipt under `scripts/store/` is a minimal extract of run 48948260923.
 When changing the pinned release, review both digests in the test script.
 

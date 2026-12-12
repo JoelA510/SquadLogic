@@ -58,8 +58,13 @@ interrupted upgrade with the original still readable.
 - [x] Build a test-only package. In `tests/desktopMsix.Tests.ps1`, prove that
       the default package is unchanged, the pilot cannot use the release path
       and the extracted package has exactly the intended capability.
-- [ ] Install on a disposable runner. In `scripts/desktop/test-appcontainer.ps1`,
-      verify the installed executable, host token, profile screen, restart and removal.
+- [x] [Installed on Windows Server 2025](https://github.com/JoelA510/SquadLogic/actions/runs/49038640649).
+      Fully validated the installed executable, native AppContainer token,
+      enabled profile screen on two launches and removal.
+- [ ] In `scripts/desktop/check-appcontainer.ps1`, use the installed controls to
+      create a synthetic league with the default Windows account protection.
+      Check the database location, reject a plaintext SQLite header, restart
+      and reopen the same uniquely named profile and league.
 - [ ] Test protected keys and encrypted storage in the package's private data
       folder. Extend `tests/desktopProfileProof.Tests.ps1` and the installed
       workspace exercise with two accounts, lock changes, upgrade, interrupted

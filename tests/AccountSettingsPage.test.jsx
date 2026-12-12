@@ -150,6 +150,7 @@ describe('AccountSettingsPage', () => {
 
     expect(await screen.findByRole('heading', { name: 'Account Settings' })).toBeInTheDocument();
     expect(screen.getByLabelText('Email')).toHaveValue('coach@example.com');
+    expect(screen.getByText('Work offline on Windows')).toBeVisible();
     expect(screen.queryByRole('heading', { name: 'Admin Invites' })).not.toBeInTheDocument();
   });
 

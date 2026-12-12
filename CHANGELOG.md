@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Sign-in and account settings explain how to keep a league on a Windows PC, with setup guidance and the current installer availability.
+
 ## [1.3.0] - 2026-12-11
 
 ### Release highlights

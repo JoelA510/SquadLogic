@@ -1,5 +1,6 @@
 import React from 'react';
 import { User } from 'lucide-react';
+import WindowsDownload from '../../chrome/WindowsDownload.jsx';
 import ChangePasswordForm from '../ChangePasswordForm.jsx';
 import { useAuth } from '../../../contexts/AuthContext.jsx';
 import { useOrganization } from '../../../contexts/OrganizationContext.jsx';
@@ -18,6 +19,8 @@ export default function AccountModule() {
           <p className="text-text-muted text-sm">{user?.email || 'user@example.com'}</p>
         </div>
       </div>
+
+      <WindowsDownload />
 
       <div className="border-t border-border-subtle pt-6">
         <h3 className="text-lg font-medium text-text-primary mb-4">Change Password</h3>

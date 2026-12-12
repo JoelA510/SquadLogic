@@ -359,3 +359,5 @@ A division rename preserves its saved ID and retains former registration labels.
 An age exception belongs to a saved player, their registered division and their season. Rebuild local IDs when receiving an encrypted copy. A shared review keeps a declined exception and its history together. Reversing eligibility changes the next proposal and preserves the existing roster.
 
 - A division name can supply its numeric age limits. When syncing a rename, compare those effective limits before treating the write as a change to an existing birthdate window. Exercise the populated season as well as the empty one.
+
+- A hosted release and a downloadable installer have separate evidence. A matching package version and a passing Windows build do not establish that a signed installer is available. Pin the verified asset independently of the web version, and test what visitors see before publication.

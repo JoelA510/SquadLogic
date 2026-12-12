@@ -2,6 +2,7 @@ import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import WindowsDownload from '../frontend/src/components/chrome/WindowsDownload.jsx';
 import Login from '../frontend/src/components/Login.jsx';
 import App from '../frontend/src/App.jsx';
 import InvitesSettings from '../frontend/src/components/settings/InvitesSettings.jsx';
@@ -86,14 +87,16 @@ describe('installed and browser entry points', () => {
     expect(await screen.findByText('Desktop 1.2.3 (12abcd34)')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Sign In' })).toBeVisible();
     expect(screen.queryByRole('link', { name: 'Open league workspace' })).toBeNull();
+    expect(screen.queryByText('Work offline on Windows')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Open SquadLogic in your browser' })).toBeNull();
   });
 
-  it('keeps the ordinary browser sign-in free of installer information', async () => {
+  it('offers offline setup before browser sign-in without showing an installed version', async () => {
     build.revision = '';
     showLogin();
     expect(await screen.findByRole('button', { name: 'Sign In' })).toBeVisible();
     expect(screen.queryByText(/^Desktop /)).toBeNull();
+    expect(screen.getByText('Work offline on Windows')).toBeVisible();
     expect(screen.queryByRole('link', { name: 'Open SquadLogic in your browser' })).toBeNull();
   });
 
@@ -155,3 +158,31 @@ describe('installed and browser entry points', () => {
     expect(click).not.toHaveBeenCalled();
   });
 });
+
+it('links to the exact Windows release independently of the browser version', () => {
+  build.revision = '';
+  const sha256 = '0123456789abcdef'.repeat(4);
+  render(<WindowsDownload installer={{ version: '2.4.1', sha256 }} />);
+  fireEvent.click(screen.getByText('Work offline on Windows'));
+  expect(screen.getByRole('link', { name: 'Download for Windows' })).toHaveAttribute(
+    'href',
+    'https://github.com/JoelA510/SquadLogic/releases/download/v2.4.1/SquadLogic_2.4.1_x64-setup.exe'
+  );
+  expect(screen.getByText(sha256)).toBeVisible();
+  expect(screen.queryByText(/not yet available/)).toBeNull();
+});
+
+it.each([null, { version: '../file', sha256: 'a'.repeat(64) }, { version: '1.3.0', sha256: '' }])(
+  'keeps a missing or invalid installer out of the download links (%j)',
+  (installer) => {
+    build.revision = '';
+    render(<WindowsDownload installer={installer} />);
+    fireEvent.click(screen.getByText('Work offline on Windows'));
+    expect(screen.getByText(/not yet available/)).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Download for Windows' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Check releases' })).toHaveAttribute(
+      'href',
+      'https://github.com/JoelA510/SquadLogic/releases'
+    );
+  }
+);

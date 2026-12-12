@@ -6,6 +6,7 @@ import { supabase } from '../lib/supabaseClient.js';
 import { logger } from '../lib/logger.js';
 import { PERMISSIONS } from '../constants/permissions.js';
 import Button from '../components/ui/Button.jsx';
+import WindowsDownload from '../components/chrome/WindowsDownload.jsx';
 import ChangePasswordForm from '../components/settings/ChangePasswordForm.jsx';
 import InvitesSettings from '../components/settings/InvitesSettings.jsx';
 
@@ -144,6 +145,8 @@ export default function AccountSettingsPage() {
           Manage your profile, security, and organization access.
         </p>
       </header>
+
+      <WindowsDownload />
 
       <section className="glass-panel p-6 space-y-6" aria-labelledby="account-profile-heading">
         <div>

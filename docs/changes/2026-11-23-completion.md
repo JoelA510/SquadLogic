@@ -107,6 +107,7 @@ numbers are as of `7405db3` and will move: search by name.
 | C14 | Cut the hosted release | [v1.3.0](https://github.com/JoelA510/SquadLogic/releases/tag/v1.3.0) prepared, publication tracked on GitHub | this change | 2026-12-11 |
 | C16 | Private Windows x64 pilot and complete offline league administration | _Fully validated on the upgraded pilot_. Official live sign-in returned from Edge to the desktop app. A remembered sign-in survived restart on its original profile only. Forget sign-in cleared it, and a session-only sign-in ended on exit. | [Hosted pilot](2026-11-28-windows-desktop.md) · [Offline implementation](2026-11-28-offline-league-workspaces.md) | 2026-12-06 |
 | C18 | Offline desktop screens brought up to the web workspace | _Fully validated_. The private installer for `d2fd29dc` passed [Windows CI run 47699649075](https://github.com/JoelA510/SquadLogic/actions/runs/47699649075) and upgraded the regular Windows pilot in place. Its saved roster reopened after restart, and existing exports retained their checksums. | [Desktop screens plan](2026-11-30-desktop-ui-parity.md) | 2026-12-06 |
+| C19 | [Windows distribution](../windows.md) | Public distribution approved. Web access and local setup instructions prepared. Installer publication awaits trusted signing. | this change | 2026-12-11 |
 | -   | PR 14, a stored slot hold                                                                 | held                     |              |            |
 
 ## Gates

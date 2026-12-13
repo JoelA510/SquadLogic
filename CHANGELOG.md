@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Explain Windows permissions before download and profile unlock. Show where outgoing previews send records before confirmation. The [offline check](docs/windows-offline-check.md) covers a disconnected restart, encrypted recovery and how to inspect the tested build's network observations.
+
 - Added the [Windows privacy policy](docs/windows-privacy.md), [code signing policy](docs/code-signing.md) and [MSIX preparation steps](docs/operations/windows-store.md). The direct download remains unsigned.
 
 - Sign-in and account settings link to the unsigned Windows installer, checksum and local setup guide.

@@ -1,11 +1,29 @@
 # SquadLogic for Windows privacy policy
 
-Effective December 12, 2026 · Applies to the local Windows app, including optional organization connections.
+Effective December 12, 2026 · Clarified December 13, 2026 · Applies to the local Windows app, including optional organization connections.
 
 **You can manage a league without a web account.** Create a local profile, leave
 **Organization connections** unused and store your files outside shared or cloud-synced
 folders. In this mode SquadLogic keeps league records on your PC. The maintainer has no
 remote access to a local league through the app.
+
+## What Windows allows
+
+SquadLogic uses [standard desktop permissions](https://learn.microsoft.com/en-us/windows/msix/msix-containerization-overview).
+The Microsoft Store package declares this as `runFullTrust`. The app runs without
+requesting administrator privileges. Windows allows broader access than the files
+you select, including other files your Windows account can read or change. The
+app can also use the internet. These permissions support local storage, file
+dialogs, backups and optional organization connections.
+
+To limit access, use a separate standard Windows account for league work and a
+password on your local profile. Anyone at the profile picker can see profile
+names. A profile password protects access inside SquadLogic. It does not
+restrict other apps running under the same Windows login.
+
+You can [check offline operation](windows-offline-check.md) before entering any
+personal information. The guide includes a disconnected restart and recovery
+exercise and explains exactly which network requests the release tests count.
 
 SquadLogic is a tool for adult league administrators. Players and families do not need
 accounts. Only enter information you are authorized to use. Tell participants how your
@@ -51,9 +69,10 @@ carefully and share backup passphrases separately.
   service and opens browser sign-in. The service processes account information, session
   credentials, organization membership and network details such as your IP address.
   Remembering sign-in lets the app reuse a protected session for that profile.
-- **Review can involve a transfer.** Check the destination before starting. Previewing an
-  outgoing change sends proposed records to that organization for comparison. Canceling
-  the review cannot recall information already sent for preview. Confirming applies the
+- **Review can involve a transfer.** Check the organization name and server address before
+  selecting **Review changes to send**. The preview sends proposed records to that
+  organization for comparison. Canceling cannot recall information already sent for
+  preview. Confirming applies the
   reviewed changes. Transfers can include roster, schedule and facility information and
   selected permit files. Incoming transfers create or update a local copy.
 - **Who receives it.** Authorized organization members and the operators of the selected
@@ -74,6 +93,8 @@ Local records persist across sessions. Review, correct or export them from the u
 workspace. Earlier values can remain in history or backups. In **Organization connections**,
 choose **Work offline** to disconnect and **Forget sign-in** to remove remembered access.
 These actions leave existing league records in place.
+**Work offline** applies to the selected connection. Check each connection separately.
+It does not disconnect Windows, stop a folder from syncing or withdraw earlier transfers.
 
 Before removing local data, make and verify an encrypted backup if you need to keep it.
 For the direct Windows installer, select **Delete app data** during uninstall to remove

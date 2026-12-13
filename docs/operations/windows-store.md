@@ -20,6 +20,9 @@ request elevation. The package relies on an existing WebView2 runtime. The direc
 installer bundles its own runtime installer. Check runtime availability separately
 for the Store channel.
 
+The owner deferred [AppContainer isolation](../changes/2026-12-13-appcontainer-retrospective.md).
+Keep its experimental manifest, consent flow and disposable identities out of this package.
+
 ## Build from an approved receipt
 
 Use PowerShell 7 on Windows with the x64 [Windows SDK packaging tools](https://learn.microsoft.com/en-us/windows/msix/package/create-app-package-with-makeappx-tool).

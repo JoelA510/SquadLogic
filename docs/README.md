@@ -5,7 +5,7 @@
 
 [Windows setup and download guide](windows.md) covers local profiles, league backups and optional connections.
 
-[Windows privacy policy](windows-privacy.md) · [Code signing policy](code-signing.md) · [Store packaging](operations/windows-store.md)
+[Windows privacy policy](windows-privacy.md) · [Check offline operation](windows-offline-check.md) · [Code signing policy](code-signing.md) · [Store packaging](operations/windows-store.md)
 
 ## Reading Path for New Contributors
 

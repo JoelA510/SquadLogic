@@ -28,6 +28,32 @@ export async function startOfflineGuard() {
   });
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Expected a loopback TCP address.');
+  // Prove this listener can reject and count a request before handing its port to Windows.
+  // The target is just a CONNECT header on loopback. No external name is resolved.
+  try {
+    const status = await new Promise((resolve, reject) => {
+      const probe = http.request({
+        host: '127.0.0.1',
+        port: address.port,
+        method: 'CONNECT',
+        path: 'offline-check.invalid:443',
+        signal: AbortSignal.timeout(3000),
+      });
+      probe.once('error', reject);
+      probe.once('connect', (reply, socket) => {
+        socket.destroy();
+        resolve(reply.statusCode);
+      });
+      probe.end();
+    });
+    if (status !== 503 || counts.requests !== 1 || counts.runtimeConfiguration !== 0) {
+      throw new Error('The offline proxy did not reject and count its control request correctly.');
+    }
+    counts.requests = 0;
+  } catch (error) {
+    server.close();
+    throw error;
+  }
   return {
     port: address.port,
     close: async () => {

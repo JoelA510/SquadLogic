@@ -75,6 +75,13 @@ Then('I can open the Windows download information with the keyboard', async ({ p
   const download = page.getByRole('link', { name: 'Download for Windows' });
   await expect(download).toBeVisible();
   await expect(download).toHaveAccessibleDescription(/unsigned.*unknown publisher/i);
+  await expect(download).toHaveAccessibleDescription(/files your Windows account can access/i);
+  for (const name of ['Windows privacy policy', 'Check offline operation']) {
+    const link = page.getByRole('link', { name });
+    await expect(link).toBeVisible();
+    await link.focus();
+    await expect(link).toBeFocused();
+  }
   await expect(download).toHaveAttribute(
     'href',
     'https://github.com/JoelA510/SquadLogic/releases/download/v1.3.0/SquadLogic_1.3.0_x64-setup.exe'

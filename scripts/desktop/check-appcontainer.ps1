@@ -48,9 +48,12 @@ if ([HostIsolation]::HasTokenFlag((Get-Process -Id $PID).Handle, $tokenIsAppCont
 function Wait-WorkspaceControl($App, [string]$Label, [Windows.Automation.ControlType]$Type) {
     $name = [Windows.Automation.PropertyCondition]::new(
         [Windows.Automation.AutomationElement]::NameProperty, $Label)
-    $role = [Windows.Automation.PropertyCondition]::new(
-        [Windows.Automation.AutomationElement]::ControlTypeProperty, $Type)
-    $condition = [Windows.Automation.AndCondition]::new($name, $role)
+    $condition = $name
+    if ($Type) {
+        $role = [Windows.Automation.PropertyCondition]::new(
+            [Windows.Automation.AutomationElement]::ControlTypeProperty, $Type)
+        $condition = [Windows.Automation.AndCondition]::new($name, $role)
+    }
     $limit = [DateTime]::UtcNow.AddSeconds(35)
     do {
         Start-Sleep -Milliseconds 300
@@ -111,19 +114,25 @@ function Select-ProfilePin($App) {
     throw 'Windows did not expose a selectable PIN option.'
 }
 
-function Select-BrokeredArchive($App, [string]$Path, [ValidateSet('Open','Save')]$Mode) {
+function Select-BrokeredArchive($App, [string]$Path, [ValidateSet('Open','Save')]$Mode, [switch]$CancelSave) {
     # The file name edit can be absent from the UI Automation tree. Use the
     # same native controls as the direct build before trying a modern picker.
+    $extra = @()
+    if ($CancelSave) { $extra += '-CancelSave' }
     pwsh.exe -NoProfile -NonInteractive -File "$PSScriptRoot/select-archive-file.ps1" `
-        -ApplicationProcessId $App.Id -Mode $Mode -ArchivePath $Path -Brokered
-    if ($LASTEXITCODE -eq 0) { return }
+        -ApplicationProcessId $App.Id -Mode $Mode -ArchivePath $Path -Brokered @extra
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host "Verified native $Mode controls. Canceled = $([bool]$CancelSave)"
+        return
+    }
     if ($LASTEXITCODE -ne 2) { throw "The native $Mode dialog rejected the selection." }
     $limit = [DateTime]::UtcNow.AddSeconds(10)
     $state = 'no broker dialog'
+    $action = if ($CancelSave) { 'Cancel' } else { $Mode }
     $name = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,
             [Windows.Automation.ControlType]::Edit)
     $button = [Windows.Automation.AndCondition]::new(
-        [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Mode),
+        [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $action),
         [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,
             [Windows.Automation.ControlType]::Button))
     do {
@@ -133,7 +142,10 @@ function Select-BrokeredArchive($App, [string]$Path, [ValidateSet('Open','Save')
         foreach ($dialog in $windows) {
             if ($dialog.Current.NativeWindowHandle -eq $App.MainWindowHandle.ToInt32()) { continue }
             $owner = Get-Process -Id $dialog.Current.ProcessId -ErrorAction SilentlyContinue
-            if ($owner.ProcessName -notin @('PickerHost','FilePicker','ApplicationFrameHost','explorer','RuntimeBroker','dllhost','SquadLogic')) { continue }
+            if ($owner.ProcessName -notin @('FileDialogBroker','dllhost','SquadLogic')) { continue }
+            $defaultTitle = if ($Mode -eq 'Save') { 'Save As' } else { 'Open' }
+            if ($dialog.Current.Name -notin @("$Mode encrypted league archive", $defaultTitle)) { continue }
+            $state = 'file dialog found'
             $confirm = $dialog.FindFirst([Windows.Automation.TreeScope]::Descendants, $button)
             if (!$confirm) { continue }
             $state = 'confirmation button found'
@@ -141,8 +153,10 @@ function Select-BrokeredArchive($App, [string]$Path, [ValidateSet('Open','Save')
                 Where-Object { $_.Current.IsEnabled -and $_.Current.Name -match '^File name:?$' })
             if ($fields.Count -ne 1) { continue }
             $edit = $fields[0].GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
-            $edit.SetValue($Path)
-            if ($edit.Current.Value -cne $Path) { throw 'Windows changed the selected archive path.' }
+            if (!$CancelSave) {
+                $edit.SetValue($Path)
+                if ($edit.Current.Value -cne $Path) { throw 'Windows changed the selected archive path.' }
+            }
             $confirm.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
             return
         }
@@ -154,11 +168,17 @@ function Select-BrokeredArchive($App, [string]$Path, [ValidateSet('Open','Save')
     if ($labels | Where-Object { $_.Current.Name -match 'Windows could not|FILE_DIALOG|ARCHIVE_DIALOG' }) {
         $state = 'workspace reported a Windows dialog error'
     }
-    $brokerCount = @(Get-Process -Name PickerHost,FilePicker -ErrorAction SilentlyContinue).Count
+    $brokerCount = @(Get-Process -Name FileDialogBroker -ErrorAction SilentlyContinue).Count
+    $matching = @($windows | Where-Object { $_.Current.Name -eq "$Mode encrypted league archive" }).Count
+    $dialogs = @($windows | Where-Object { $_.Current.ClassName -eq '#32770' }).Count
+    $select = if ($Mode -eq 'Save') { 'Choose where to save' } else { 'Choose file to preview' }
+    $field = $hostWindow.FindFirst([Windows.Automation.TreeScope]::Descendants,
+        [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $select))
+    $state += ", matching titles $matching, common dialogs $dialogs, selection enabled $([bool]$field.Current.IsEnabled)"
     throw "Windows could not complete the brokered $Mode selection ($state, picker processes $brokerCount)."
 }
 
-function Test-ArchiveRoundTrip($App) {
+function Test-ArchiveRoundTrip($App, [switch]$CancelOnly) {
     $archive = Join-Path ([Environment]::GetFolderPath('MyDocuments')) ("Test-" + [guid]::NewGuid() + ".squadlogic")
     if (Test-Path -LiteralPath $archive) { throw 'Archive location already in use.' }
     $secret = [guid]::NewGuid().ToString('N')
@@ -168,6 +188,14 @@ function Test-ArchiveRoundTrip($App) {
     Set-WorkspaceField $App 'Archive passphrase' $secret
     Set-WorkspaceField $App 'Confirm archive passphrase' $secret
     Invoke-WorkspaceButton $App 'Choose where to save'
+    if ($CancelOnly) {
+        Select-BrokeredArchive $App $archive 'Save' -CancelSave
+        [void](Wait-WorkspaceControl $App 'Choose where to save' ([Windows.Automation.ControlType]::Button))
+        Invoke-WorkspaceButton $App 'Cancel'
+        [void](Wait-WorkspaceControl $App 'Export league file' ([Windows.Automation.ControlType]::Button))
+        Write-Host 'Verified cancel and return to the installed workspace.'
+        return
+    }
     Select-BrokeredArchive $App $archive 'Save'
     $limit = [DateTime]::UtcNow.AddSeconds(40)
     do {
@@ -185,6 +213,8 @@ function Test-ArchiveRoundTrip($App) {
         }
         throw 'Expected a populated league archive.'
     }
+    # New outputs are held exclusively until the receipt is ready.
+    [void](Wait-WorkspaceControl $App 'Export league file' ([Windows.Automation.ControlType]::Button))
     $header = Get-Content -LiteralPath $archive -Encoding Byte -TotalCount 8
     if ([Text.Encoding]::ASCII.GetString($header) -cne 'SQUADARC') { throw 'Expected an encrypted archive.' }
     $digest = (Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant()
@@ -197,7 +227,7 @@ function Test-ArchiveRoundTrip($App) {
     Invoke-WorkspaceButton $App 'Choose file to preview'
     Select-BrokeredArchive $App $archive 'Open'
     # The review hides its digest inside <details>. Expand it before checking the actual bytes.
-    $summary = Wait-WorkspaceControl $App 'File digest' ([Windows.Automation.ControlType]::Button)
+    $summary = Wait-WorkspaceControl $App 'File digest'
     $expand = $null
     if ($summary.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$expand)) {
         $expand.Expand()
@@ -249,6 +279,7 @@ function Test-IsolatedWindow($Package, [string]$Digest, [switch]$Reopen, [switch
     [void](Wait-WorkspaceControl $app "Active League: $leagueName" ([Windows.Automation.ControlType]::Button))
     Write-Host "Verified the active synthetic league. Reopened = $([bool]$Reopen)"
     if ($Archive) { Test-ArchiveRoundTrip $app }
+    elseif ($Reopen -and !$Predecessor) { Test-ArchiveRoundTrip $app -CancelOnly }
     if (!$app.CloseMainWindow() -or !$app.WaitForExit(20000) -or $app.ExitCode -ne 0) {
         throw 'App did not exit cleanly.'
     }

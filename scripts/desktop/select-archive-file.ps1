@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory)][ValidateSet('Open','Save','SaveReport','SaveTemplate','OpenPermit','SavePermit')][string]$Mode,
     [Parameter(Mandatory)][string]$ArchivePath,
     [string]$SuggestedName,
-    [switch]$Brokered
+    [switch]$Brokered,
+    [switch]$CancelSave
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -33,6 +34,7 @@ if ($Mode -eq 'SaveTemplate') {
     $SuggestedName = if ($Mode -eq 'Save') { 'SquadLogic league.squadlogic' } else { '' }
 }
 if (![IO.Path]::IsPathFullyQualified($ArchivePath)) { throw 'Choose an absolute test output path.' }
+if ($CancelSave -and (!$Brokered -or $Mode -ne 'Save')) { throw 'Expected a brokered Save dialog.' }
 if ($Brokered) {
     if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
         $env:GITHUB_REPOSITORY -ne 'JoelA510/SquadLogic' -or $Mode -notin @('Save','Open') -or
@@ -104,7 +106,15 @@ public static class SquadLogicFileDialog {
         return PostMessage(button, bmClick, IntPtr.Zero, IntPtr.Zero);
     }
     [DllImport("user32")] private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
-    public static IntPtr[] Find(int processId, string title, bool brokered) {
+    public static bool MatchesBroker(string process, string caption, string title) {
+        // The app silo can use a separate system process for both the dialog and its owner.
+        return (String.Equals(process, "FileDialogBroker", StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(process, "dllhost", StringComparison.OrdinalIgnoreCase)) && caption == title;
+    }
+    public static bool Cancel(IntPtr button) {
+        return PostMessage(button, 0x00F5 /* BM_CLICK */, IntPtr.Zero, IntPtr.Zero);
+    }
+    public static IntPtr[] Find(int processId, string title, bool brokered, bool cancel) {
         var controls = new IntPtr[2];
         EnumWindows((window, unused) => {
             uint owner;
@@ -127,8 +137,7 @@ public static class SquadLogicFileDialog {
                             broker = process.ProcessName;
                         }
                     } catch (ArgumentException) { return true; }
-                    if (broker != "PickerHost" && broker != "FilePicker" && broker != "RuntimeBroker" &&
-                        !(broker == "dllhost" && name.ToString() == title)) return true;
+                    if (!MatchesBroker(broker, name.ToString(), title)) return true;
                 }
             }
             EnumChildWindows(window, (child, ignored) => {
@@ -136,10 +145,12 @@ public static class SquadLogicFileDialog {
                 GetClassName(child, kind, kind.Capacity);
                 if (!IsWindowVisible(child) || !IsWindowEnabled(child)) return true;
                 if (kind.ToString() == "Edit" && IsFilename(child, window)) controls[0] = child;
-                if (kind.ToString() == "Button" && id == 1) controls[1] = child;
+                if (kind.ToString() == "Button" && id == (cancel ? 2 : 1)) controls[1] = child;
                 return true;
             }, IntPtr.Zero);
-            return false;
+            if (controls[0] != IntPtr.Zero && controls[1] != IntPtr.Zero) return false;
+            controls[0] = controls[1] = IntPtr.Zero;
+            return true;
         }, IntPtr.Zero);
         return controls;
     }
@@ -147,7 +158,7 @@ public static class SquadLogicFileDialog {
 '@
 $until = [DateTime]::UtcNow.AddSeconds(30)
 do {
-    $controls = [SquadLogicFileDialog]::Find($ApplicationProcessId, $title, [bool]$Brokered)
+    $controls = [SquadLogicFileDialog]::Find($ApplicationProcessId, $title, [bool]$Brokered, [bool]$CancelSave)
     $ready = $controls[0] -ne [IntPtr]::Zero -and $controls[1] -ne [IntPtr]::Zero -and
         [SquadLogicFileDialog]::Ready($controls[0], $SuggestedName)
     if ($ready) { break }
@@ -157,6 +168,8 @@ if (!$ready) {
     if ($Brokered) { exit 2 }
     throw "The $Mode file dialog did not expose its file name and confirmation controls."
 }
-if (![SquadLogicFileDialog]::Select($controls[0], $controls[1], $ArchivePath)) {
+if ($CancelSave) {
+    if (![SquadLogicFileDialog]::Cancel($controls[1])) { throw 'The Windows dialog could not be canceled.' }
+} elseif (![SquadLogicFileDialog]::Select($controls[0], $controls[1], $ArchivePath)) {
     throw 'The Windows dialog did not accept the exact chosen file.'
 }

@@ -63,7 +63,11 @@ separately from the current Store package. The packer accepts
 `-TestPackage -AppContainerPilot` only with the synthetic package name
 `SquadLogic.AppContainerTest`. Use a disposable publisher. The output ends in
 `_appcontainer-test.msix` and must stay out of Partner Center. The only declared
-capability is `internetClient` for optional connections.
+capability is `internetClient` for optional connections. The isolated candidate
+targets Windows 11 24H2 or later and needs Windows SDK 26100 or later. It uses
+[Win32 app isolation](https://learn.microsoft.com/windows/win32/secauthz/app-isolation-packaging-with-vs)
+for common file dialogs. The manifest has no full-trust fallback. Earlier
+versions of Windows retain the separate [direct download](https://github.com/JoelA510/SquadLogic/releases).
 
 Run `tests/desktopMsix.Tests.ps1` as above for packaging tests. The desktop
 workflow tests both installed executables from its own offline build under a
@@ -72,7 +76,10 @@ and league, checks the database location and header, reopens the league after
 restart and package update, and exercises encrypted save and restore. A
 separate Windows 11 Arm control verifies PIN creation and unlock after restart
 with the pinned x64 installer from run 48948260923 under emulation. It cannot
-qualify the new executable. Neither test publishes the package.
+qualify the new executable. The second Windows 11 job builds an offline x64
+candidate in that job, then tests a PIN, restart and encrypted export and
+restore under emulation. Its `isolated-smoke` input stays pending and cannot
+be packaged for release. No job publishes the package.
 
 For a release after 1.3.0, use `-AppContainer` with the production identity,
 the offline handoff and its reviewed executable hash. The packer requires

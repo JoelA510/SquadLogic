@@ -66,11 +66,13 @@ if ((Get-Content (Join-Path $BundleDirectory 'receipt.json') -Raw | ConvertFrom-
     $params.TestPackage = $true
 }
 $params.AppContainer = $false
-$uap10 = 'http://schemas.microsoft.com/appx/manifest/uap/windows10/10'
+$uap18 = 'http://schemas.microsoft.com/appx/manifest/uap/windows10/18'
+$desktop7 = 'http://schemas.microsoft.com/appx/manifest/desktop/windows10/7'
 [xml]$control = Get-Content -LiteralPath "$($params.OutputDirectory)/unpacked/AppxManifest.xml" -Raw
 $standard = $control.Package.Applications.Application
 if ($standard.EntryPoint -cne 'Windows.FullTrustApplication' -or
-    $standard.HasAttribute('TrustLevel', $uap10) -or
+    $standard.HasAttribute('TrustLevel', $uap18) -or
+    $control.Package.Dependencies.TargetDeviceFamily.MinVersion -cne '10.0.22000.0' -or
     $control.Package.Capabilities.ChildNodes.Count -ne 1 -or
     $control.Package.Capabilities.Capability.Name -cne 'runFullTrust') {
     throw 'Default packaging changed its desktop activation contract.'
@@ -89,6 +91,7 @@ $pilot = & $builder @params
 $app = $xml.Package.Applications.Application
 $capabilities = $xml.Package.Capabilities
 if ($app.Extensions.ChildNodes.Count -ne 1 -or $app.Extensions.Extension.Category -cne 'windows.protocol' -or
+    $app.Extensions.Extension.GetAttribute('Scope', $desktop7) -cne 'user' -or
     $app.Extensions.Extension.Protocol.Name -cne 'tech.secureyour.squadlogic' -or
     $app.Extensions.Extension.HasAttribute('Executable') -or $standard.Extensions) {
     throw 'Expected only the packaged return protocol on the isolated app.'
@@ -97,8 +100,11 @@ if ($pilot.TestPackage -ne $true -or $pilot.AppContainerPilot -ne $true -or
     $pilot.Path -cnotlike '*_appcontainer-test.msix' -or $pilot.ExecutableSha256 -ne $hash -or
     $xml.Package.Identity.Name -cne 'SquadLogic.AppContainerTest' -or
     $xml.Package.Applications.ChildNodes.Count -ne 1 -or $app.HasAttribute('EntryPoint') -or
-    $app.GetAttribute('RuntimeBehavior', $uap10) -cne 'packagedClassicApp' -or
-    $app.GetAttribute('TrustLevel', $uap10) -cne 'appContainer' -or
+    $xml.Package.Dependencies.TargetDeviceFamily.MinVersion -cne '10.0.26100.0' -or
+    $xml.Package.Dependencies.TargetDeviceFamily.MaxVersionTested -cne '10.0.26226.0' -or
+    $app.GetAttribute('EntryPoint', $uap18) -cne 'Isolated.App' -or
+    $app.GetAttribute('RuntimeBehavior', $uap18) -cne 'appSilo' -or
+    $app.GetAttribute('TrustLevel', $uap18) -cne 'appContainer' -or
     $capabilities.ChildNodes.Count -ne 1 -or $capabilities.FirstChild.LocalName -cne 'Capability' -or
     $capabilities.FirstChild.NamespaceURI -cne $xml.Package.NamespaceURI -or
     $capabilities.FirstChild.GetAttribute('Name') -cne 'internetClient' -or
@@ -106,6 +112,28 @@ if ($pilot.TestPackage -ne $true -or $pilot.AppContainerPilot -ne $true -or
     throw 'AppContainer pilot has unexpected identity, trust level, payload or capabilities.'
 }
 Write-Host 'Verified default desktop packaging and isolated AppContainer test package.'
+# An executable built directly on the Windows 11 runner still needs installation.
+# Only a disposable pilot can consume that input. Never certify its upgrade.
+$probe = New-Item -ItemType Directory -Path (Join-Path $work 'probe')
+Copy-Item (Join-Path $BundleDirectory 'candidate-squadlogic.exe') -Destination $probe.FullName
+$pending = Get-Content (Join-Path $BundleDirectory 'receipt.json') -Raw | ConvertFrom-Json
+$pending.configuration = 'isolated-smoke'
+$pending.installedSmoke = 'pending'
+$pending | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $probe.FullName 'receipt.json')
+$params.BundleDirectory = $probe.FullName
+$params.OutputDirectory = Join-Path $work 'probe-package'
+$params.AppContainerPilot = $false
+Assert-PackageRejected 'Expected an offline build'
+$params.TestPackage = $false
+$params.AppContainer = $true
+Assert-PackageRejected 'Expected an offline build'
+$params.AppContainer = $false
+$params.TestPackage = $true
+$params.AppContainerPilot = $true
+$testOnly = & $builder @params
+if (!$testOnly.AppContainerPilot -or !$testOnly.TestPackage -or $testOnly.ExecutableSha256 -ne $hash) {
+    throw 'Expected an isolated, test-only Windows 11 probe.'
+}
 Write-Host 'MSIX pack, extraction, identity, digest, invalid input and overwrite checks passed.'
 # Only the unique synthetic packaging tree created by this invocation is disposable.
 $scratch = Get-Item -LiteralPath $work.FullName -Force

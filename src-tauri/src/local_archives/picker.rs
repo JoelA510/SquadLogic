@@ -1,6 +1,5 @@
 use super::broker::PickedFile;
 use std::{ffi::OsString, os::windows::ffi::OsStringExt, path::PathBuf};
-pub(crate) type Dialog = Box<dyn FnOnce() -> Result<Option<PickedFile>, String> + Send>;
 use windows_sys::Win32::{
     Foundation::HWND,
     UI::Controls::Dialogs::{
@@ -19,7 +18,7 @@ pub(crate) enum FileSelection {
 }
 /// The renderer supplies neither directories nor path fragments. Permit export suggests the
 /// previously validated filename recorded in this profile's encrypted database.
-pub(crate) fn choose(owner: HWND, selection: FileSelection) -> Result<Dialog, String> {
+pub(crate) fn choose(owner: HWND, selection: FileSelection) -> Result<Option<PickedFile>, String> {
     let save = matches!(
         selection,
         FileSelection::SaveArchive
@@ -77,10 +76,10 @@ pub(crate) fn choose(owner: HWND, selection: FileSelection) -> Result<Dialog, St
             "squadlogic",
         )
     };
-    if crate::isolation::isolated()? {
-        let (suggestion, extension) = (default.to_owned(), ext.to_owned());
-        return super::broker::pick(owner, selection, title, &suggestion, &extension, save);
-    }
+    // Windows 11 brokers these common dialogs in an app silo. WinRT desktop
+    // picker initialization inside AppContainer fails with E_ACCESSDENIED
+    // (https://github.com/microsoft/microsoft-ui-xaml/issues/9557).
+    let isolated = crate::isolation::isolated()?;
     let filter: Vec<_> = filter.encode_utf16().collect();
     let title: Vec<_> = title.encode_utf16().chain(Some(0)).collect();
     let extension: Vec<_> = ext.encode_utf16().chain(Some(0)).collect();
@@ -114,7 +113,7 @@ pub(crate) fn choose(owner: HWND, selection: FileSelection) -> Result<Dialog, St
     };
     if ok == 0 {
         return if unsafe { CommDlgExtendedError() } == 0 {
-            Ok(Box::new(|| Ok(None)))
+            Ok(None)
         } else {
             Err("ARCHIVE_DIALOG: Windows could not open the file picker.".into())
         };
@@ -125,7 +124,10 @@ pub(crate) fn choose(owner: HWND, selection: FileSelection) -> Result<Dialog, St
         .ok_or("ARCHIVE_DIALOG: Windows returned an invalid archive selection.")?;
     let path = PathBuf::from(OsString::from_wide(&buffer[..end]));
     validate(&path, &selection)?;
-    Ok(Box::new(move || Ok(Some(path.into()))))
+    if isolated && save {
+        return PickedFile::selected_save(path).map(Some);
+    }
+    Ok(Some(path.into()))
 }
 
 pub(super) fn validate(path: &std::path::Path, selection: &FileSelection) -> Result<(), String> {

@@ -7,8 +7,12 @@ on:
       - '.github/workflows/appcontainer-pilot.yml'
       - 'scripts/desktop/*appcontainer*.ps1'
       - 'scripts/desktop/build-msix.ps1'
+      - 'scripts/desktop/select-archive-file.ps1'
       - 'scripts/store/receipt.json'
       - 'tests/desktopMsix.Tests.ps1'
+      - 'src-tauri/**'
+      - 'scripts/desktop/build.mjs'
+      - 'frontend/src/lib/desktopAuthorization.js'
   workflow_dispatch:
 
 permissions: {}
@@ -27,3 +31,25 @@ jobs:
       - name: Exercise the pinned v1.3.0 executable with a disposable identity
         shell: pwsh
         run: ./scripts/desktop/test-appcontainer.ps1
+
+  candidate:
+    name: Verify Windows 11 AppContainer file transfers
+    runs-on: windows-11-arm
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          architecture: x64
+          package-manager-cache: false
+      - name: Build the offline x64 executable locally on the disposable VM
+        shell: pwsh
+        run: ./scripts/desktop/build-appcontainer-probe.ps1
+      - name: Exercise the installed candidate with a PIN and an independent copy
+        shell: pwsh
+        run: ./scripts/desktop/test-appcontainer.ps1 -BundleDirectory "$env:RUNNER_TEMP/probe" -Windows11Probe

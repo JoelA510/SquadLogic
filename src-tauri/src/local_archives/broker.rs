@@ -1,54 +1,47 @@
-//! Keep the picker grant with the selection. A brokered path is metadata only.
-//! Never reopen it, stage a sibling, or grant the renderer filesystem access.
-use super::{
-    picker::{self, Dialog},
-    FileSelection, Result, FILE_ERROR,
-};
+//! Win32 app isolation brokers access to the chosen file. It does not grant
+//! permission to create staging files in the parent directory.
+use super::{Result, FILE_ERROR};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    fs::OpenOptions,
-    io::{self, Read, Write},
+    fs::{File, OpenOptions},
+    io::{self, Read, Seek, Write},
     ops::Deref,
-    os::windows::fs::{MetadataExt, OpenOptionsExt},
+    os::windows::{
+        fs::{MetadataExt, OpenOptionsExt},
+        io::AsRawHandle,
+    },
     path::{Path, PathBuf},
 };
 use windows::{
-    core::{Interface, HSTRING},
-    Storage::{
-        Pickers::{FileOpenPicker, FileSavePicker},
-        StorageFile,
-        Streams::{DataReader, DataWriter},
-    },
-    Win32::{Foundation::HWND, UI::Shell::IInitializeWithWindow},
+    core::HSTRING,
+    Storage::{StorageFile, Streams::DataWriter},
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
+    FileDispositionInfo, SetFileInformationByHandle, DELETE, FILE_ATTRIBUTE_REPARSE_POINT,
+    FILE_DISPOSITION_INFO, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
+    FILE_SHARE_READ,
 };
 
-fn dialog_error(step: &str, error: windows::core::Error) -> String {
-    // Expose a stable stage and HRESULT without a system error's path or file name.
-    format!(
-        "FILE_DIALOG: Windows could not complete file selection ({step} 0x{:08X}).",
-        error.code().0 as u32
-    )
-}
 const LOCATION: &str = "ARCHIVE_LOCATION: Save outside SquadLogic's private application folders.";
 const CHUNK: usize = 65536;
 
+enum Destination {
+    Direct,
+    New,
+    Replace,
+}
+
 pub(crate) struct PickedFile {
     path: PathBuf,
-    grant: Option<StorageFile>,
-    // Fields drop in declaration order. Release the grant first.
-    _apartment: Option<crate::isolation::Apartment>,
+    destination: Destination,
 }
 
 impl From<PathBuf> for PickedFile {
     fn from(path: PathBuf) -> Self {
         Self {
             path,
-            grant: None,
-            _apartment: None,
+            destination: Destination::Direct,
         }
     }
 }
@@ -60,110 +53,49 @@ impl Deref for PickedFile {
     }
 }
 
-fn configure_save(
-    picker: &FileSavePicker,
-    filter: &FileOpenPicker,
-    title: &str,
-    name: &str,
-) -> windows::core::Result<()> {
-    // Windows derives the default extension from the first choice.
-    // https://learn.microsoft.com/uwp/api/windows.storage.pickers.filesavepicker.defaultfileextension
-    picker
-        .FileTypeChoices()?
-        .Insert(&HSTRING::from(title), &filter.FileTypeFilter()?)?;
-    let stem = Path::new(name).file_stem().unwrap_or_default();
-    picker.SetSuggestedFileName(&HSTRING::from(stem))
-}
-
-pub(super) fn pick(
-    owner: windows_sys::Win32::Foundation::HWND,
-    selection: FileSelection,
-    title: &str,
-    name: &str,
-    ext: &str,
-    save: bool,
-) -> Result<Dialog> {
-    // Start on the owner STA. Join only on the calling worker so the window can
-    // keep dispatching messages while the broker has the user's attention.
-    let mut step = "filters";
-    let operation = (|| -> windows::core::Result<_> {
-        let open = FileOpenPicker::new()?;
-        let types = open.FileTypeFilter()?;
-        if matches!(selection, FileSelection::OpenPermit) {
-            for suffix in [".pdf", ".jpg", ".jpeg", ".png"] {
-                types.Append(&suffix.into())?;
-            }
-        } else {
-            types.Append(&format!(".{ext}").into())?;
-        }
-        if save {
-            step = "save-window";
-            let picker = FileSavePicker::new()?;
-            unsafe {
-                picker
-                    .cast::<IInitializeWithWindow>()?
-                    .Initialize(HWND(owner))?;
-            }
-            step = "save-types";
-            configure_save(&picker, &open, title, name)?;
-            step = "save-start";
-            picker.PickSaveFileAsync()
-        } else {
-            step = "open-window";
-            unsafe {
-                open.cast::<IInitializeWithWindow>()?
-                    .Initialize(HWND(owner))?;
-            }
-            step = "open-start";
-            open.PickSingleFileAsync()
-        }
-    })()
-    .map_err(|error| dialog_error(step, error))?;
-    Ok(Box::new(move || {
-        let item = (|| -> windows::core::Result<_> {
-            let apartment = crate::isolation::Apartment::enter()?;
-            let file = match operation.join() {
-                Ok(file) => file,
-                // A successful null StorageFile is the picker cancellation contract.
-                Err(error) if error.code().0 == 0 => return Ok(None),
-                Err(error) => return Err(error),
-            };
-            Ok(Some(PickedFile {
-                path: file.Path()?.to_os_string().into(),
-                grant: Some(file),
-                _apartment: Some(apartment),
-            }))
-        })()
-        .map_err(|error| dialog_error("selection", error))?;
-        if let Some(file) = &item {
-            picker::validate(file, &selection)?;
-        }
-        Ok(item)
-    }))
-}
-
-struct Reader(DataReader);
-impl Read for Reader {
-    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
-        let count = output.len().min(CHUNK);
-        if count == 0 {
-            return Ok(0);
-        }
-        let n = self
-            .0
-            .LoadAsync(count as u32)
-            .and_then(|op| op.join())
-            .map_err(io::Error::other)? as usize;
-        if n > count {
-            return Err(io::Error::other(FILE_ERROR));
-        }
-        if n != 0 {
-            self.0
-                .ReadBytes(&mut output[..n])
-                .map_err(io::Error::other)?;
-        }
-        Ok(n)
+// Mark this exact handle for cleanup until the write and read-back finish.
+// Never remove by path after an error. Someone else may now own the name.
+fn delete_pending(file: &File, delete: bool) -> Result<()> {
+    let info = FILE_DISPOSITION_INFO { DeleteFile: delete };
+    // The caller holds this file exclusively and the buffer lives through the call.
+    let ok = unsafe {
+        SetFileInformationByHandle(
+            file.as_raw_handle(),
+            FileDispositionInfo,
+            std::ptr::from_ref(&info).cast(),
+            std::mem::size_of_val(&info) as u32,
+        )
+    };
+    if ok == 0 {
+        return Err(FILE_ERROR.into());
     }
+    Ok(())
+}
+
+fn save_new(path: &Path, write: impl FnOnce(&mut dyn Write) -> Result<()>) -> Result<Value> {
+    let mut output = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .access_mode(FILE_GENERIC_READ | FILE_GENERIC_WRITE | DELETE)
+        .share_mode(0)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .map_err(|_| FILE_ERROR)?;
+    delete_pending(&output, true)?;
+    write(&mut output)?;
+    output.sync_all().map_err(|_| FILE_ERROR)?;
+    output.rewind().map_err(|_| FILE_ERROR)?;
+    let mut digest = Sha256::new();
+    let len = io::copy(&mut output, &mut digest).map_err(|_| FILE_ERROR)?;
+    if len == 0 || output.metadata().map_err(|_| FILE_ERROR)?.len() != len {
+        return Err(FILE_ERROR.into());
+    }
+    let name = path.file_name().ok_or(FILE_ERROR)?.to_string_lossy();
+    delete_pending(&output, false)?;
+    Ok(
+        json!({"status":"saved", "fileName": name, "byteLength": len,
+        "sha256":format!("{:x}", digest.finalize())}),
+    )
 }
 
 struct Writer {
@@ -200,23 +132,28 @@ impl Write for Writer {
 }
 
 impl PickedFile {
+    pub(super) fn selected_save(path: PathBuf) -> Result<Self> {
+        let destination = match std::fs::symlink_metadata(&path) {
+            Ok(meta)
+                if meta.is_file() && meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0 =>
+            {
+                Destination::Replace
+            }
+            Ok(_) => return Err(FILE_ERROR.into()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Destination::New,
+            Err(_) => return Err(FILE_ERROR.into()),
+        };
+        Ok(Self { path, destination })
+    }
+
     pub(super) fn brokered(&self) -> bool {
-        self.grant.is_some()
+        !matches!(self.destination, Destination::Direct)
     }
 
     pub(crate) fn read<T>(
         &self,
         consume: impl FnOnce(&mut dyn Read, u64) -> Result<T>,
     ) -> Result<T> {
-        if let Some(file) = &self.grant {
-            return crate::isolation::worker(|| {
-                let stream = file.OpenReadAsync()?.join()?;
-                let mut reader =
-                    Reader(DataReader::CreateDataReader(&stream.GetInputStreamAt(0)?)?);
-                Ok(consume(&mut reader, stream.Size()?))
-            })
-            .map_err(|_| FILE_ERROR)?;
-        }
         let mut file = OpenOptions::new()
             .read(true)
             .share_mode(FILE_SHARE_READ)
@@ -235,7 +172,6 @@ impl PickedFile {
         root: &Path,
         write: impl FnOnce(&mut dyn Write) -> Result<()>,
     ) -> Result<Value> {
-        let file = self.grant.as_ref().ok_or(FILE_ERROR)?;
         let name = self.file_name().ok_or(FILE_ERROR)?.to_string_lossy();
         let private = root.file_name().ok_or(FILE_ERROR)?;
         let roaming = dirs::data_dir().map(|p| p.join(private));
@@ -272,7 +208,14 @@ impl PickedFile {
                 return Err(LOCATION.into());
             }
         }
+        match self.destination {
+            Destination::Direct => return Err(FILE_ERROR.into()),
+            Destination::New => return save_new(&self.path, write),
+            Destination::Replace => (),
+        }
         crate::isolation::worker(|| {
+            let file =
+                StorageFile::GetFileFromPathAsync(&HSTRING::from(self.path.as_os_str()))?.join()?;
             let transaction = file.OpenTransactedWriteAsync()?.join()?;
             let stream = transaction.Stream()?;
             stream.SetSize(0)?;
@@ -304,33 +247,38 @@ impl PickedFile {
 mod tests {
     use super::*;
     #[test]
-    fn windows_accepts_a_single_archive_extension_and_preserves_the_stem() {
+    fn isolated_export_creates_only_the_selection_and_preserves_a_late_file() {
         crate::isolation::initialize_test_host();
-        let _ui = crate::isolation::Apartment::ui().unwrap();
-        let open = FileOpenPicker::new().unwrap();
-        open.FileTypeFilter()
-            .unwrap()
-            .Append(&".squadlogic".into())
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir(&root).unwrap();
+        let app = root.join("private");
+        let path = root.join("Synthetic.csv");
+        let picked = PickedFile::selected_save(path.clone()).unwrap();
+        assert!(picked.save(&root, |_| panic!("private output")).is_err());
+        assert!(!path.exists());
+        let interrupted = picked.save(&app, |file| {
+            file.write_all(b"interrupted").unwrap();
+            Err("stop".into())
+        });
+        assert_eq!(interrupted.unwrap_err(), "stop");
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+        let receipt = picked
+            .save(&app, |file| {
+                file.write_all(b"complete").unwrap();
+                Ok(())
+            })
             .unwrap();
-        let save = FileSavePicker::new().unwrap();
-        configure_save(&save, &open, "League", "Test.2026.squadlogic").unwrap();
-        let choices = save.FileTypeChoices().unwrap();
-        assert_eq!(choices.Size().unwrap(), 1);
-        let extensions = choices.Lookup(&"League".into()).unwrap();
-        assert_eq!(extensions.Size().unwrap(), 1);
-        assert_eq!(extensions.GetAt(0).unwrap().to_string(), ".squadlogic");
-        assert_eq!(save.SuggestedFileName().unwrap().to_string(), "Test.2026");
-    }
-
-    #[test]
-    fn diagnostic_contains_only_the_picker_stage_and_code() {
-        let error = windows::core::Error::new(
-            windows::core::HRESULT(0x80070005u32 as i32),
-            "private-name.csv",
+        assert_eq!(receipt["byteLength"], 8);
+        assert_eq!(
+            receipt["sha256"],
+            format!("{:x}", Sha256::digest(b"complete"))
         );
-        let message = dialog_error("save-start", error);
-        assert!(message.ends_with("(save-start 0x80070005)."));
-        assert!(!message.contains("private-name"));
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+        assert!(picked.save(&app, |_| panic!("late file")).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"complete");
+        assert!(PickedFile::selected_save(root.clone()).is_err());
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(root).unwrap();
     }
 
     #[test]
@@ -341,16 +289,7 @@ mod tests {
         let path = root.join("Synthetic.csv");
         let bytes = vec![b'x'; CHUNK + 1];
         std::fs::write(&path, vec![b'z'; CHUNK * 2]).unwrap();
-        let apartment = crate::isolation::Apartment::enter().unwrap();
-        let grant = StorageFile::GetFileFromPathAsync(&HSTRING::from(path.as_os_str()))
-            .unwrap()
-            .join()
-            .unwrap();
-        let picked = PickedFile {
-            path: path.clone(),
-            grant: Some(grant),
-            _apartment: Some(apartment),
-        };
+        let picked = PickedFile::selected_save(path.clone()).unwrap();
         let app = root.join("private");
         assert!(picked.save(&root, |_| panic!("private output")).is_err());
         let receipt = picked

@@ -366,4 +366,4 @@ An age exception belongs to a saved player, their registered division and their 
 
 - Windows can sandbox a WebView2 renderer independently of its host. Check the installed SquadLogic executable's own process token, then verify a usable application control after launch and restart. A validated MSIX alone establishes only that Windows can package the declared trust model.
 
-- Keep a Windows picker grant with its selected item. Use a transacted stream for replacement and verify that an interrupted write preserves the earlier bytes. A path alone cannot authorize a temporary file beside the user's selection.
+- Test file selection in the installed package with the actual host token. WinRT picker construction in a unit test missed an access denial during window setup. Check both isolation flags and an encrypted round trip. A selected file does not grant access to its parent. Test interrupted creation and replacement separately.

@@ -36,7 +36,7 @@ Use only synthetic identities and records.
 ## Design
 
 Use a separate MSIX identity, an exact offline payload digest, and the
-[packagedClassicApp runtime with appContainer trust](https://learn.microsoft.com/windows/msix/msix-container).
+[Win32 app isolation with appContainer trust](https://learn.microsoft.com/windows/win32/secauthz/app-isolation-packaging-with-vs).
 Inspect both the extracted manifest and the running **host** token. A sandboxed
 WebView2 renderer by itself proves nothing about its parent. Confirm that the
 fresh profile screen renders on a disposable Windows runner. Keep package files,
@@ -49,8 +49,8 @@ signing material, profile contents and raw diagnostics off public artifacts.
    Move leagues by explicit encrypted export and preview as a copy. Keep the
    original for history, pending sync and rollback. Never infer an empty source
    or replay its pending operations in a different profile.
-2. Detect isolation from the host token. Use Windows file pickers and the
-   selected item for bounded reads and transacted writes. Preserve direct
+2. Detect isolation from the host token. Use Windows common dialogs and the
+   selected item for bounded reads and safe writes. Preserve direct
    installer semantics. Refuse private destinations and failed writes.
 3. Keep the registered OAuth redirect and PKCE exchange. Route only a marked
    state from the hosted consent page to the packaged protocol. Bind it to an
@@ -61,6 +61,25 @@ signing material, profile contents and raw diagnostics off public artifacts.
    Deploy compatible consent first. Ship only the tested digest, with an
    incremented Store version and manual publication held through certification.
    Preserve the direct download and roll back independently if a check fails.
+
+### File access decision, December 13
+
+The [installed test](https://github.com/JoelA510/SquadLogic/actions/runs/49055127845)
+reproduced access denied during WinRT Save picker setup, before a destination
+was selected. The failing path is shared by reports, templates and attachments.
+Removing encrypted transfers alone would not restore those flows. The owner
+prefers keeping all features where possible. Retain encryption and try the
+[Windows common dialog broker](https://learn.microsoft.com/windows/win32/secauthz/app-isolation-app-consent)
+on Windows 11 24H2 or later. Require both the AppContainer and app silo flags
+on the installed native process. Omit any downlevel full-trust entry point.
+Keep the ordinary download independent for earlier Windows versions.
+
+Open a selected input without following a reparse point. Create a new output
+exclusively and mark its handle for deletion until flush and read-back succeed.
+Use a transacted stream for an existing file. Never request access to the
+surrounding directory or silently write an unencrypted league. Exercise both
+the x64 upgrade and a separate build from the branch on Windows 11 Arm. The
+latter has a pending, test-only receipt and cannot qualify a release digest.
 
 ## Risks and rollback
 

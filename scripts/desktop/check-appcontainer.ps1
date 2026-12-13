@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)][string]$Publisher,
     [Parameter(Mandatory)][ValidatePattern('^[0-9A-F]{64}$')][string]$ExpectedSha256,
     [string]$Predecessor,
-    [ValidatePattern('^[0-9A-F]{64}$')][string]$PriorSha256
+    [ValidatePattern('^[0-9A-F]{64}$')][string]$PriorSha256,
+    [switch]$Windows11Probe
 )
 $ErrorActionPreference = 'Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_ACTIONS -ne 'true' -or
@@ -23,13 +24,13 @@ public static class HostIsolation {
     [DllImport("advapi32.dll", SetLastError = true)]
     static extern bool GetTokenInformation(SafeAccessTokenHandle token, int type,
         out int value, int length, out int returned);
-    public static bool IsAppContainer(IntPtr process) {
+    public static bool HasTokenFlag(IntPtr process, int type) {
         SafeAccessTokenHandle token;
         if (!OpenProcessToken(process, 8 /* TOKEN_QUERY */, out token))
             throw new Win32Exception(Marshal.GetLastWin32Error());
         using (token) {
             int value, returned;
-            if (!GetTokenInformation(token, 29 /* TokenIsAppContainer */, out value, 4, out returned))
+            if (!GetTokenInformation(token, type, out value, 4, out returned))
                 throw new Win32Exception(Marshal.GetLastWin32Error());
             if (returned != 4) throw new InvalidOperationException("Unexpected token information.");
             return value == 1;
@@ -37,7 +38,10 @@ public static class HostIsolation {
     }
 }
 '@
-if ([HostIsolation]::IsAppContainer((Get-Process -Id $PID).Handle)) {
+$tokenIsAppContainer = 29
+$tokenIsAppSilo = 48
+if ([HostIsolation]::HasTokenFlag((Get-Process -Id $PID).Handle, $tokenIsAppContainer) -or
+    [HostIsolation]::HasTokenFlag((Get-Process -Id $PID).Handle, $tokenIsAppSilo)) {
     throw 'Token check accepted the ordinary test process.'
 }
 
@@ -150,11 +154,6 @@ function Select-BrokeredArchive($App, [string]$Path, [ValidateSet('Open','Save')
     if ($labels | Where-Object { $_.Current.Name -match 'Windows could not|FILE_DIALOG|ARCHIVE_DIALOG' }) {
         $state = 'workspace reported a Windows dialog error'
     }
-    foreach ($label in $labels) {
-        if ($label.Current.Name -cmatch '\((filters|save-window|save-types|save-start|open-window|open-start|selection) 0x([A-F0-9]{8})\)') {
-            $state = "Windows picker $($Matches[1]) HRESULT $($Matches[2])"
-        }
-    }
     $brokerCount = @(Get-Process -Name PickerHost,FilePicker -ErrorAction SilentlyContinue).Count
     throw "Windows could not complete the brokered $Mode selection ($state, picker processes $brokerCount)."
 }
@@ -175,10 +174,21 @@ function Test-ArchiveRoundTrip($App) {
         Start-Sleep -Milliseconds 300
         $saved = Get-Item -LiteralPath $archive -ErrorAction SilentlyContinue
     } until ($saved.Length -gt 54 -or [DateTime]::UtcNow -gt $limit)
-    if ($saved.Length -le 54) { throw 'Expected a populated league archive.' }
+    if ($saved.Length -le 54) {
+        $window = [Windows.Automation.AutomationElement]::FromHandle($App.MainWindowHandle)
+        $labels = $window.FindAll([Windows.Automation.TreeScope]::Descendants,
+            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,
+                [Windows.Automation.ControlType]::Text))
+        foreach ($label in $labels) {
+            if ($label.Current.Name -match 'private application folder') { throw 'Save refused a private destination.' }
+            if ($label.Current.Name -match 'selected file operation') { throw 'The selected file could not be written.' }
+        }
+        throw 'Expected a populated league archive.'
+    }
     $header = Get-Content -LiteralPath $archive -Encoding Byte -TotalCount 8
     if ([Text.Encoding]::ASCII.GetString($header) -cne 'SQUADARC') { throw 'Expected an encrypted archive.' }
     $digest = (Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant()
+    Write-Host 'Verified the encrypted archive header in Documents.'
     Invoke-WorkspaceButton $App "Active League: $leagueName"
     $all = Wait-WorkspaceControl $App 'All local leagues' ([Windows.Automation.ControlType]::MenuItem)
     $all.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -186,6 +196,14 @@ function Test-ArchiveRoundTrip($App) {
     Set-WorkspaceField $App 'Archive passphrase' $secret
     Invoke-WorkspaceButton $App 'Choose file to preview'
     Select-BrokeredArchive $App $archive 'Open'
+    # The review hides its digest inside <details>. Expand it before checking the actual bytes.
+    $summary = Wait-WorkspaceControl $App 'File digest' ([Windows.Automation.ControlType]::Button)
+    $expand = $null
+    if ($summary.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$expand)) {
+        $expand.Expand()
+    } else {
+        $summary.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    }
     [void](Wait-WorkspaceControl $App $digest ([Windows.Automation.ControlType]::Text))
     Invoke-WorkspaceButton $App 'Create independent copy'
     [void](Wait-WorkspaceControl $App "Active League: $leagueName (copy)" ([Windows.Automation.ControlType]::Button))
@@ -205,8 +223,9 @@ function Test-IsolatedWindow($Package, [string]$Digest, [switch]$Reopen, [switch
         $app = Get-Process -Name SquadLogic -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $target }
     } until ($app -or [DateTime]::UtcNow -gt $limit)
     if (@($app).Count -ne 1) { throw 'Expected exactly one packaged SquadLogic host.' }
-    if (![HostIsolation]::IsAppContainer($app.Handle)) { throw 'Native host is outside AppContainer.' }
-    Write-Host 'Verified the installed SquadLogic executable and its AppContainer token.'
+    if (![HostIsolation]::HasTokenFlag($app.Handle, $tokenIsAppContainer)) { throw 'Native host is outside AppContainer.' }
+    if (![HostIsolation]::HasTokenFlag($app.Handle, $tokenIsAppSilo)) { throw 'Native host is missing Win32 app isolation.' }
+    Write-Host 'Verified the installed SquadLogic executable, AppContainer and Win32 app isolation.'
     if ($Reopen) {
         Invoke-WorkspaceButton $app $profileName
         if ($pin) {
@@ -261,7 +280,7 @@ try {
         throw 'Unexpected plaintext SQLite header.'
     }
     Write-Host 'Verified the database location and absence of the plaintext SQLite header.'
-    Test-IsolatedWindow $package $firstHash -Reopen
+    Test-IsolatedWindow $package $firstHash -Reopen -Archive:$Windows11Probe
     if ($Predecessor) {
         $before = $package
         Add-AppxPackage -Path $Msix

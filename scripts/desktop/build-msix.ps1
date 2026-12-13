@@ -25,11 +25,13 @@ if ($Predecessor) {
     $version = $source.version
     $exe = Join-Path $BundleDirectory 'predecessor-squadlogic.exe'
 }
+$probe = $TestPackage -and $AppContainerPilot -and !$Predecessor -and $receipt.configuration -ceq 'isolated-smoke'
 if ($receipt.configuration -isnot [string] -or
-    ($receipt.configuration -cne 'offline' -and !($TestPackage -and $receipt.configuration -ceq 'offline-smoke'))) {
+    (!$probe -and $receipt.configuration -cne 'offline' -and !($TestPackage -and $receipt.configuration -ceq 'offline-smoke'))) {
     throw 'Expected an offline build. A smoke build is only valid for a test package.'
 }
-if ($receipt.installedSmoke -isnot [string] -or $receipt.installedSmoke -cne 'passed' -or
+$requiredStatus = if ($probe) { 'pending' } else { 'passed' }
+if ($receipt.installedSmoke -isnot [string] -or $receipt.installedSmoke -cne $requiredStatus -or
     $receipt.commit -isnot [string] -or $receipt.commit -cnotmatch '\A[a-f0-9]{40}\z' -or
     $receipt.tools.architecture -isnot [string] -or $source.version -isnot [string] -or
     $receipt.tools.architecture -ne 'x64' -or $source.version -ne $version -or
@@ -85,12 +87,18 @@ try {
 } finally { $logo.Dispose() }
 
 if ($AppContainerPilot -or $AppContainer) {
-    $namespace = 'xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"'
-    $ignorable = 'uap uap10'
-    $activation = 'uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="appContainer"'
+    # Require the brokered Win32 file dialogs on Windows 11 24H2. No downlevel full-trust entry point.
+    if ([version]$sdk.Name -lt [version]'10.0.26100.0') { throw 'App isolation requires Windows SDK 26100 or later.' }
+    $minimum = '10.0.26100.0'
+    $tested = '10.0.26226.0'
+    $namespace = 'xmlns:uap18="http://schemas.microsoft.com/appx/manifest/uap/windows10/18" xmlns:desktop7="http://schemas.microsoft.com/appx/manifest/desktop/windows10/7"'
+    $ignorable = 'uap uap18 desktop7'
+    $activation = 'uap18:EntryPoint="Isolated.App" uap18:RuntimeBehavior="appSilo" uap18:TrustLevel="appContainer"'
     $capability = '<Capability Name="internetClient"/>'
-    $extensions = '<Extensions><uap:Extension Category="windows.protocol"><uap:Protocol Name="tech.secureyour.squadlogic"/></uap:Extension></Extensions>'
+    $extensions = '<Extensions><uap:Extension Category="windows.protocol" desktop7:Scope="user"><uap:Protocol Name="tech.secureyour.squadlogic"/></uap:Extension></Extensions>'
 } else {
+    $minimum = '10.0.22000.0'
+    $tested = '10.0.26100.0'
     $extensions = ''
     $namespace = 'xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"'
     $ignorable = 'uap rescap'
@@ -110,7 +118,7 @@ $manifest = @"
     <Logo>Assets\Logo50.png</Logo>
   </Properties>
   <Dependencies>
-    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0"/>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="$minimum" MaxVersionTested="$tested"/>
   </Dependencies>
   <Resources><Resource Language="en-US"/></Resources>
   <Applications>

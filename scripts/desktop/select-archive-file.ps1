@@ -127,7 +127,8 @@ public static class SquadLogicFileDialog {
                             broker = process.ProcessName;
                         }
                     } catch (ArgumentException) { return true; }
-                    if (broker != "PickerHost" && broker != "FilePicker" && broker != "RuntimeBroker") return true;
+                    if (broker != "PickerHost" && broker != "FilePicker" && broker != "RuntimeBroker" &&
+                        !(broker == "dllhost" && name.ToString() == title)) return true;
                 }
             }
             EnumChildWindows(window, (child, ignored) => {

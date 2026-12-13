@@ -148,10 +148,9 @@ fn pick_file(
             let _ = sender.send(result); // A closing workspace can drop its waiting worker.
         })
         .map_err(|_| "FILE_DIALOG: Windows could not display the file picker.")?;
-    let finish = receiver
+    receiver
         .recv()
-        .map_err(|_| "FILE_DIALOG: The workspace closed before choosing a file.".to_owned())??;
-    finish()
+        .map_err(|_| "FILE_DIALOG: The workspace closed before choosing a file.".to_owned())?
 }
 
 #[tauri::command]

@@ -1,5 +1,5 @@
 # This test changes trust only on a disposable Windows VM. Never use a Store identity.
-param([string]$BundleDirectory)
+param([string]$BundleDirectory, [switch]$Windows11Probe)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
     $env:GITHUB_REPOSITORY -ne 'JoelA510/SquadLogic' -or $env:RUNNER_OS -ne 'Windows' -or !$env:RUNNER_TEMP) {
@@ -11,9 +11,13 @@ foreach ($path in (Split-Path $direct), "$env:LOCALAPPDATA/tech.secureyour.squad
     if (Test-Path -LiteralPath $path) { throw 'Requires a fresh Windows account.' }
 }
 
+if ($Windows11Probe -and (!$BundleDirectory -or $env:RUNNER_ARCH -ne 'ARM64')) {
+    throw 'The isolated build probe needs the Windows 11 Arm runner and its own bundle.'
+}
 if ($BundleDirectory) {
     $receipt = Get-Content (Join-Path $BundleDirectory 'receipt.json') -Raw | ConvertFrom-Json
     if ($receipt.commit -cne (git rev-parse HEAD)) { throw 'Expected a build from this checkout.' }
+    if ([bool]$Windows11Probe -ne ($receipt.configuration -ceq 'isolated-smoke')) { throw 'Unexpected pilot mode.' }
     $hash = $receipt.candidate.squadlogic.sha256
     $bundle = $BundleDirectory
 } else {
@@ -49,7 +53,9 @@ $public = Export-Certificate -Cert $certificate -FilePath "$root/test.cer"
 
 # AppX and accessibility checks run in the native Windows PowerShell environment.
 $upgrade = @()
-if ($BundleDirectory) {
+if ($Windows11Probe) {
+    $upgrade = @('-Windows11Probe')
+} elseif ($BundleDirectory) {
     $prior = & "$PSScriptRoot/build-msix.ps1" -BundleDirectory $bundle -IdentityFile "$root/identity.json" `
         -ExpectedSha256 $receipt.predecessor.squadlogic.sha256 -OutputDirectory "$root/prior" -TestPackage -AppContainerPilot -Predecessor
     & $sign sign /sha1 $certificate.Thumbprint /fd SHA256 $prior.Path
@@ -59,7 +65,7 @@ if ($BundleDirectory) {
 powershell.exe -NoProfile -NonInteractive -File "$PSScriptRoot/check-appcontainer.ps1" `
     -Msix $result.Path -Publisher $subject -ExpectedSha256 $hash @upgrade
 if ($LASTEXITCODE) { throw 'AppContainer activation or cleanup failed.' }
-if ($BundleDirectory) {
+if ($BundleDirectory -and !$Windows11Probe) {
     $receipt | Add-Member -NotePropertyName appContainer -NotePropertyValue @{ installedSha256 = $hash; upgrade = 'passed' }
     $receipt | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $bundle 'receipt.json') -Encoding utf8
 }

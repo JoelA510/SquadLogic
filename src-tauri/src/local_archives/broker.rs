@@ -26,7 +26,13 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
 };
 
-const DIALOG: &str = "FILE_DIALOG: Windows could not open the selected file.";
+fn dialog_error(step: &str, error: windows::core::Error) -> String {
+    // Expose a stable stage and HRESULT without a system error's path or file name.
+    format!(
+        "FILE_DIALOG: Windows could not complete file selection ({step} 0x{:08X}).",
+        error.code().0 as u32
+    )
+}
 const LOCATION: &str = "ARCHIVE_LOCATION: Save outside SquadLogic's private application folders.";
 const CHUNK: usize = 65536;
 
@@ -54,6 +60,21 @@ impl Deref for PickedFile {
     }
 }
 
+fn configure_save(
+    picker: &FileSavePicker,
+    filter: &FileOpenPicker,
+    title: &str,
+    name: &str,
+) -> windows::core::Result<()> {
+    // Windows derives the default extension from the first choice.
+    // https://learn.microsoft.com/uwp/api/windows.storage.pickers.filesavepicker.defaultfileextension
+    picker
+        .FileTypeChoices()?
+        .Insert(&HSTRING::from(title), &filter.FileTypeFilter()?)?;
+    let stem = Path::new(name).file_stem().unwrap_or_default();
+    picker.SetSuggestedFileName(&HSTRING::from(stem))
+}
+
 pub(super) fn pick(
     owner: windows_sys::Win32::Foundation::HWND,
     selection: FileSelection,
@@ -64,6 +85,7 @@ pub(super) fn pick(
 ) -> Result<Dialog> {
     // Start on the owner STA. Join only on the calling worker so the window can
     // keep dispatching messages while the broker has the user's attention.
+    let mut step = "filters";
     let operation = (|| -> windows::core::Result<_> {
         let open = FileOpenPicker::new()?;
         let types = open.FileTypeFilter()?;
@@ -75,27 +97,28 @@ pub(super) fn pick(
             types.Append(&format!(".{ext}").into())?;
         }
         if save {
+            step = "save-window";
             let picker = FileSavePicker::new()?;
             unsafe {
                 picker
                     .cast::<IInitializeWithWindow>()?
                     .Initialize(HWND(owner))?;
             }
-            picker
-                .FileTypeChoices()?
-                .Insert(&HSTRING::from(title), &types)?;
-            picker.SetDefaultFileExtension(&format!(".{ext}").into())?;
-            picker.SetSuggestedFileName(&name.into())?;
+            step = "save-types";
+            configure_save(&picker, &open, title, name)?;
+            step = "save-start";
             picker.PickSaveFileAsync()
         } else {
+            step = "open-window";
             unsafe {
                 open.cast::<IInitializeWithWindow>()?
                     .Initialize(HWND(owner))?;
             }
+            step = "open-start";
             open.PickSingleFileAsync()
         }
     })()
-    .map_err(|_| DIALOG)?;
+    .map_err(|error| dialog_error(step, error))?;
     Ok(Box::new(move || {
         let item = (|| -> windows::core::Result<_> {
             let apartment = crate::isolation::Apartment::enter()?;
@@ -111,7 +134,7 @@ pub(super) fn pick(
                 _apartment: Some(apartment),
             }))
         })()
-        .map_err(|_| DIALOG)?;
+        .map_err(|error| dialog_error("selection", error))?;
         if let Some(file) = &item {
             picker::validate(file, &selection)?;
         }
@@ -280,6 +303,36 @@ impl PickedFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn windows_accepts_a_single_archive_extension_and_preserves_the_stem() {
+        crate::isolation::initialize_test_host();
+        let _ui = crate::isolation::Apartment::ui().unwrap();
+        let open = FileOpenPicker::new().unwrap();
+        open.FileTypeFilter()
+            .unwrap()
+            .Append(&".squadlogic".into())
+            .unwrap();
+        let save = FileSavePicker::new().unwrap();
+        configure_save(&save, &open, "League", "Test.2026.squadlogic").unwrap();
+        let choices = save.FileTypeChoices().unwrap();
+        assert_eq!(choices.Size().unwrap(), 1);
+        let extensions = choices.Lookup(&"League".into()).unwrap();
+        assert_eq!(extensions.Size().unwrap(), 1);
+        assert_eq!(extensions.GetAt(0).unwrap().to_string(), ".squadlogic");
+        assert_eq!(save.SuggestedFileName().unwrap().to_string(), "Test.2026");
+    }
+
+    #[test]
+    fn diagnostic_contains_only_the_picker_stage_and_code() {
+        let error = windows::core::Error::new(
+            windows::core::HRESULT(0x80070005u32 as i32),
+            "private-name.csv",
+        );
+        let message = dialog_error("save-start", error);
+        assert!(message.ends_with("(save-start 0x80070005)."));
+        assert!(!message.contains("private-name"));
+    }
+
     #[test]
     fn selected_item_round_trip_and_interrupted_overwrite() {
         crate::isolation::initialize_test_host();

@@ -150,6 +150,11 @@ function Select-BrokeredArchive($App, [string]$Path, [ValidateSet('Open','Save')
     if ($labels | Where-Object { $_.Current.Name -match 'Windows could not|FILE_DIALOG|ARCHIVE_DIALOG' }) {
         $state = 'workspace reported a Windows dialog error'
     }
+    foreach ($label in $labels) {
+        if ($label.Current.Name -cmatch '\((filters|save-window|save-types|save-start|open-window|open-start|selection) 0x([A-F0-9]{8})\)') {
+            $state = "Windows picker $($Matches[1]) HRESULT $($Matches[2])"
+        }
+    }
     $brokerCount = @(Get-Process -Name PickerHost,FilePicker -ErrorAction SilentlyContinue).Count
     throw "Windows could not complete the brokered $Mode selection ($state, picker processes $brokerCount)."
 }

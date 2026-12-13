@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)][int]$ApplicationProcessId,
     [Parameter(Mandatory)][ValidateSet('Open','Save','SaveReport','SaveTemplate','OpenPermit','SavePermit')][string]$Mode,
     [Parameter(Mandatory)][string]$ArchivePath,
-    [string]$SuggestedName
+    [string]$SuggestedName,
+    [switch]$Brokered
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -32,6 +33,15 @@ if ($Mode -eq 'SaveTemplate') {
     $SuggestedName = if ($Mode -eq 'Save') { 'SquadLogic league.squadlogic' } else { '' }
 }
 if (![IO.Path]::IsPathFullyQualified($ArchivePath)) { throw 'Choose an absolute test output path.' }
+if ($Brokered) {
+    if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
+        $env:GITHUB_REPOSITORY -ne 'JoelA510/SquadLogic' -or $Mode -notin @('Save','Open') -or
+        [IO.Path]::GetDirectoryName($ArchivePath) -ne [Environment]::GetFolderPath('MyDocuments') -or
+        [IO.Path]::GetFileName($ArchivePath) -notmatch '^Test-[a-f0-9-]{36}\.squadlogic$' -or
+        (Get-Process -Id $ApplicationProcessId).ProcessName -ne 'SquadLogic') {
+        throw 'The packaged picker check requires a disposable runner and its synthetic league file.'
+    }
+}
 # The picker is an owned Win32 dialog. Some Windows versions expose only its shell
 # pane through the automation tree. Locate the native file-name edit first.
 Add-Type @'
@@ -93,17 +103,33 @@ public static class SquadLogicFileDialog {
         if (ReadText(edit, wmGetText, (IntPtr)expected.Capacity, expected, abortIfHung, 3000, out result) == IntPtr.Zero || expected.ToString() != path) return false;
         return PostMessage(button, bmClick, IntPtr.Zero, IntPtr.Zero);
     }
-    public static IntPtr[] Find(int processId, string title) {
+    [DllImport("user32")] private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+    public static IntPtr[] Find(int processId, string title, bool brokered) {
         var controls = new IntPtr[2];
         EnumWindows((window, unused) => {
             uint owner;
             GetWindowThreadProcessId(window, out owner);
-            if (owner != processId) return true;
+            if (owner != processId && !brokered) return true;
             var name = new StringBuilder(256);
             var kind = new StringBuilder(128);
             GetClassName(window, kind, kind.Capacity);
             GetWindowText(window, name, name.Capacity);
-            if (kind.ToString() != "#32770" || name.ToString() != title) return true;
+            if (kind.ToString() != "#32770") return true;
+            if (!brokered && name.ToString() != title) return true;
+            if (brokered) {
+                uint parent;
+                GetWindowThreadProcessId(GetWindow(window, 4 /* GW_OWNER */), out parent);
+                if (owner != processId && parent != processId) {
+                    // An out-of-process common dialog can have a broker-owned parent.
+                    string broker;
+                    try {
+                        using (var process = System.Diagnostics.Process.GetProcessById((int)owner)) {
+                            broker = process.ProcessName;
+                        }
+                    } catch (ArgumentException) { return true; }
+                    if (broker != "PickerHost" && broker != "FilePicker" && broker != "RuntimeBroker") return true;
+                }
+            }
             EnumChildWindows(window, (child, ignored) => {
                 int id = GetDlgCtrlID(child);
                 GetClassName(child, kind, kind.Capacity);
@@ -120,13 +146,14 @@ public static class SquadLogicFileDialog {
 '@
 $until = [DateTime]::UtcNow.AddSeconds(30)
 do {
-    $controls = [SquadLogicFileDialog]::Find($ApplicationProcessId, $title)
+    $controls = [SquadLogicFileDialog]::Find($ApplicationProcessId, $title, [bool]$Brokered)
     $ready = $controls[0] -ne [IntPtr]::Zero -and $controls[1] -ne [IntPtr]::Zero -and
         [SquadLogicFileDialog]::Ready($controls[0], $SuggestedName)
     if ($ready) { break }
     Start-Sleep -Milliseconds 125
 } while ([DateTime]::UtcNow -lt $until)
 if (!$ready) {
+    if ($Brokered) { exit 2 }
     throw "The $Mode file dialog did not expose its file name and confirmation controls."
 }
 if (![SquadLogicFileDialog]::Select($controls[0], $controls[1], $ArchivePath)) {

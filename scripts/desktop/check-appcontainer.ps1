@@ -108,13 +108,16 @@ function Select-ProfilePin($App) {
 }
 
 function Select-BrokeredArchive($App, [string]$Path, [ValidateSet('Open','Save')]$Mode) {
-    # Windows can own the picker in another process and run without a foreground desktop.
-    $limit = [DateTime]::UtcNow.AddSeconds(35)
+    # The file name edit can be absent from the UI Automation tree. Use the
+    # same native controls as the direct build before trying a modern picker.
+    pwsh.exe -NoProfile -NonInteractive -File "$PSScriptRoot/select-archive-file.ps1" `
+        -ApplicationProcessId $App.Id -Mode $Mode -ArchivePath $Path -Brokered
+    if ($LASTEXITCODE -eq 0) { return }
+    if ($LASTEXITCODE -ne 2) { throw "The native $Mode dialog rejected the selection." }
+    $limit = [DateTime]::UtcNow.AddSeconds(10)
     $state = 'no broker dialog'
-    $name = [Windows.Automation.AndCondition]::new(
-        [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'File name:'),
-        [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,
-            [Windows.Automation.ControlType]::Edit))
+    $name = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,
+            [Windows.Automation.ControlType]::Edit)
     $button = [Windows.Automation.AndCondition]::new(
         [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Mode),
         [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,
@@ -127,19 +130,28 @@ function Select-BrokeredArchive($App, [string]$Path, [ValidateSet('Open','Save')
             if ($dialog.Current.NativeWindowHandle -eq $App.MainWindowHandle.ToInt32()) { continue }
             $owner = Get-Process -Id $dialog.Current.ProcessId -ErrorAction SilentlyContinue
             if ($owner.ProcessName -notin @('PickerHost','FilePicker','ApplicationFrameHost','explorer','RuntimeBroker','dllhost','SquadLogic')) { continue }
-            $field = $dialog.FindFirst([Windows.Automation.TreeScope]::Descendants, $name)
-            if (!$field -or !$field.Current.IsEnabled) { continue }
-            $state = 'file name field found'
-            $edit = $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
             $confirm = $dialog.FindFirst([Windows.Automation.TreeScope]::Descendants, $button)
             if (!$confirm) { continue }
+            $state = 'confirmation button found'
+            $fields = @($dialog.FindAll([Windows.Automation.TreeScope]::Descendants, $name) |
+                Where-Object { $_.Current.IsEnabled -and $_.Current.Name -match '^File name:?$' })
+            if ($fields.Count -ne 1) { continue }
+            $edit = $fields[0].GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
             $edit.SetValue($Path)
             if ($edit.Current.Value -cne $Path) { throw 'Windows changed the selected archive path.' }
             $confirm.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
             return
         }
     } until ([DateTime]::UtcNow -gt $limit)
-    throw "Windows could not complete the brokered $Mode selection ($state)."
+    $hostWindow = [Windows.Automation.AutomationElement]::FromHandle($App.MainWindowHandle)
+    $labels = $hostWindow.FindAll([Windows.Automation.TreeScope]::Descendants,
+        [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,
+            [Windows.Automation.ControlType]::Text))
+    if ($labels | Where-Object { $_.Current.Name -match 'Windows could not|FILE_DIALOG|ARCHIVE_DIALOG' }) {
+        $state = 'workspace reported a Windows dialog error'
+    }
+    $brokerCount = @(Get-Process -Name PickerHost,FilePicker -ErrorAction SilentlyContinue).Count
+    throw "Windows could not complete the brokered $Mode selection ($state, picker processes $brokerCount)."
 }
 
 function Test-ArchiveRoundTrip($App) {

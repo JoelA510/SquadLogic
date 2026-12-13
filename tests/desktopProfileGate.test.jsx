@@ -19,6 +19,17 @@ function renderGate(invoke) {
 }
 
 describe('local desktop profiles', () => {
+  it('offers a local privacy and restart check before unlock without reading a league', async () => {
+    const invoke = vi.fn().mockResolvedValue([first]);
+    renderGate(invoke);
+    await screen.findByRole('button', { name: 'Robin' });
+    fireEvent.click(screen.getByText('Windows permissions and offline use'));
+    expect(screen.getByText(/files your Windows account can access/)).toBeVisible();
+    expect(screen.getByText(/disconnect this PC/i)).toBeVisible();
+    expect(screen.getByText(/outgoing review/i)).toBeVisible();
+    expect(invoke.mock.calls.map(([name]) => name)).toEqual(['list_local_profiles']);
+  });
+
   it('creates a local user with no credential and locks the active session', async () => {
     const invoke = vi.fn(async (command, args) => {
       if (command === 'list_local_profiles') return [];

@@ -190,6 +190,32 @@ export default function DesktopProfileGate({ children, invoke = invokeDesktop, f
                 </Button>
               </>
             )}
+            <details>
+              <summary className="cursor-pointer font-semibold py-1">
+                Windows permissions and offline use
+              </summary>
+              <div className="local-fields mt-3">
+                <p>
+                  SquadLogic runs without administrator rights. Like other desktop apps, it can read
+                  and write files your Windows account can access.
+                </p>
+                <p>
+                  Keep Organization connections unused to work locally. The league database is
+                  encrypted. Protect original spreadsheets and exported reports separately, and keep
+                  them outside cloud-synced folders.
+                </p>
+                <p>
+                  If you connect, an outgoing review sends proposed changes to the selected
+                  organization before you confirm. Canceling cannot recall those records.
+                </p>
+                <p>
+                  <strong>Try it offline.</strong> Disconnect this PC from the internet. Create a
+                  test profile and league with invented names. Quit and reopen SquadLogic, then
+                  check that the league reopens before reconnecting. Windows and WebView2 may check
+                  for updates when online.
+                </p>
+              </div>
+            </details>
           </section>
         ) : (
           <form className="card local-panel" onSubmit={submit}>

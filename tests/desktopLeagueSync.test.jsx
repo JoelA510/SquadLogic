@@ -57,6 +57,31 @@ function mount(client, onSaved = vi.fn()) {
   return onSaved;
 }
 describe('organization sync review', () => {
+  it.each([
+    ['Review changes to send', null],
+    ['Resume transfer review', { stage: 'prepared', operationId: crypto.randomUUID() }],
+  ])('discloses the destination before %s', async (name, pending) => {
+    const client = {
+      status: vi.fn().mockResolvedValue({ ...revision, pending }),
+      previewPush: vi.fn(),
+    };
+    mount(client);
+    const button = await screen.findByRole('button', { name });
+    expect(button).toHaveAccessibleDescription(/sends proposed records to Shared Valley/i);
+    expect(button).toHaveAccessibleDescription(/https:\/\/valley\.example/);
+    expect(button).toHaveAccessibleDescription(/canceling cannot recall/i);
+    expect(client.previewPush).not.toHaveBeenCalled();
+  });
+
+  it('identifies a previously sent review without suggesting another upload', async () => {
+    const pending = { stage: 'review', operationId: crypto.randomUUID(), preview: intent };
+    const client = { status: vi.fn().mockResolvedValue({ ...revision, pending }) };
+    mount(client);
+    const button = await screen.findByRole('button', { name: 'Resume transfer review' });
+    expect(button).toHaveAccessibleDescription(/already sent to Shared Valley/i);
+    expect(button).not.toHaveAccessibleDescription(/sends proposed records/i);
+  });
+
   it('shows offline pending changes in the open league and reopens its exact organization', async () => {
     const offline = { ...dest, connected: false };
     const unrelated = {
@@ -209,7 +234,9 @@ describe('organization sync review', () => {
         .mockResolvedValue({ organizationId, revision: '13', applied: 1, kept: 0 }),
     };
     mount(client);
-    fireEvent.click(await screen.findByRole('button', { name: 'Resume confirmed transfer' }));
+    const resume = await screen.findByRole('button', { name: 'Resume confirmed transfer' });
+    expect(screen.queryByText(/sends proposed records/i)).toBeNull();
+    fireEvent.click(resume);
     await waitFor(() =>
       expect(client.confirmPush).toHaveBeenCalledWith(dest, leagueId, op, [teamId], [])
     );
@@ -284,7 +311,9 @@ describe('organization sync review', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm reviewed overwrites' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('SYNC_STALE');
     const first = client.previewPush.mock.calls[0][2];
-    fireEvent.click(screen.getByRole('button', { name: 'Review the current changes' }));
+    const refresh = screen.getByRole('button', { name: 'Review the current changes' });
+    expect(refresh).toHaveAccessibleDescription(/sends proposed records to Shared Valley/i);
+    fireEvent.click(refresh);
     await waitFor(() => expect(client.previewPush).toHaveBeenCalledTimes(2));
     // The refused operation is closed, naming its own ID and reviewed preview.
     expect(client.cancel).toHaveBeenCalledWith(dest, 'push', leagueId, first, previewId);

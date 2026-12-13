@@ -142,6 +142,15 @@ export async function checkLocalWorkspace(page, phase, marker, evidence, appPid)
   ).toBeVisible();
   const create = page.getByRole('button', { name: 'Create local profile', exact: true });
   await expect(create).toBeVisible();
+  if (phase === 'initial' || phase === 'upgraded') {
+    const privacy = page.getByText('Windows permissions and offline use', { exact: true });
+    await privacy.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByText(/files your Windows account can access/)).toBeVisible();
+    await expect(page.getByText(/disconnect this PC/i)).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(page.getByText(/disconnect this PC/i)).toBeHidden();
+  }
   if (phase === 'initial' || phase === 'clean' || phase === 'cold-default') {
     await expect(
       page.getByText('Create a profile to manage a league on this PC.', { exact: true })

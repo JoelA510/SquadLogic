@@ -165,6 +165,16 @@ it('warns visitors about the unsigned installer and shows the tested checksum', 
   fireEvent.click(screen.getByText('Work offline on Windows'));
   const download = screen.getByRole('link', { name: 'Download for Windows' });
   expect(download).toHaveAccessibleDescription(/unsigned.*unknown publisher/i);
+  expect(download).toHaveAccessibleDescription(/files your Windows account can access/i);
+  for (const [name, file] of [
+    ['Windows privacy policy', 'windows-privacy.md'],
+    ['Check offline operation', 'windows-offline-check.md'],
+  ]) {
+    expect(screen.getByRole('link', { name })).toHaveAttribute(
+      'href',
+      'https://github.com/JoelA510/SquadLogic/blob/main/docs/' + file
+    );
+  }
   expect(download).toHaveAttribute(
     'href',
     'https://github.com/JoelA510/SquadLogic/releases/download/v1.3.0/SquadLogic_1.3.0_x64-setup.exe'

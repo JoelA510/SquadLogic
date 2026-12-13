@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import Button from '../ui/Button.jsx';
 import Modal from '../ui/Modal.jsx';
 import DesktopArchiveReview from './DesktopArchiveReview.jsx';
@@ -174,6 +174,16 @@ export default function DesktopLeagueSync({
   // Only an outbound confirmation the deployment refused as stale is refreshable here: the
   // native layer accepts a cancellation for it, and the next review is a new operation.
   const stale = flow === 'push' && action.error.startsWith('SYNC_STALE:');
+  const disclosureId = useId();
+  const disclosure = dest && (
+    <p id={disclosureId} className="break-words">
+      {!stale && pending?.stage === 'review'
+        ? 'The proposed records were already sent to '
+        : 'If there are changes, requesting a review sends proposed records to '}
+      {dest.organizationName} ({dest.apiOrigin}) for comparison. Canceling cannot recall those
+      records. Confirming applies the changes.
+    </p>
+  );
   return (
     <Modal
       open
@@ -204,9 +214,17 @@ export default function DesktopLeagueSync({
         )}
         {action.error && <p role="alert">{action.error}</p>}
         {stale && (
-          <Button variant="secondary" disabled={action.busy} onClick={refreshStale}>
-            Review the current changes
-          </Button>
+          <>
+            {disclosure}
+            <Button
+              variant="secondary"
+              aria-describedby={disclosureId}
+              disabled={action.busy}
+              onClick={refreshStale}
+            >
+              Review the current changes
+            </Button>
+          </>
         )}
         {rows === null && !readError && <p role="status">Reading this profile’s connections…</p>}
         {review ? (
@@ -311,7 +329,12 @@ export default function DesktopLeagueSync({
                         </Button>
                       ) : (
                         <div className="local-actions">
-                          <Button disabled={action.busy} onClick={() => start('push', pending)}>
+                          {!stale && disclosure}
+                          <Button
+                            aria-describedby={disclosureId}
+                            disabled={action.busy}
+                            onClick={() => start('push', pending)}
+                          >
                             Resume transfer review
                           </Button>
                           <Button
@@ -339,7 +362,12 @@ export default function DesktopLeagueSync({
                     <div className="local-actions">
                       {league && (
                         <>
-                          <Button disabled={action.busy} onClick={() => start('push')}>
+                          {!stale && disclosure}
+                          <Button
+                            aria-describedby={disclosureId}
+                            disabled={action.busy}
+                            onClick={() => start('push')}
+                          >
                             Review changes to send
                           </Button>
                           <Button

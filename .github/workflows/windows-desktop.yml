@@ -8,6 +8,7 @@ on:
       - 'src-tauri/**'
       - 'scripts/desktop/**'
       - 'tests/desktopProfileProof.Tests.ps1'
+      - 'tests/desktopOfflineNetwork.Tests.ps1'
       - 'tests/desktopMsix.Tests.ps1'
       - 'tests/desktopPackaging.test.js'
       - 'scripts/runViteWithPersistenceEndpoint.js'
@@ -97,6 +98,9 @@ jobs:
 
       - name: Check the second-account evidence validator
         run: ./tests/desktopProfileProof.Tests.ps1
+
+      - name: Check the offline network evidence validator
+        run: ./tests/desktopOfflineNetwork.Tests.ps1
 
       - name: Install and exercise a local workspace with no cloud credentials
         if: github.event_name == 'pull_request'

@@ -63,7 +63,9 @@ function Stop-OfflineGuard($Guard) {
         if (!$Guard.Process.WaitForExit(5000)) { $Guard.Process.Kill(); throw 'The offline network check did not exit.' }
         $result = $Guard.Process.StandardOutput.ReadToEnd().Trim()
         $counts = $result | ConvertFrom-Json
-        if ($Guard.Process.ExitCode -ne 0 -or $null -eq $counts.requests -or $null -eq $counts.runtimeConfiguration -or
+        if ($Guard.Process.ExitCode -ne 0 -or
+            ($counts.requests -isnot [long] -and $counts.requests -isnot [int]) -or
+            ($counts.runtimeConfiguration -isnot [long] -and $counts.runtimeConfiguration -isnot [int]) -or
             $counts.requests -lt $counts.runtimeConfiguration -or $counts.runtimeConfiguration -lt 0) { throw 'The offline network check did not report its request count.' }
         return $counts
     } finally { $Guard.Process.Dispose() }
@@ -268,6 +270,22 @@ function Invoke-InstalledUi([string]$Label, [string]$Phase, [switch]$FromShortcu
     }
 }
 
+# Use a separate proxy for this launch. Invoke-InstalledUi sees this function's
+# local guard, leaving the instrumented league session's counters untouched.
+function Measure-DefaultStartup([string]$Label) {
+    $guard = Start-OfflineGuard
+    try {
+        Invoke-InstalledUi $Label 'cold-default' | Out-Host
+    } finally {
+        $counts = Stop-OfflineGuard $guard
+    }
+    if ($counts.requests -ne $counts.runtimeConfiguration) {
+        throw "The $Label startup contacted an unexpected destination."
+    }
+    Write-Host "Default $Label startup blocked $($counts.runtimeConfiguration) runtime configuration requests and observed no other proxy requests."
+    return $counts
+}
+
 function Confirm-PilotRemoval([switch]$DeleteAppData) {
     Wait-Until {
         !(Test-Path -LiteralPath $application) -and !(Test-Path -LiteralPath $uninstaller) -and
@@ -336,8 +354,8 @@ try {
     $userFiles = Join-Path ([IO.Path]::GetTempPath()) "squadlogic-user-exports-$marker"
     [void](New-Item -ItemType Directory -Path $userFiles)
     $localReference = Join-Path $userFiles 'offline-expected.json'
-    if ($receipt.configuration -in @('offline','offline-smoke')) {
-        $guard = Start-OfflineGuard
+    $offline = $receipt.configuration -in @('offline','offline-smoke')
+    if ($offline) {
         $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
         if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and
             $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -363,15 +381,8 @@ try {
     } else {
         Install-Pilot 'predecessor'
     }
-    if ($guard) {
-        # Observe the shipping runtime's normal first launch before suppressing its own
-        # background service in the application-attribution run. The proxy refuses both.
-        Invoke-InstalledUi 'predecessor' 'cold-default'
-        $defaultGuard = $guard
-        $guard = $null
-        $shippingDefault = Stop-OfflineGuard $defaultGuard
-        if ($shippingDefault.requests -ne $shippingDefault.runtimeConfiguration) { throw 'The initial local workspace contacted an unexpected destination.' }
-        Write-Host "Shipping-default startup: $($shippingDefault.runtimeConfiguration) denied Microsoft runtime configuration requests; zero additional web requests."
+    if ($offline) {
+        $shippingDefault = Measure-DefaultStartup 'predecessor'
         $guard = Start-OfflineGuard
     }
     Invoke-InstalledUi 'predecessor' 'initial'
@@ -401,6 +412,10 @@ try {
     Invoke-InstalledUi 'candidate' 'relaunch'
     Remove-Pilot -DeleteAppData
     Install-Pilot 'candidate'
+    if ($offline) {
+        # Only now are both profile roots clean and the actual candidate installed.
+        $candidateDefault = Measure-DefaultStartup 'candidate'
+    }
     Invoke-InstalledUi 'candidate' 'clean'
     Invoke-InstalledUi 'candidate' 'clean' -FromShortcut
     & (Join-Path $PSScriptRoot 'test-removal-worker.ps1') -Uninstaller $uninstaller -Scratch $userFiles -LocalProfile $profileRoot -RoamingProfile $roamingProfile -InstallationIsIntact {
@@ -413,7 +428,15 @@ try {
         $attempts = Stop-OfflineGuard $completedGuard
         if ($attempts.requests -ne 0) { throw "The installed local workspace attempted $($attempts.requests) external requests." }
         if (!$TestOnly) {
-            $receipt.offlineNetwork = [ordered]@{ defaultCold = $shippingDefault; isolatedLeagueRequests = $attempts.requests; nativeFirewall = ($rules.Count -gt 0) }
+            $receipt.offlineNetwork = [ordered]@{
+                defaultCold = $shippingDefault
+                candidateCold = $candidateDefault
+                isolatedLeagueRequests = $attempts.requests
+                nativeFirewall = ($rules.Count -eq 4)
+            }
+            if ($env:GITHUB_ACTIONS -eq 'true') {
+                & (Join-Path $PSScriptRoot 'confirm-offline-network.ps1') -Network $receipt.offlineNetwork
+            }
         }
     }
     if ($receipt.configuration -in @('offline','offline-smoke')) {

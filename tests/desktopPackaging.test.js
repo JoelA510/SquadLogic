@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { desktopBuildOptions } from '../scripts/desktop/build.mjs';
 import { checkDesktopAssets } from '../scripts/desktop/check-assets.mjs';
 import { startOfflineGuard } from '../scripts/desktop/offline-network-guard.mjs';
@@ -103,6 +103,39 @@ describe('the privately installed application', () => {
 });
 
 describe('offline installed network evidence', () => {
+  it('checks the live counter before reporting a quiet session', async () => {
+    const request = vi.spyOn(http, 'request');
+    try {
+      const guard = await startOfflineGuard();
+      expect(await guard.close()).toEqual({ requests: 0, runtimeConfiguration: 0 });
+      expect(request).toHaveBeenCalledWith(
+        expect.objectContaining({ host: '127.0.0.1', port: guard.port, method: 'CONNECT' })
+      );
+    } finally {
+      request.mockRestore();
+    }
+  });
+
+  it('rejects a control request counted as runtime traffic', async () => {
+    const send = http.request.bind(http);
+    const request = vi.spyOn(http, 'request').mockImplementationOnce((options) => {
+      if (!options || typeof options !== 'object' || !('port' in options)) {
+        throw new Error('Expected the local proxy port');
+      }
+      return send({
+        host: '127.0.0.1',
+        port: Number(options.port),
+        method: 'CONNECT',
+        path: 'config.edge.skype.com:443',
+      });
+    });
+    try {
+      await expect(startOfflineGuard()).rejects.toThrow('control request');
+    } finally {
+      request.mockRestore();
+    }
+  });
+
   it('observes zero untouched requests and refuses and counts HTTP and HTTPS proxy attempts', async () => {
     const unused = await startOfflineGuard();
     expect(await unused.close()).toEqual({ requests: 0, runtimeConfiguration: 0 });

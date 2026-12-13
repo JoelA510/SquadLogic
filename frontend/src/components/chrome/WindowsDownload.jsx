@@ -13,6 +13,7 @@ const publishedInstaller = {
 
 export default function WindowsDownload({ installer = publishedInstaller }) {
   const warningId = useId();
+  const permissionId = useId();
   if (DESKTOP_REVISION) return null;
 
   const { version, sha256 } = installer ?? {};
@@ -36,6 +37,26 @@ export default function WindowsDownload({ installer = publishedInstaller }) {
           Choose <strong>Create local profile</strong> and set a password. Leave organization
           connections off to work locally. Protect any files you export separately.
         </p>
+        <p id={permissionId}>
+          <strong>Standard desktop permissions.</strong> SquadLogic can read and write files your
+          Windows account can access. The app runs without administrator rights.
+        </p>
+        <div className="flex flex-wrap gap-3">
+          <a
+            className="text-link"
+            href={`${repository}/blob/main/docs/windows-privacy.md`}
+            rel="noreferrer"
+          >
+            Windows privacy policy
+          </a>
+          <a
+            className="text-link"
+            href={`${repository}/blob/main/docs/windows-offline-check.md`}
+            rel="noreferrer"
+          >
+            Check offline operation
+          </a>
+        </div>
         {available ? (
           <>
             <p id={warningId}>
@@ -43,7 +64,7 @@ export default function WindowsDownload({ installer = publishedInstaller }) {
               block installation. Check the file before opening it.
             </p>
             <a
-              aria-describedby={warningId}
+              aria-describedby={`${warningId} ${permissionId}`}
               className="btn btn-primary"
               href={`${repository}/releases/download/v${version}/SquadLogic_${version}_x64-setup.exe`}
               rel="noreferrer"

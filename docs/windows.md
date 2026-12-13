@@ -2,7 +2,7 @@
 
 # Use SquadLogic on one Windows PC
 
-[Windows privacy policy](windows-privacy.md) · [Code signing policy](code-signing.md)
+[Windows privacy policy](windows-privacy.md) · [Check offline operation](windows-offline-check.md) · [Code signing policy](code-signing.md)
 
 **Windows 11 x64 · Version 1.3.0 · Unsigned.** The installer and app have no publisher
 signature. Windows may show an unknown publisher or block the installation. Follow your
@@ -26,6 +26,11 @@ B929360D1315A02FCD629761928CBC6DFB381238F67EFE6CA3E253EEFB3AAE5C
 If you already have a local league, export an encrypted backup before upgrading.
 
 ## Keep league records local
+
+SquadLogic runs with your standard Windows permissions and can access files your
+Windows account can access. Use a separate standard account for league work on a
+shared PC. Try the [disconnected restart and recovery check](windows-offline-check.md)
+with invented records before importing registration data.
 
 The desktop app can run a season without a web account, a server or an internet connection.
 The web app uses a hosted workspace. Installing the desktop app does not move or remove any
@@ -69,5 +74,7 @@ GitHub release. Download it without a login and verify its signature and SHA-256
 tested file. Set `publishedInstaller` in
 [`WindowsDownload.jsx`](../frontend/src/components/chrome/WindowsDownload.jsx) to the verified
 version and SHA-256, update this availability notice and test the link from a fresh browser.
+Update the [offline check](windows-offline-check.md) with the same run's installed app
+hash and separate startup and league observations. Verify the command on the exact build.
 To withdraw the link, reset the entry to `null`, update the availability tests and remove
 direct links from this guide and the release notes. Web releases do not advance this entry.

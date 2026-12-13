@@ -22,12 +22,12 @@ $receipt = Get-Content -LiteralPath $paths[-1] -Raw | ConvertFrom-Json
 if ($receipt.installedSmoke -ne 'passed' -or $receipt.configuration -notin @('offline','hosted')) {
     throw 'Only a tested production pilot can be handed off.'
 }
-if ($receipt.configuration -eq 'offline' -and (
-    $receipt.offlineNetwork.nativeFirewall -ne $true -or
-    $receipt.offlineNetwork.isolatedLeagueRequests -ne 0 -or
-    $receipt.runtimeInstall.observedStandalone -ne $true -or
-    $receipt.runtimeInstall.sha256 -ne $receipt.predecessor.webViewPayload.sha256)) {
-    throw 'The offline installer needs a verified disconnected league run and standalone runtime installation.'
+if ($receipt.configuration -eq 'offline') {
+    & (Join-Path $PSScriptRoot 'confirm-offline-network.ps1') -Network $receipt.offlineNetwork
+    if ($receipt.runtimeInstall.observedStandalone -ne $true -or
+        $receipt.runtimeInstall.sha256 -ne $receipt.predecessor.webViewPayload.sha256) {
+        throw 'The offline installer needs a verified standalone runtime installation.'
+    }
 }
 foreach ($label in @('predecessor', 'candidate')) {
     foreach ($file in @('installer', 'squadlogic')) {

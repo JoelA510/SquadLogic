@@ -70,7 +70,7 @@ function Wait-WorkspaceControl($App, [string]$Label, [Windows.Automation.Control
             }
         }
     } until ([DateTime]::UtcNow -gt $limit)
-    throw "Expected an enabled $Label control in the installed window."
+    throw "Expected an enabled $Label control in the installed window (present $([bool]$item), enabled $([bool]$item.Current.IsEnabled), offscreen $([bool]$item.Current.IsOffscreen))."
 }
 
 function Invoke-WorkspaceButton($App, [string]$Label) {
@@ -211,7 +211,10 @@ function Test-ArchiveRoundTrip($App, [switch]$CancelOnly) {
             if ($label.Current.Name -match 'private application folder') { throw 'Save refused a private destination.' }
             if ($label.Current.Name -match 'selected file operation') { throw 'The selected file could not be written.' }
         }
-        throw 'Expected a populated league archive.'
+        $selection = $window.FindFirst([Windows.Automation.TreeScope]::Descendants,
+            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,
+                'Choose where to save'))
+        throw "Expected a populated league archive (present $([bool]$saved), selection enabled $([bool]$selection.Current.IsEnabled))."
     }
     # New outputs are held exclusively until the receipt is ready.
     [void](Wait-WorkspaceControl $App 'Export league file' ([Windows.Automation.ControlType]::Button))

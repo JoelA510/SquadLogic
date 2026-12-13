@@ -57,7 +57,7 @@ public static class SquadLogicFileDialog {
     [DllImport("user32")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
     [DllImport("user32")] private static extern int GetDlgCtrlID(IntPtr window);
     [DllImport("user32")] private static extern IntPtr GetParent(IntPtr window);
-    [DllImport("user32")] private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32")] public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32")] private static extern bool IsWindowEnabled(IntPtr window);
     [DllImport("user32", CharSet=CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
     [DllImport("user32", CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder text, int size);
@@ -89,7 +89,7 @@ public static class SquadLogicFileDialog {
         return ReadText(edit, 0x000D, (IntPtr)text.Capacity, text, 2, 3000, out length) != IntPtr.Zero
             && (text.ToString() == suggested || text.ToString() == System.IO.Path.GetFileNameWithoutExtension(suggested));
     }
-    public static bool Select(IntPtr edit, IntPtr button, string path) {
+    public static bool Select(IntPtr edit, IntPtr button, string path, bool brokered) {
         const uint wmNextDlgCtl = 0x0028, emSetSel = 0x00B1, wmChar = 0x0102;
         const uint wmGetText = 0x000D, bmClick = 0x00F5, abortIfHung = 2;
         IntPtr result;
@@ -103,7 +103,9 @@ public static class SquadLogicFileDialog {
         }
         var expected = new StringBuilder(path.Length + 2);
         if (ReadText(edit, wmGetText, (IntPtr)expected.Capacity, expected, abortIfHung, 3000, out result) == IntPtr.Zero || expected.ToString() != path) return false;
-        return PostMessage(button, bmClick, IntPtr.Zero, IntPtr.Zero);
+        // For the separate broker process the caller invokes this exact control
+        // via UI Automation and verifies that the owning dialog actually closes.
+        return brokered || PostMessage(button, bmClick, IntPtr.Zero, IntPtr.Zero);
     }
     [DllImport("user32")] private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
     public static bool MatchesBroker(string process, string caption, string title) {
@@ -111,11 +113,13 @@ public static class SquadLogicFileDialog {
         return (String.Equals(process, "FileDialogBroker", StringComparison.OrdinalIgnoreCase) ||
                 String.Equals(process, "dllhost", StringComparison.OrdinalIgnoreCase)) && caption == title;
     }
-    public static bool Cancel(IntPtr button) {
-        return PostMessage(button, 0x00F5 /* BM_CLICK */, IntPtr.Zero, IntPtr.Zero);
+    public static bool Cancel(IntPtr dialog) {
+        // A posted button click can be ignored on an inactive broker window.
+        // Close only the matched Save dialog, as with its title bar close button.
+        return PostMessage(dialog, 0x0010 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero);
     }
     public static IntPtr[] Find(int processId, string title, bool brokered, bool cancel) {
-        var controls = new IntPtr[2];
+        var controls = new IntPtr[3];
         EnumWindows((window, unused) => {
             uint owner;
             GetWindowThreadProcessId(window, out owner);
@@ -148,7 +152,10 @@ public static class SquadLogicFileDialog {
                 if (kind.ToString() == "Button" && id == (cancel ? 2 : 1)) controls[1] = child;
                 return true;
             }, IntPtr.Zero);
-            if (controls[0] != IntPtr.Zero && controls[1] != IntPtr.Zero) return false;
+            if (controls[0] != IntPtr.Zero && controls[1] != IntPtr.Zero) {
+                controls[2] = window;
+                return false;
+            }
             controls[0] = controls[1] = IntPtr.Zero;
             return true;
         }, IntPtr.Zero);
@@ -169,7 +176,25 @@ if (!$ready) {
     throw "The $Mode file dialog did not expose its file name and confirmation controls."
 }
 if ($CancelSave) {
-    if (![SquadLogicFileDialog]::Cancel($controls[1])) { throw 'The Windows dialog could not be canceled.' }
-} elseif (![SquadLogicFileDialog]::Select($controls[0], $controls[1], $ArchivePath)) {
+    if (![SquadLogicFileDialog]::Cancel($controls[2])) { throw 'The Windows dialog could not be canceled.' }
+} elseif (![SquadLogicFileDialog]::Select($controls[0], $controls[1], $ArchivePath, [bool]$Brokered)) {
     throw 'The Windows dialog did not accept the exact chosen file.'
+} elseif ($Brokered) {
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    $confirm = [Windows.Automation.AutomationElement]::FromHandle($controls[1])
+    if (!$confirm.Current.IsEnabled -or $confirm.Current.Name.Replace('&', '') -ne $Mode) {
+        throw "Expected the enabled $Mode control."
+    }
+    $confirm.SetFocus()
+    $confirm.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+if ($Brokered) {
+    $until = [DateTime]::UtcNow.AddSeconds(8)
+    while ([SquadLogicFileDialog]::IsWindowVisible($controls[2])) {
+        if ([DateTime]::UtcNow -ge $until) {
+            throw "The $Mode dialog remained visible after the requested action."
+        }
+        Start-Sleep -Milliseconds 100
+    }
+    Write-Host "Verified that the broker closed the $Mode dialog."
 }

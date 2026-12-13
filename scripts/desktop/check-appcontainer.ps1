@@ -78,6 +78,37 @@ function Set-WorkspaceField($App, [string]$Label, [string]$Value) {
     $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($Value)
 }
 
+function Select-ProfilePin($App) {
+    $lock = Wait-WorkspaceControl $App 'Profile lock' ([Windows.Automation.ControlType]::ComboBox)
+    $lock.SetFocus()
+    $combo = $lock.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $combo.Expand()
+    $label = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::NameProperty, 'PIN')
+    $deadline = [DateTime]::UtcNow.AddSeconds(12)
+    do {
+        Start-Sleep -Milliseconds 200
+        $window = [Windows.Automation.AutomationElement]::FromHandle($App.MainWindowHandle)
+        $choices = $window.FindAll([Windows.Automation.TreeScope]::Descendants, $label)
+        foreach ($choice in $choices) {
+            if (!$choice.Current.IsEnabled -or $choice.Current.IsOffscreen) { continue }
+            $action = $null
+            if ($choice.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern, [ref]$action)) {
+                $action.Select()
+                if ($combo.Current.ExpandCollapseState -eq [Windows.Automation.ExpandCollapseState]::Expanded) {
+                    $combo.Collapse()
+                }
+                return
+            }
+            if ($choice.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$action)) {
+                $action.Invoke()
+                return
+            }
+        }
+    } until ([DateTime]::UtcNow -gt $deadline)
+    throw 'Windows did not expose a selectable PIN option.'
+}
+
 function Select-BrokeredArchive($App, [string]$Path) {
     # The Windows broker owns the common dialog. Do not assume it shares the host PID.
     $limit = [DateTime]::UtcNow.AddSeconds(35)
@@ -160,9 +191,7 @@ function Test-IsolatedWindow($Package, [string]$Digest, [switch]$Reopen, [switch
     } else {
         Invoke-WorkspaceButton $app 'Create local profile'
         Set-WorkspaceField $app 'Profile name' $profileName
-        $lock = Wait-WorkspaceControl $app 'Profile lock' ([Windows.Automation.ControlType]::ComboBox)
-        $lock.SetFocus()
-        [System.Windows.Forms.SendKeys]::SendWait('{HOME}{DOWN}')
+        Select-ProfilePin $app
         Set-WorkspaceField $app 'PIN (at least 6 digits)' $pin
         Invoke-WorkspaceButton $app 'Create profile'
         Invoke-WorkspaceButton $app 'Create league'

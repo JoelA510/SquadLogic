@@ -449,6 +449,9 @@ fn launch_browser(url: &Url) -> bool {
 }
 
 fn main() {
+    // Keep the UI apartment alive from activation to shutdown, including
+    // the interval between Windows activation and WebView construction.
+    let _ui = isolation::Apartment::ui().expect("Windows could not start the desktop runtime.");
     if local_connections::handle_activation() {
         return;
     }

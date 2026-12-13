@@ -10,7 +10,6 @@ use std::{
 use windows::{
     core::Interface,
     ApplicationModel::{Activation::IProtocolActivatedEventArgs, AppInstance},
-    Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_SINGLETHREADED},
 };
 use windows_sys::Win32::{
     Foundation::{ERROR_NO_DATA, ERROR_PIPE_LISTENING, INVALID_HANDLE_VALUE},
@@ -133,12 +132,7 @@ pub(crate) fn handle_activation() -> bool {
         .nth(1)
         .and_then(|a| a.into_string().ok())
         .filter(|a| a.starts_with(SCHEME));
-    let uri = argument.or_else(|| unsafe {
-        RoInitialize(RO_INIT_SINGLETHREADED).ok()?;
-        let uri = protocol_uri();
-        RoUninitialize();
-        uri.ok()
-    });
+    let uri = argument.or_else(|| protocol_uri().ok());
     if let Some(uri) = uri {
         if forward(&Zeroizing::new(uri)).is_none() {
             eprintln!("SquadLogic could not match the sign-in return to an active attempt.");

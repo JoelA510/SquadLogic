@@ -43,6 +43,8 @@ pub(crate) fn page(
     })
 }
 fn render(data: &[u8], index: u32) -> windows::core::Result<Vec<u8>> {
+    #[cfg(test)]
+    crate::isolation::initialize_test_host();
     // This worker is separate from the STA that owns the Tauri window and Win32 dialogs.
     unsafe {
         RoInitialize(RO_INIT_MULTITHREADED)?;

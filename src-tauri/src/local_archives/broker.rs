@@ -282,6 +282,7 @@ mod tests {
     use super::*;
     #[test]
     fn selected_item_round_trip_and_interrupted_overwrite() {
+        crate::isolation::initialize_test_host();
         let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         std::fs::create_dir(&root).unwrap();
         let path = root.join("Synthetic.csv");

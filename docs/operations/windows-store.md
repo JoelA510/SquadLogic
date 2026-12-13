@@ -67,11 +67,11 @@ capability is `internetClient` for optional connections.
 
 Run `tests/desktopMsix.Tests.ps1` as above for packaging tests. The desktop
 workflow tests both installed executables from its own offline build under a
-temporary identity. It checks the host token, creates a PIN-protected profile
+temporary identity. It checks the host token, creates a Windows account profile
 and league, checks the database location and header, reopens the league after
 restart and package update, and exercises encrypted save and restore. A
-separate Windows 11 Arm control uses the pinned x64 installer from run
-48948260923. That control exercises the old app under emulation. It cannot
+separate Windows 11 Arm control verifies PIN creation and unlock after restart
+with the pinned x64 installer from run 48948260923 under emulation. It cannot
 qualify the new executable. Neither test publishes the package.
 
 For a release after 1.3.0, use `-AppContainer` with the production identity,

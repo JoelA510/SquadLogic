@@ -11,15 +11,13 @@ if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_ACTIONS -ne 'tru
     $env:GITHUB_REPOSITORY -ne 'JoelA510/SquadLogic' -or !$env:RUNNER_TEMP -or $env:RUNNER_OS -ne 'Windows') {
     throw 'Requires a disposable GitHub-hosted Windows runner.'
 }
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Add-Type -TypeDefinition @'
 using System;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 public static class HostIsolation {
-    [DllImport("user32.dll")]
-    public static extern IntPtr GetForegroundWindow();
     [DllImport("advapi32.dll", SetLastError = true)]
     static extern bool OpenProcessToken(IntPtr process, uint access, out SafeAccessTokenHandle token);
     [DllImport("advapi32.dll", SetLastError = true)]
@@ -109,30 +107,39 @@ function Select-ProfilePin($App) {
     throw 'Windows did not expose a selectable PIN option.'
 }
 
-function Select-BrokeredArchive($App, [string]$Path) {
-    # The Windows broker owns the common dialog. Do not assume it shares the host PID.
+function Select-BrokeredArchive($App, [string]$Path, [ValidateSet('Open','Save')]$Mode) {
+    # Windows can own the picker in another process and run without a foreground desktop.
     $limit = [DateTime]::UtcNow.AddSeconds(35)
+    $state = 'no broker dialog'
+    $name = [Windows.Automation.AndCondition]::new(
+        [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'File name:'),
+        [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,
+            [Windows.Automation.ControlType]::Edit))
+    $button = [Windows.Automation.AndCondition]::new(
+        [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Mode),
+        [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,
+            [Windows.Automation.ControlType]::Button))
     do {
         Start-Sleep -Milliseconds 250
-        $handle = [HostIsolation]::GetForegroundWindow()
-        if ($handle -eq [IntPtr]::Zero -or $handle -eq $App.MainWindowHandle) { continue }
-        $dialog = [Windows.Automation.AutomationElement]::FromHandle($handle)
-        $owner = Get-Process -Id $dialog.Current.ProcessId
-        if ($owner.ProcessName -notin @('PickerHost','FilePicker','ApplicationFrameHost','explorer','RuntimeBroker','dllhost','SquadLogic')) { continue }
-        $name = [Windows.Automation.PropertyCondition]::new(
-            [Windows.Automation.AutomationElement]::NameProperty, 'File name:')
-        $field = $dialog.FindFirst([Windows.Automation.TreeScope]::Descendants, $name)
-        if (!$field -or !$field.Current.IsEnabled) { continue }
-        $edit = $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
-        $field.SetFocus()
-        $edit.SetValue($Path)
-        if ($edit.Current.Value -cne $Path -or [HostIsolation]::GetForegroundWindow() -ne $handle) {
-            throw 'The selected archive path or focused dialog changed.'
+        $desktop = [Windows.Automation.AutomationElement]::RootElement
+        $windows = $desktop.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)
+        foreach ($dialog in $windows) {
+            if ($dialog.Current.NativeWindowHandle -eq $App.MainWindowHandle.ToInt32()) { continue }
+            $owner = Get-Process -Id $dialog.Current.ProcessId -ErrorAction SilentlyContinue
+            if ($owner.ProcessName -notin @('PickerHost','FilePicker','ApplicationFrameHost','explorer','RuntimeBroker','dllhost','SquadLogic')) { continue }
+            $field = $dialog.FindFirst([Windows.Automation.TreeScope]::Descendants, $name)
+            if (!$field -or !$field.Current.IsEnabled) { continue }
+            $state = 'file name field found'
+            $edit = $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+            $confirm = $dialog.FindFirst([Windows.Automation.TreeScope]::Descendants, $button)
+            if (!$confirm) { continue }
+            $edit.SetValue($Path)
+            if ($edit.Current.Value -cne $Path) { throw 'Windows changed the selected archive path.' }
+            $confirm.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            return
         }
-        [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
-        return
     } until ([DateTime]::UtcNow -gt $limit)
-    throw 'Windows did not display a brokered file selection dialog.'
+    throw "Windows could not complete the brokered $Mode selection ($state)."
 }
 
 function Test-ArchiveRoundTrip($App) {
@@ -145,7 +152,7 @@ function Test-ArchiveRoundTrip($App) {
     Set-WorkspaceField $App 'Archive passphrase' $secret
     Set-WorkspaceField $App 'Confirm archive passphrase' $secret
     Invoke-WorkspaceButton $App 'Choose where to save'
-    Select-BrokeredArchive $App $archive
+    Select-BrokeredArchive $App $archive 'Save'
     $limit = [DateTime]::UtcNow.AddSeconds(40)
     do {
         Start-Sleep -Milliseconds 300
@@ -161,7 +168,7 @@ function Test-ArchiveRoundTrip($App) {
     Invoke-WorkspaceButton $App 'Open league file as a copy'
     Set-WorkspaceField $App 'Archive passphrase' $secret
     Invoke-WorkspaceButton $App 'Choose file to preview'
-    Select-BrokeredArchive $App $archive
+    Select-BrokeredArchive $App $archive 'Open'
     [void](Wait-WorkspaceControl $App $digest ([Windows.Automation.ControlType]::Text))
     Invoke-WorkspaceButton $App 'Create independent copy'
     [void](Wait-WorkspaceControl $App "Active League: $leagueName (copy)" ([Windows.Automation.ControlType]::Button))
@@ -185,14 +192,18 @@ function Test-IsolatedWindow($Package, [string]$Digest, [switch]$Reopen, [switch
     Write-Host 'Verified the installed SquadLogic executable and its AppContainer token.'
     if ($Reopen) {
         Invoke-WorkspaceButton $app $profileName
-        Set-WorkspaceField $app 'PIN or password' $pin
-        Invoke-WorkspaceButton $app 'Unlock profile'
+        if ($pin) {
+            Set-WorkspaceField $app 'PIN or password' $pin
+            Invoke-WorkspaceButton $app 'Unlock profile'
+        }
         Invoke-WorkspaceButton $app $leagueName
     } else {
         Invoke-WorkspaceButton $app 'Create local profile'
         Set-WorkspaceField $app 'Profile name' $profileName
-        Select-ProfilePin $app
-        Set-WorkspaceField $app 'PIN (at least 6 digits)' $pin
+        if ($pin) {
+            Select-ProfilePin $app
+            Set-WorkspaceField $app 'PIN (at least 6 digits)' $pin
+        }
         Invoke-WorkspaceButton $app 'Create profile'
         Invoke-WorkspaceButton $app 'Create league'
         Set-WorkspaceField $app 'League name' $leagueName
@@ -208,7 +219,9 @@ function Test-IsolatedWindow($Package, [string]$Digest, [switch]$Reopen, [switch
 }
 
 $profileName = 'Test office ' + [guid]::NewGuid().ToString('N').Substring(0, 8)
-$pin = [string](Get-Random -Minimum 100000 -Maximum 1000000)
+# The Windows 11 control proves PIN protection. Exercise the default Windows
+# account protection through a two-version upgrade on Windows Server.
+$pin = if (!$Predecessor) { [string](Get-Random -Minimum 100000 -Maximum 1000000) }
 $leagueName = 'Test league ' + [guid]::NewGuid().ToString('N').Substring(0, 8)
 $name = 'SquadLogic.AppContainerTest'
 if (Get-AppxPackage -Name $name) { throw 'Pilot identity already registered.' }
@@ -245,7 +258,7 @@ try {
             @(Get-ChildItem -LiteralPath $data -Recurse -File -Filter league.sqlite3 -Force).Count -ne 1) {
             throw 'Upgrade changed the profile location.'
         }
-        Write-Host 'Reopened the same PIN-protected profile and league after the installed package update.'
+        Write-Host 'Reopened the same Windows account profile and league after the installed package update.'
     }
 } finally {
     Remove-AppxPackage -Package $package.PackageFullName

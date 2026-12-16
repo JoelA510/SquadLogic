@@ -41,6 +41,18 @@ export default function WindowsDownload({ installer = publishedInstaller }) {
           <strong>Standard desktop permissions.</strong> SquadLogic can read and write files your
           Windows account can access. The app runs without administrator rights.
         </p>
+        <a
+          aria-describedby={permissionId}
+          className="btn btn-primary"
+          href="https://apps.microsoft.com/detail/9NVJVN0CZ8CP"
+          rel="noreferrer"
+        >
+          Get it from Microsoft Store
+        </a>
+        <p>
+          The free Store package is signed by Microsoft. It requires Microsoft Edge WebView2
+          Runtime.
+        </p>
         <div className="flex flex-wrap gap-3">
           <a
             className="text-link"
@@ -59,17 +71,17 @@ export default function WindowsDownload({ installer = publishedInstaller }) {
         </div>
         {available ? (
           <>
-            <p id={warningId}>
-              <strong>Unsigned installer and app.</strong> Windows may show an unknown publisher or
-              block installation. Check the file before opening it.
+            <p id={warningId} className="border-t border-border-subtle pt-3">
+              <strong>The GitHub installer and app are unsigned.</strong> Windows may show an
+              unknown publisher or block installation. Check the file before opening it.
             </p>
             <a
               aria-describedby={`${warningId} ${permissionId}`}
-              className="btn btn-primary"
+              className="btn btn-secondary"
               href={`${repository}/releases/download/v${version}/SquadLogic_${version}_x64-setup.exe`}
               rel="noreferrer"
             >
-              Download for Windows
+              Download from GitHub
             </a>
             <p className="break-all text-xs">
               Version {version} · SHA-256 <code>{sha256}</code>
@@ -84,7 +96,7 @@ export default function WindowsDownload({ installer = publishedInstaller }) {
           </>
         ) : (
           <p>
-            The installer is not yet available.{' '}
+            The GitHub installer is not yet available.{' '}
             <a className="text-link" href={`${repository}/releases`} rel="noreferrer">
               Check releases
             </a>

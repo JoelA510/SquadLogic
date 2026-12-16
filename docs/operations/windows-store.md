@@ -1,10 +1,11 @@
 # Prepare a Windows Store package
 
-December 12, 2026 · Windows 11 x64 · Microsoft Store preparation
+December 15, 2026 · Windows 11 x64 · Microsoft Store
 
-The Store product name is reserved. This is a separate distribution path from the
-[direct installer](../windows.md). No Store release is claimed. The product owner
-controls submission, release timing and signing approvals.
+Microsoft published SquadLogic 1.3.0.0 on December 15 with owner approval.
+Partner Center and the [public US listing](https://apps.microsoft.com/detail/9NVJVN0CZ8CP)
+confirmed availability. The [direct installer](../windows.md#alternative-github-installer)
+remains unsigned. The owner controls submission, release timing and signing approvals.
 
 ## Packaging decision
 
@@ -79,3 +80,12 @@ and uploads no package.
 - After approval, check the Store-delivered package and its signature on a clean
   account. Advertise the Store link only after that check. If it fails, hold the
   listing and keep the existing direct download independent.
+
+## Verify public delivery
+
+Run [Microsoft Store delivery](../../.github/workflows/windows-store.yml) after publication.
+Update its expected package name and installed executable hash from the approved release
+before testing a new version. It installs the public product with WinGet in a fresh Windows
+11 Arm runner, checks the x64 identity, Store signature type, package status and app hash,
+then opens the installed app and looks for the enabled **Create local profile** button.
+The job uses x64 emulation. Test backup, upgrades and profile isolation separately.

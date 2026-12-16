@@ -1,0 +1,70 @@
+name: Microsoft Store delivery
+
+# Change the expected identity and digest only for an approved Store release.
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/windows-store.yml']
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  store:
+    name: Install the public x64 package on clean Windows 11 (Arm)
+    runs-on: windows-11-arm
+    timeout-minutes: 10
+    steps:
+      - name: Acquire SquadLogic from the Microsoft Store
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((Get-AppxPackage -Name JoelAbraham.SquadLogic) -or
+              (Test-Path "$env:LOCALAPPDATA\SquadLogic") -or
+              (Test-Path "$env:LOCALAPPDATA\tech.secureyour.squadlogic") -or
+              (Test-Path "$env:APPDATA\tech.secureyour.squadlogic")) {
+            throw 'Expected a clean account.'
+          }
+          if (!(Get-Command winget.exe -ErrorAction SilentlyContinue)) {
+            Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe
+          }
+          winget.exe install --source msstore --id 9NVJVN0CZ8CP --exact --disable-interactivity --accept-source-agreements --accept-package-agreements
+          if ($LASTEXITCODE -ne 0) { throw "Store install failed ($LASTEXITCODE)." }
+
+      - name: Check Store signature, installed bytes and first launch
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $package = @(Get-AppxPackage -Name JoelAbraham.SquadLogic)
+          if ($package.Count -ne 1) { throw 'Expected one installed Store package.' }
+          $package = $package[0]
+          $package | Format-List PackageFullName, SignatureKind, Status
+          if ($package.PackageFullName -ne 'JoelAbraham.SquadLogic_1.3.0.0_x64__1rahjpfh5zjfj' -or
+              $package.SignatureKind -ne 'Store' -or $package.Status -ne 'Ok') {
+            throw 'Unexpected package identity, signature or registration status.'
+          }
+          $exe = Join-Path $package.InstallLocation 'SquadLogic.exe'
+          $digest = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+          if ($digest -ne '413EC106807B195260401C432FDF55E4C4E99E2B9D4B5CDCAF497488A5026C57') {
+            throw 'Installed app differs from the tested release executable.'
+          }
+          Write-Output "Installed executable SHA-256 $digest"
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+          $button = [Windows.Automation.AndCondition]::new(
+            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Create local profile'),
+            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button))
+          Start-Process explorer.exe -ArgumentList "shell:AppsFolder\$($package.PackageFamilyName)!SquadLogic"
+          $end = [DateTime]::UtcNow.AddSeconds(90)
+          do {
+            Start-Sleep -Milliseconds 500
+            $app = @(Get-Process SquadLogic -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })
+            if ($app.Count -ne 1 -or !$app[0].MainWindowHandle.ToInt64()) { continue }
+            $window = [Windows.Automation.AutomationElement]::FromHandle($app[0].MainWindowHandle)
+            $create = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $button)
+            if ($create -and $create.Current.IsEnabled -and !$create.Current.IsOffscreen) {
+              Write-Output 'The installed app opened to Create local profile.'
+              [void]$app[0].CloseMainWindow()
+              exit 0
+            }
+          } while ([DateTime]::UtcNow -lt $end)
+          throw 'The installed app did not offer local profile creation.'

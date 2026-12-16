@@ -4,9 +4,22 @@
 
 [Windows privacy policy](windows-privacy.md) · [Check offline operation](windows-offline-check.md) · [Code signing policy](code-signing.md)
 
-**Windows 11 x64 · Version 1.3.0 · Unsigned.** The installer and app have no publisher
-signature. Windows may show an unknown publisher or block the installation. Follow your
-organization's software policy. If you need a verified publisher, wait for a signed release.
+**Already have a local league?** Before upgrading or switching installations, export an
+encrypted league file and test recovery with **Open league file as a copy**. Keep the
+original installation until you can reopen your league. Profiles may not transfer automatically.
+
+## Install from the Microsoft Store (recommended)
+
+[Get SquadLogic for Windows 11 x64](https://apps.microsoft.com/detail/9NVJVN0CZ8CP).
+Microsoft signs the Store package (version 1.3.0.0). This version requires the
+[Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)
+on the PC. Once installed, [set up your local league](#keep-league-records-local).
+
+## Alternative GitHub installer
+
+**Windows 11 x64 · Version 1.3.0 · Unsigned.** The direct installer and the app it installs
+have no publisher signature. Windows may show an unknown publisher or block the installation.
+Follow your organization's software policy. This installer includes the WebView2 setup program.
 
 [Download the Windows installer](https://github.com/JoelA510/SquadLogic/releases/download/v1.3.0/SquadLogic_1.3.0_x64-setup.exe) · [SHA-256 file](https://github.com/JoelA510/SquadLogic/releases/download/v1.3.0/SquadLogic_1.3.0_x64-setup.exe.sha256) · [Build and installation tests](https://github.com/JoelA510/SquadLogic/actions/runs/48948260923)
 
@@ -22,8 +35,6 @@ the file matches the tested build. It cannot establish who published it.
 ```text
 B929360D1315A02FCD629761928CBC6DFB381238F67EFE6CA3E253EEFB3AAE5C
 ```
-
-If you already have a local league, export an encrypted backup before upgrading.
 
 ## Keep league records local
 
@@ -63,7 +74,7 @@ The owner authorized unsigned v1.3.0 from commit `48a98cc9`. The public download
 the installer tested in [run 48948260923](https://github.com/JoelA510/SquadLogic/actions/runs/48948260923).
 Keep the unsigned notice on the release and in the web app for that build.
 
-For a signed release, update the signature notice and its tests with the new asset.
+For a signed direct download, update the signature notice and its tests with the new asset.
 Build the local workspace from the selected tag. Sign and timestamp the executable before
 packaging and the final installer before acceptance. Verify both signatures and publisher
 identities on Windows. Run the disconnected install, upgrade, restart, second-account and

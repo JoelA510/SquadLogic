@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Added the [Windows privacy policy](docs/windows-privacy.md), [code signing policy](docs/code-signing.md) and [MSIX preparation steps](docs/operations/windows-store.md). The direct download remains unsigned.
 
-- Sign-in and account settings link to the unsigned Windows installer, checksum and local setup guide.
+- Sign-in and account settings recommend the [Microsoft Store package](https://apps.microsoft.com/detail/9NVJVN0CZ8CP) for Windows 11 x64. The unsigned GitHub installer, checksum and local setup guide remain available.
 
 ## [1.3.0] - 2026-12-11
 

@@ -159,11 +159,16 @@ describe('installed and browser entry points', () => {
   });
 });
 
-it('warns visitors about the unsigned installer and shows the tested checksum', () => {
+it('offers the Store first and associates the unsigned warning with GitHub alone', () => {
   build.revision = '';
   render(<WindowsDownload />);
   fireEvent.click(screen.getByText('Work offline on Windows'));
-  const download = screen.getByRole('link', { name: 'Download for Windows' });
+  const store = screen.getByRole('link', { name: 'Get it from Microsoft Store' });
+  expect(store).toHaveAttribute('href', 'https://apps.microsoft.com/detail/9NVJVN0CZ8CP');
+  expect(store).toHaveAccessibleDescription(/files your Windows account can access/i);
+  expect(store).not.toHaveAccessibleDescription(/unsigned|unknown publisher/i);
+  const download = screen.getByRole('link', { name: 'Download from GitHub' });
+  expect(store).toAppearBefore(download);
   expect(download).toHaveAccessibleDescription(/unsigned.*unknown publisher/i);
   expect(download).toHaveAccessibleDescription(/files your Windows account can access/i);
   for (const [name, file] of [
@@ -189,7 +194,7 @@ it('links to the exact Windows release independently of the browser version', ()
   const sha256 = '0123456789abcdef'.repeat(4);
   render(<WindowsDownload installer={{ version: '2.4.1', sha256 }} />);
   fireEvent.click(screen.getByText('Work offline on Windows'));
-  expect(screen.getByRole('link', { name: 'Download for Windows' })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: 'Download from GitHub' })).toHaveAttribute(
     'href',
     'https://github.com/JoelA510/SquadLogic/releases/download/v2.4.1/SquadLogic_2.4.1_x64-setup.exe'
   );
@@ -204,7 +209,11 @@ it.each([null, { version: '../file', sha256: 'a'.repeat(64) }, { version: '1.3.0
     render(<WindowsDownload installer={installer} />);
     fireEvent.click(screen.getByText('Work offline on Windows'));
     expect(screen.getByText(/not yet available/)).toBeVisible();
-    expect(screen.queryByRole('link', { name: 'Download for Windows' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Download from GitHub' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Get it from Microsoft Store' })).toHaveAttribute(
+      'href',
+      'https://apps.microsoft.com/detail/9NVJVN0CZ8CP'
+    );
     expect(screen.getByRole('link', { name: 'Check releases' })).toHaveAttribute(
       'href',
       'https://github.com/JoelA510/SquadLogic/releases'

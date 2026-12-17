@@ -9,7 +9,7 @@
 >
 > SquadLogic converts raw GotSport registration data into actionable teaming and scheduling frameworks, designed specifically to support youth sports organizations.
 
-> **Release status**: v1.3.0 (2026-12-11) adds multi-season administration, roster review, practice and game scheduling improvements, and a [30-minute demo](https://squadlogic.secureyour.tech/demo/start). The [Windows 11 x64 download](docs/windows.md) is unsigned. See the [changelog](CHANGELOG.md) and [deployment process](docs/operations/ci-cd.md).
+> **Release status**: v1.3.0 (2026-12-11) adds multi-season administration, roster review, practice and game scheduling improvements, and a [30-minute demo](https://squadlogic.secureyour.tech/demo/start). Get SquadLogic for Windows 11 x64 from the [Microsoft Store](https://apps.microsoft.com/detail/9NVJVN0CZ8CP). See the [changelog](CHANGELOG.md) and [deployment process](docs/operations/ci-cd.md).
 > **CI**: [![CI](https://github.com/JoelA510/SquadLogic/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/JoelA510/SquadLogic/actions/workflows/ci.yml)
 > **Deployment**: https://squadlogic.vercel.app/
 
@@ -124,9 +124,10 @@ npm run frontend:build
 
 [Windows privacy policy](docs/windows-privacy.md) · [Check offline operation](docs/windows-offline-check.md) · [Code signing policy](docs/code-signing.md)
 
-The local Windows 11 x64 workspace supports profiles, season administration and encrypted league
-backups without an online account. Connecting to an organization is optional. See the
-[Windows setup and download guide](docs/windows.md) for availability and local data handling.
+Install the signed [Microsoft Store package](https://apps.microsoft.com/detail/9NVJVN0CZ8CP)
+to manage a season and make encrypted backups without a SquadLogic account. Connecting to
+an organization is optional. The [Windows setup guide](docs/windows.md) covers switching
+installations safely and verifying the alternative unsigned GitHub installer.
 Developers can [build and test the desktop app](docs/changes/2026-11-28-windows-desktop.md#running-the-private-build).
 
 ## 📄 Documentation

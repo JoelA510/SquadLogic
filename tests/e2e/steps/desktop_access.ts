@@ -72,7 +72,13 @@ Then('I can open the Windows download information with the keyboard', async ({ p
     'href',
     'https://github.com/JoelA510/SquadLogic/blob/main/docs/windows.md'
   );
-  const download = page.getByRole('link', { name: 'Download for Windows' });
+  const store = page.getByRole('link', { name: 'Get it from Microsoft Store' });
+  await expect(store).toHaveAttribute('href', 'https://apps.microsoft.com/detail/9NVJVN0CZ8CP');
+  await expect(store).toHaveAccessibleDescription(/files your Windows account can access/i);
+  await expect(store).not.toHaveAccessibleDescription(/unsigned/i);
+  await page.keyboard.press('Tab');
+  await expect(store).toBeFocused();
+  const download = page.getByRole('link', { name: 'Download from GitHub' });
   await expect(download).toBeVisible();
   await expect(download).toHaveAccessibleDescription(/unsigned.*unknown publisher/i);
   await expect(download).toHaveAccessibleDescription(/files your Windows account can access/i);

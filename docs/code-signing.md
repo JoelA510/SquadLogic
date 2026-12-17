@@ -1,20 +1,24 @@
 # Code signing policy
 
-Effective December 12, 2026 · SquadLogic for Windows
+Effective December 12, 2026 · Updated December 15, 2026 · SquadLogic for Windows
+
+**We recommend the [Microsoft Store](https://apps.microsoft.com/detail/9NVJVN0CZ8CP).**
+Microsoft [signs the MSIX package during publishing](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/app-certification-process#publishing).
+That signature covers the Store package. It does not give the executable inside it
+its own signature.
 
 **The direct Windows v1.3.0 installer and application are unsigned.** The project owner
 approved this exception for v1.3.0. Windows may show an unknown publisher or block
-installation. If your organization requires a trusted signature, wait for a signed
-release. Do not disable security controls.
+installation. Follow your organization's software policy. Do not disable security controls.
 
-## Check a download
+## Check a direct download
 
 Use the [official release page](https://github.com/JoelA510/SquadLogic/releases).
 Follow the [Windows verification instructions](windows.md) to compare the full SHA-256
 of the installer with the published checksum and the linked build evidence. A match
 checks the file's contents. A checksum alone cannot establish the publisher's identity.
 
-For a release advertised as signed, inspect **Properties → Digital Signatures** on both
+For a direct download advertised as signed, inspect **Properties → Digital Signatures** on both
 the installer and installed application. Verify Windows reports a valid signature,
 the signer matches the name announced for that release and a trusted timestamp is
 present. Stop if a check fails or the listed signer is missing or unexpected.
@@ -49,8 +53,7 @@ credentials and private keys out of the repository, build logs and release asset
 
 SquadLogic has no approved SignPath Foundation signing arrangement at this time. If
 accepted, we will publish the provider attribution and expected signer before distributing
-a Foundation-signed release. Any future Microsoft Store signature applies to that Store
-package only. It does not cover the separate GitHub installer.
+a Foundation-signed release.
 
 ## Reporting and withdrawal
 
